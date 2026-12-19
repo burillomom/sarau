@@ -1,5 +1,6 @@
 package app.sarau.playback
 
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.util.Log
@@ -15,14 +16,24 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
-import androidx.media3.session.MediaSessionService
+import app.sarau.MainActivity
 import app.sarau.SarauApplication
-import app.sarau.model.ClientCommand
+import app.sarau.model.RepeatMode
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.launch
 
-class SarauPlaybackService : MediaSessionService() {
-    private var mediaSession: MediaSession? = null
+class SarauPlaybackService : MediaLibraryService() {
+    private var mediaSession: MediaLibrarySession? = null
     private var player: ExoPlayer? = null
+    private var sessionPlayer: SarauSessionPlayer? = null
+    private var libraryCallback: SarauMediaLibraryCallback? = null
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     @OptIn(UnstableApi::class)
     override fun onCreate() {
@@ -59,25 +70,71 @@ class SarauPlaybackService : MediaSessionService() {
 
         exo.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
-                if (playbackState == Player.STATE_ENDED && container.isThisDeviceActive()) {
-                    container.sendCommand(ClientCommand.Next(autoAdvance = true))
+                if (playbackState == Player.STATE_ENDED) {
+                    container.handleTrackEnded()
                 }
             }
 
             override fun onPlayerError(error: PlaybackException) {
                 Log.e("SarauPlayer", "ExoPlayer error (${error.errorCodeName}): ${error.message}", error)
                 container.reportPlaybackError(
-                    "Erro ao tocar áudio (${error.errorCodeName})."
+                    "Erro ao tocar áudio (${error.errorCodeName}).",
                 )
             }
         })
 
+        val wrapped = SarauSessionPlayer(exo, container)
+        val callback = SarauMediaLibraryCallback(this, container)
+        val launchIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val sessionActivity = PendingIntent.getActivity(
+            this,
+            0,
+            launchIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+        val initialSnap = container.snapshot.value
+        val session = MediaLibrarySession.Builder(this, wrapped, callback)
+            .setSessionActivity(sessionActivity)
+            .setCustomLayout(
+                callback.buildCustomLayout(
+                    starred = container.currentTrackStarred.value,
+                    shuffle = initialSnap?.shuffle ?: false,
+                    repeat = initialSnap?.repeat ?: RepeatMode.OFF,
+                ),
+            )
+            .build()
+
         player = exo
-        mediaSession = MediaSession.Builder(this, exo).build()
+        sessionPlayer = wrapped
+        libraryCallback = callback
+        mediaSession = session
+
+        // Attach raw ExoPlayer to container so directives never recurse through SarauSessionPlayer.
         container.attachPlayer(exo)
+
+        serviceScope.launch {
+            var lastLayout: Triple<Boolean, Boolean, RepeatMode>? = null
+            combine(container.snapshot, container.currentTrackStarred) { snap, starred ->
+                Triple(
+                    starred,
+                    snap?.shuffle ?: false,
+                    snap?.repeat ?: RepeatMode.OFF,
+                )
+            }.collect { state ->
+                val (starred, shuffle, repeat) = state
+                wrapped.notifySessionStateChanged(shuffle, repeat)
+                if (state != lastLayout) {
+                    lastLayout = state
+                    session.setCustomLayout(callback.buildCustomLayout(starred, shuffle, repeat))
+                }
+            }
+        }
     }
 
-    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? {
         return mediaSession
     }
 
@@ -89,14 +146,18 @@ class SarauPlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        serviceScope.cancel()
+        libraryCallback?.release()
+        libraryCallback = null
         val container = (application as SarauApplication).container
         container.detachPlayer()
         mediaSession?.run {
-            player.release()
             release()
             mediaSession = null
         }
+        player?.release()
         player = null
+        sessionPlayer = null
         super.onDestroy()
     }
 }

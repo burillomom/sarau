@@ -65,6 +65,9 @@ class SarauAppContainer(context: Context) {
     private val _dynamicAccent = MutableStateFlow<Color?>(null)
     val dynamicAccent: StateFlow<Color?> = _dynamicAccent
 
+    private val _currentTrackStarred = MutableStateFlow(false)
+    val currentTrackStarred: StateFlow<Boolean> = _currentTrackStarred
+
     val spectrumProcessor = SpectrumAudioProcessor()
     val spectrum: StateFlow<FloatArray> = spectrumProcessor.spectrum
 
@@ -76,6 +79,8 @@ class SarauAppContainer(context: Context) {
     private var mediaController: MediaController? = null
     private var pendingDirective: DeviceDirective? = null
     private var activeTrack: Track? = null
+    private var localQueue: List<Track> = emptyList()
+    private var localIndex: Int = 0
     private var lastExtractedCoverId: String? = null
     private var scrobbledTrackId: String? = null
     private var nowPlayingTrackId: String? = null
@@ -226,10 +231,129 @@ class SarauAppContainer(context: Context) {
         }
     }
 
+    fun buildTrackMediaItem(track: Track, cfg: SarauConfig = _config.value): MediaItem {
+        val artworkUri = SarauArtworkProvider.uriFor(track.coverArtId, 512)
+        val metadata = MediaMetadata.Builder()
+            .setTitle(track.title)
+            .setArtist(track.artist)
+            .setAlbumTitle(track.album)
+            .setAlbumArtist(track.artist)
+            .setTrackNumber(track.trackNumber)
+            .setArtworkUri(artworkUri)
+            .setIsBrowsable(false)
+            .setIsPlayable(true)
+            .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
+            .build()
+        return MediaItem.Builder()
+            .setMediaId(track.id)
+            .setUri(api.streamUrl(cfg, track.id))
+            .setMediaMetadata(metadata)
+            .build()
+    }
+
     fun playTracks(tracks: List<Track>, startIndex: Int) {
         if (tracks.isEmpty()) return
         val target = _snapshot.value?.activeDeviceId ?: _config.value.deviceId
         sendCommand(ClientCommand.SetQueueAndPlay(tracks, startIndex, target))
+    }
+
+    fun playTracksOnThisDevice(
+        tracks: List<Track>,
+        startIndex: Int,
+        disableShuffle: Boolean = false,
+        preloadedInPlayer: Boolean = false,
+    ) {
+        if (tracks.isEmpty()) return
+        val idx = startIndex.coerceIn(0, tracks.lastIndex)
+        val targetTrack = tracks[idx]
+        localQueue = tracks
+        localIndex = idx
+
+        if (preloadedInPlayer) {
+            activeTrack = targetTrack
+            _currentTrackStarred.value = targetTrack.starred
+            scrobbledTrackId = null
+            nowPlayingTrackId = null
+            maybeExtractDynamicAccent(targetTrack.coverArtId)
+            if (connect.state.value == ConnectionState.CONNECTED) {
+                scope.launch { api.scrobble(_config.value, targetTrack.id, submission = false) }
+            }
+        }
+
+        if (disableShuffle) {
+            connect.send(ClientMessage.Command(ClientCommand.SetShuffle(false)))
+        }
+        val sent = connect.send(
+            ClientMessage.Command(
+                ClientCommand.SetQueueAndPlay(tracks, idx, _config.value.deviceId),
+            ),
+        )
+        if (!sent && !preloadedInPlayer) {
+            applyDirective(
+                DeviceDirective.Activate(
+                    track = targetTrack,
+                    positionMs = 0L,
+                    playing = true,
+                    volume = _snapshot.value?.volume ?: 80,
+                ),
+            )
+        }
+    }
+
+    fun playOrHandoffHere() {
+        val snap = _snapshot.value
+        val hasQueueTrack = snap?.currentIndex != null
+        if (connect.state.value == ConnectionState.CONNECTED && hasQueueTrack) {
+            if (!isThisDeviceActive()) {
+                connect.send(ClientMessage.Command(ClientCommand.Handoff(_config.value.deviceId)))
+            }
+            connect.send(ClientMessage.Command(ClientCommand.Play))
+            return
+        }
+        val p = player
+        if (p != null && p.mediaItemCount > 0) {
+            p.playWhenReady = true
+            p.play()
+        }
+    }
+
+    fun pausePlayback() {
+        if (isThisDeviceActive()) {
+            player?.let { p ->
+                p.playWhenReady = false
+                p.pause()
+            }
+        }
+        if (connect.state.value == ConnectionState.CONNECTED) {
+            connect.send(ClientMessage.Command(ClientCommand.Pause))
+        }
+    }
+
+    fun handleTrackEnded() {
+        if (isThisDeviceActive() && connect.state.value == ConnectionState.CONNECTED) {
+            sendCommand(ClientCommand.Next(autoAdvance = true))
+        } else if (localQueue.isNotEmpty() && localIndex + 1 < localQueue.size) {
+            localIndex += 1
+            val next = localQueue[localIndex]
+            applyDirective(
+                DeviceDirective.Activate(
+                    track = next,
+                    positionMs = 0L,
+                    playing = true,
+                    volume = _snapshot.value?.volume ?: 80,
+                ),
+            )
+        }
+    }
+
+    fun toggleFavoriteCurrentTrack() {
+        val track = activeTrack ?: currentTrack() ?: return
+        val next = !_currentTrackStarred.value
+        _currentTrackStarred.value = next
+        scope.launch {
+            runCatching { api.setStarred(_config.value, track.id, next) }
+                .onFailure { _currentTrackStarred.value = !next }
+        }
     }
 
     fun togglePlayPause() = sendCommand(ClientCommand.TogglePlayPause)
@@ -303,6 +427,11 @@ class SarauAppContainer(context: Context) {
             0L
         }
         val track = currentTrack(snap)
+        if (snap.queue.isNotEmpty()) {
+            localQueue = snap.queue
+            localIndex = (snap.currentIndex ?: 0).coerceIn(0, snap.queue.lastIndex)
+        }
+        _currentTrackStarred.value = track?.starred ?: activeTrack?.starred ?: false
         val maxDur = track?.durationMs?.takeIf { it > 0 } ?: Long.MAX_VALUE
         _positionMs.value = (snap.positionMs + elapsed).coerceAtMost(maxDur)
         maybeExtractDynamicAccent(track?.coverArtId)
@@ -339,26 +468,15 @@ class SarauAppContainer(context: Context) {
                     Log.i("SarauPlayer", "activate track=${directive.track.id} pos=${directive.positionMs} playing=${directive.playing}")
                     val sameTrack = activeTrack?.id == directive.track.id
                     activeTrack = directive.track
+                    _currentTrackStarred.value = directive.track.starred
                     p.volume = (directive.volume / 100f).coerceIn(0f, 1f)
 
                     if (!sameTrack) {
                         scrobbledTrackId = null
                         nowPlayingTrackId = null
-                        val cover = api.coverUrl(cfg, directive.track.coverArtId, 512)
-                        val metadata = MediaMetadata.Builder()
-                            .setTitle(directive.track.title)
-                            .setArtist(directive.track.artist)
-                            .setAlbumTitle(directive.track.album)
-                            .setArtworkUri(cover?.let { Uri.parse(it) })
-                            .build()
-                        val item = MediaItem.Builder()
-                            .setMediaId(directive.track.id)
-                            .setUri(api.streamUrl(cfg, directive.track.id))
-                            .setMediaMetadata(metadata)
-                            .build()
-                        p.setMediaItem(item, directive.positionMs)
+                        p.setMediaItem(buildTrackMediaItem(directive.track, cfg), directive.positionMs)
                         p.prepare()
-                    } else {
+                    } else if (kotlin.math.abs(p.currentPosition - directive.positionMs) > 1500L) {
                         p.seekTo(directive.positionMs)
                     }
 

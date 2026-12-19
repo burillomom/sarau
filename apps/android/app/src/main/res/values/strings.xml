@@ -87,4 +87,10 @@
     <string name="mix_by_tracks">Mix · Tracks</string>
     <string name="mix_mode_albums">Albums</string>
     <string name="mix_mode_tracks">Tracks</string>
+
+    <!-- Android Auto -->
+    <string name="auto_quick_mixes">Quick mixes</string>
+    <string name="auto_play_album">Play album</string>
+    <string name="auto_favorite">Favorite</string>
+    <string name="auto_unfavorite">Remove favorite</string>
 </resources>

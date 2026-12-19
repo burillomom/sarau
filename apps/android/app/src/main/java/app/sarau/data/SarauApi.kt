@@ -245,6 +245,20 @@ class SarauApi(
         return "${config.hubUrl}/api/media/cover/${enc(coverId)}?size=$size$token"
     }
 
+    fun fetchCoverBytes(config: SarauConfig, coverId: String, size: Int = 400): ByteArray? {
+        if (coverId.isBlank()) return null
+        return runCatching {
+            val req = Request.Builder()
+                .url("${config.hubUrl}/api/media/cover/${enc(coverId)}?size=$size")
+                .withAuth(config)
+                .get()
+                .build()
+            http.newCall(req).execute().use { resp ->
+                if (resp.isSuccessful) resp.body?.bytes() else null
+            }
+        }.getOrNull()
+    }
+
     fun streamUrl(config: SarauConfig, trackId: String): String {
         val token = if (config.authToken.isNotEmpty()) "?token=${enc(config.authToken)}" else ""
         return "${config.hubUrl}/api/media/stream/${enc(trackId)}$token"
