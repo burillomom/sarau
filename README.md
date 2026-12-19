@@ -7,79 +7,90 @@
 </p>
 
 <p>
-  <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-E2AC62?style=flat-square&labelColor=141419" alt="Licença MIT" /></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-E2AC62?style=flat-square&labelColor=141419" alt="MIT License" /></a>
+  <a href="https://github.com/burillomom/sarau/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/burillomom/sarau/ci.yml?branch=main&style=flat-square&labelColor=141419&label=CI" alt="CI" /></a>
+  <a href="https://github.com/burillomom/sarau/releases/latest"><img src="https://img.shields.io/github/v/release/burillomom/sarau?style=flat-square&labelColor=141419&color=52CF9C&label=release" alt="Latest Release" /></a>
   <img src="https://img.shields.io/badge/backend-Rust%20%2B%20Axum-F4EDE2?style=flat-square&labelColor=141419" alt="Rust + Axum" />
   <img src="https://img.shields.io/badge/desktop-Tauri%20v2-F4EDE2?style=flat-square&labelColor=141419" alt="Tauri v2" />
   <img src="https://img.shields.io/badge/mobile%20%26%20tv-Jetpack%20Compose-52CF9C?style=flat-square&labelColor=141419" alt="Jetpack Compose" />
   <img src="https://img.shields.io/badge/source-OpenSubsonic-78A6F0?style=flat-square&labelColor=141419" alt="OpenSubsonic" />
 </p>
 
-Um **sarau** é um encontro íntimo onde a música circula naturalmente de cômodo em cômodo.
+<p>
+  <strong>English</strong> · <a href="./README.pt-BR.md">Português (BR)</a> · <a href="./README.es.md">Español</a>
+</p>
 
-O **Sarau** é um player de música open-source e self-hosted com **handoff multi-dispositivo estilo Spotify Connect** para servidores **OpenSubsonic** (como [Navidrome](https://www.navidrome.org/)). Em vez de ficar espelhando áudio pelo celular, um **Hub em Rust** mantém a sessão oficial e transfere a reprodução instantaneamente entre PC, navegador/PWA, celular Android, Fire TV Stick, caixas Linux headless e Amazon Echo (Alexa).
+A **sarau** is an intimate Brazilian gathering where music flows naturally from room to room.
 
-![Sarau em múltiplos dispositivos](./docs/assets/devices-showcase.png)
+**Sarau** is an open-source, self-hosted music player with **Spotify Connect-style multi-device handoff** for **OpenSubsonic** servers (such as [Navidrome](https://www.navidrome.org/)). Instead of casting raw audio from your phone, a lightweight **Rust Hub** holds the authoritative playback session and hands off playback instantaneously across your desktop, web/PWA, Android phone, Fire TV Stick, headless Linux speakers, and Amazon Echo (Alexa).
 
-## Destaques
+![Sarau across devices](./docs/assets/en/devices-showcase.png)
 
-| Recurso | Como funciona |
+## Highlights
+
+| Feature | How it works |
 | :--- | :--- |
-| **Handoff instantâneo (Connect v1)** | Comece no PC, continue no celular ou mande para a TV/Echo sem perder o segundo da faixa. |
-| **Navidrome 100% privado** | Credenciais e arquivos ficam só na sua rede local; clientes e Alexa acessam via proxy assinado no Hub. |
-| **Clientes nativos dedicados** | Desktop (**Tauri v2**), Web/PWA, **Android 120Hz** (Jetpack Compose + Media3), **Fire TV 10-foot UI** e **daemon headless** em Rust. |
-| **Alexa direta (sem Home Assistant)** | Login Amazon PKCE embutido no Hub + fluxo contínuo MP3 via `ffmpeg` para Play/Pause/Next/Seek locais sem `HTTP 429`. |
-| **Visual refinado e adaptável** | 6 paletas de destaque + extração automática da **cor dominante da capa**, letras sincronizadas (LRC) e dock flutuante. |
-| **Catálogo completo** | Ordenação por ano/lançamento, artistas, gêneros, busca rápida, fila reordenável e visualizador em tela cheia na TV. |
+| **Instant handoff (Connect v1)** | Start on your desktop, pick up on your phone, or throw playback to your TV or Echo without losing a second. |
+| **Navidrome stays 100% private** | Credentials and media stay on your LAN; clients and Alexa stream through HMAC-signed proxies on the Hub. |
+| **Purpose-built native clients** | Desktop (**Tauri v2**), Web/PWA, **120Hz Android** (Jetpack Compose + Media3), **Fire TV 10-foot UI**, and a headless **Rust daemon**. |
+| **Direct Alexa (no Home Assistant)** | Built-in Amazon PKCE sign-in proxy + continuous `ffmpeg` MP3 live flow so Play/Pause/Next/Seek run locally with zero `HTTP 429` throttling. |
+| **Dynamic album tinting & lyrics** | 6 curated palettes plus live **dominant-color extraction** from album art, synced LRC lyrics, and floating dock UI. |
+| **Rich catalog browsing** | Sort by release year, browse artists and genres, reorderable queue, fast search, and fullscreen 16:9 TV visualizer. |
+| **Multilingual out of the box** | Built-in **English**, **Português (BR)**, and **Español** across Desktop/Web, Android/Fire TV, and Alexa skill models. |
 
-## Como funciona
+## How It Works
 
-![Arquitetura Sarau Connect](./docs/assets/architecture.png)
+![Sarau Connect Architecture](./docs/assets/en/architecture.png)
 
-## Início Rápido (Docker em 3 minutos)
+## Quick Start (Docker in 3 minutes)
+
+Using the prebuilt image from GitHub Container Registry (`ghcr.io`):
 
 ```bash
 git clone https://github.com/burillomom/sarau.git
 cd sarau
 cp .env.example .env
-# Edite .env com NAVIDROME_URL (ex.: http://192.168.1.10:4533), usuário e senha
+# Edit .env with NAVIDROME_URL (e.g. http://192.168.1.10:4533), user and password
 docker compose up -d --build
 ```
 
-Abra `http://<ip-do-seu-servidor>:4545` em dois dispositivos (ex.: PC e celular), dê play e teste trocar a saída no seletor de dispositivos.
+Open `http://<your-server-ip>:4545` on two devices (e.g. PC and phone), press play, and switch playback between them from the Device Picker.
 
-## Guias Completos
+> Prebuilt **Android / Fire TV APK**, **Linux Desktop binary**, and **headless `sarau-daemon`** downloads are published on the [**Releases page**](https://github.com/burillomom/sarau/releases/latest), alongside the Docker image `ghcr.io/burillomom/sarau:latest`.
 
-- **[`docs/SETUP.md`](./docs/SETUP.md)** — Tutorial passo a passo com ilustrações: Docker, variáveis `.env`, Web/PWA, Desktop nativo (Linux/Win/Mac), Android & Fire TV via ADB, daemon headless e FAQ.
-- **[`docs/ALEXA_SETUP.md`](./docs/ALEXA_SETUP.md)** — Integração direta com Amazon Echo (Tailscale Funnel, Caddy ou Nginx, Custom Skill gratuita e login em 1 clique).
-- **[`docs/PROTOCOL.md`](./docs/PROTOCOL.md)** — Especificação do protocolo WebSocket Sarau Connect v1.
-- **[`docs/adr/`](./docs/adr/)** — Decisões de arquitetura (ADRs).
+## Guides & Docs
 
-## Estrutura do Repositório
+- **[`docs/SETUP.md`](./docs/SETUP.md)** — Illustrated step-by-step guide: Docker, `.env` reference, Web/PWA, Desktop (Tauri v2), Android & Fire TV via ADB, headless daemon, security, and FAQ.
+- **[`docs/ALEXA_SETUP.md`](./docs/ALEXA_SETUP.md)** — Direct Amazon Echo setup (Tailscale Funnel, Caddy or Nginx, free Custom Skill, and 1-click PKCE sign-in).
+- **[`docs/PROTOCOL.md`](./docs/PROTOCOL.md)** — Sarau Connect WebSocket protocol v1 specification.
+- **[`docs/adr/`](./docs/adr/)** — Architecture Decision Records.
+
+## Repository Layout
 
 ```text
 ├── crates/
-│   ├── sarau-core/    # Modelo de domínio, protocolo Connect v1, SessionEngine e cliente OpenSubsonic
-│   ├── sarau-hub/     # Servidor Axum: WebSocket hub, SQLite, proxy HMAC, login Amazon PKCE e live MP3 (ffmpeg)
-│   └── sarau-daemon/  # Player headless leve em Rust para caixas dedicadas (Linux / Raspberry Pi)
+│   ├── sarau-core/    # Domain model, Connect v1 protocol, SessionEngine, OpenSubsonic client
+│   ├── sarau-hub/     # Axum server: WebSocket hub, SQLite store, HMAC proxy, Amazon PKCE auth & live MP3 (ffmpeg)
+│   └── sarau-daemon/  # Lightweight headless Rust player for dedicated speakers (Linux / Raspberry Pi)
 ├── apps/
-│   ├── desktop/       # Cliente Tauri v2 + React 19 + TypeScript + Tailwind v4 + Motion (Desktop & Web PWA)
-│   └── android/       # App único Kotlin + Jetpack Compose + Media3 (Android 120Hz & Fire TV 10-foot UI)
+│   ├── desktop/       # Tauri v2 + React 19 + TypeScript + Tailwind v4 + Motion (Desktop & Web PWA)
+│   └── android/       # Single Kotlin + Jetpack Compose + Media3 app (120Hz Phone & 10-foot Fire TV UI)
 ├── infra/
-│   ├── alexa/         # Modelo de interação da Custom Skill (pt-BR)
-│   └── systemd/       # Unidade systemd --user de exemplo para o sarau-daemon
+│   ├── alexa/         # Custom Skill interaction models (en-US, pt-BR, es-ES)
+│   └── systemd/       # Sample systemd --user unit for sarau-daemon
 └── docs/
-    ├── assets/        # Marca (SVGs puros), mockups e diagramas
+    ├── assets/        # Pure vector brand SVGs, mockups & diagrams (EN & PT-BR)
     ├── adr/           # Architecture Decision Records
-    ├── SETUP.md       # Guia completo de instalação e configuração
-    ├── ALEXA_SETUP.md # Guia passo a passo da Alexa Direta
-    └── PROTOCOL.md    # Especificação Connect v1
+    ├── SETUP.md       # Complete installation & configuration guide (EN / PT-BR / ES)
+    ├── ALEXA_SETUP.md # Direct Alexa setup guide (EN / PT-BR / ES)
+    └── PROTOCOL.md    # Connect v1 specification
 ```
 
 ## Status & Roadmap
 
-- **Pronto:** `sarau-core`, `sarau-hub` (Docker + `ffmpeg`), catálogo com gêneros/ano/artistas, letras sincronizadas (LRC), tema dinâmico pela capa, Desktop Tauri v2 & Web/PWA, Android 120Hz + Fire TV 10-foot UI + visualizador, `sarau-daemon` headless e Alexa Direta com fluxo contínuo MP3 e login PKCE embutido.
-- **Próximos passos:** Cache offline no Android, scrobbling centralizado, ReplayGain e adaptadores Chromecast/DLNA.
+- **Ready today:** `sarau-core`, `sarau-hub` (Docker + `ffmpeg`), catalog with genres/year/artists, synced LRC lyrics, dynamic album-art tinting, Desktop Tauri v2 & Web/PWA, 120Hz Android & Fire TV 10-foot UI with fullscreen visualizer, headless `sarau-daemon`, Direct Alexa with continuous MP3 flow & PKCE sign-in, and EN/PT-BR/ES localization.
+- **Next up:** Offline caching on Android, centralized scrobbling, ReplayGain, and Chromecast/DLNA adapters.
 
-## Licença
+## License
 
-Distribuído sob a licença [MIT](./LICENSE).
+Licensed under the [MIT License](./LICENSE).

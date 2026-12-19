@@ -10,6 +10,7 @@ import {
   WifiOff,
 } from "lucide-react";
 import { useSarauStore, type AppView } from "../store/useSarauStore";
+import { useStrings } from "../lib/i18n";
 import { BrandMark, BrandWordmark } from "./BrandMark";
 
 const NAV_ITEMS: Array<{ id: AppView["name"]; label: string; icon: typeof Home }> = [
@@ -22,11 +23,21 @@ const NAV_ITEMS: Array<{ id: AppView["name"]; label: string; icon: typeof Home }
 ];
 
 export function Sidebar() {
+  const t = useStrings();
   const view = useSarauStore((s) => s.view);
   const playlists = useSarauStore((s) => s.playlists);
   const connection = useSarauStore((s) => s.connection);
   const navigate = useSarauStore((s) => s.navigate);
   const setSetupOpen = useSarauStore((s) => s.setSetupOpen);
+
+  const navLabels: Record<string, string> = {
+    home: t.navHome,
+    search: t.navSearch,
+    albums: t.navAlbums,
+    artists: t.navArtists,
+    playlists: t.navPlaylists,
+    favorites: t.navFavorites,
+  };
 
   const isNavActive = (id: AppView["name"]) => {
     if (view.name === id) return true;
@@ -38,12 +49,12 @@ export function Sidebar() {
 
   const connectionLabel =
     connection === "connected"
-      ? "Hub conectado"
+      ? t.connConnected
       : connection === "reconnecting"
-        ? "Reconectando"
+        ? t.connReconnecting
         : connection === "connecting"
-          ? "Conectando"
-          : "Desconectado";
+          ? t.connConnecting
+          : t.connDisconnected;
 
   return (
     <aside className="hidden w-60 shrink-0 flex-col border-r border-border-subtle bg-surface md:flex">
@@ -52,7 +63,7 @@ export function Sidebar() {
         <BrandWordmark height={18} />
       </div>
 
-      <nav className="flex flex-col gap-0.5 px-3" aria-label="Navegação principal">
+      <nav className="flex flex-col gap-0.5 px-3" aria-label={t.mainNavLabel}>
         {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
           const active = isNavActive(id);
           return (
@@ -67,18 +78,18 @@ export function Sidebar() {
               }`}
             >
               <Icon className={`h-4 w-4 shrink-0 ${active ? "text-accent" : ""}`} />
-              <span>{label}</span>
+              <span>{navLabels[id] ?? label}</span>
             </button>
           );
         })}
       </nav>
 
       <div className="mt-6 flex min-h-0 flex-1 flex-col border-t border-border-subtle px-3 pt-4">
-        <div className="px-3 pb-2 text-xs font-medium text-ink-subtle">Suas playlists</div>
+        <div className="px-3 pb-2 text-xs font-medium text-ink-subtle">{t.yourPlaylists}</div>
         <div className="flex-1 overflow-y-auto pr-1">
           {playlists.length === 0 ? (
             <p className="px-3 py-2 text-xs text-ink-subtle">
-              Nenhuma playlist carregada.
+              {t.noPlaylists}
             </p>
           ) : (
             <div className="flex flex-col gap-0.5">

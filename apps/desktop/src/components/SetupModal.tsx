@@ -22,9 +22,11 @@ import {
   type AlexaRemoteStatus,
 } from "../lib/api";
 import { ACCENT_TINTS } from "../lib/config";
+import { LOCALE_OPTIONS, tintLabel, useStrings } from "../lib/i18n";
 import { useSarauStore } from "../store/useSarauStore";
 
 export function SetupModal() {
+  const t = useStrings();
   const open = useSarauStore((s) => s.setupOpen);
   const setOpen = useSarauStore((s) => s.setSetupOpen);
   const config = useSarauStore((s) => s.config);
@@ -302,7 +304,7 @@ export function SetupModal() {
                     : "text-ink-muted hover:text-ink"
                 }`}
               >
-                Servidor e cor
+                {t.tabHub}
               </button>
               <button
                 type="button"
@@ -315,14 +317,14 @@ export function SetupModal() {
                     : "text-ink-muted hover:text-ink"
                 }`}
               >
-                Alexa Direta
+                {t.tabAlexa}
               </button>
             </div>
 
             {tab === "hub" ? (
               <form onSubmit={handleSave} className="flex flex-col gap-4">
                 <label className="flex flex-col gap-1.5 text-sm">
-                  <span className="font-medium text-ink">Endereço do Hub</span>
+                  <span className="font-medium text-ink">{t.hubUrl}</span>
                   <input
                     type="url"
                     required
@@ -334,30 +336,53 @@ export function SetupModal() {
                 </label>
 
                 <label className="flex flex-col gap-1.5 text-sm">
-                  <span className="font-medium text-ink">Nome deste dispositivo</span>
+                  <span className="font-medium text-ink">{t.deviceName}</span>
                   <input
                     type="text"
                     required
                     value={deviceName}
                     onChange={(e) => setDeviceName(e.target.value)}
-                    placeholder="Meu Desktop"
+                    placeholder={t.devicePlaceholder}
                     className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-subtle"
                   />
                 </label>
 
                 <label className="flex flex-col gap-1.5 text-sm">
-                  <span className="font-medium text-ink">Token de acesso (opcional)</span>
+                  <span className="font-medium text-ink">{t.accessToken}</span>
                   <input
                     type="password"
                     value={authToken}
                     onChange={(e) => setAuthToken(e.target.value)}
-                    placeholder="Deixe vazio se o Hub não exigir token"
+                    placeholder={t.accessTokenPlaceholder}
                     className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-subtle"
                   />
                 </label>
 
                 <div className="flex flex-col gap-2 text-sm">
-                  <span className="font-medium text-ink">Cor de destaque</span>
+                  <span className="font-medium text-ink">{t.language}</span>
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {LOCALE_OPTIONS.map((opt) => {
+                      const active = (config.locale ?? "auto") === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => updateConfig({ ...config, locale: opt.id })}
+                          className={`btn-press truncate rounded-lg border px-2 py-1.5 text-xs font-medium ${
+                            active
+                              ? "border-accent bg-accent-soft text-accent-strong"
+                              : "border-border bg-surface text-ink-muted hover:bg-surface-hover hover:text-ink"
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="flex flex-col gap-2 text-sm">
+                  <span className="font-medium text-ink">{t.accentColor}</span>
                   <div className="grid grid-cols-3 gap-2">
                     {ACCENT_TINTS.map((item) => {
                       const selected = config.tint === item.id;
@@ -376,7 +401,7 @@ export function SetupModal() {
                             aria-hidden="true"
                             className={`h-3.5 w-3.5 shrink-0 rounded-full ${item.swatchClass}`}
                           />
-                          <span className="truncate">{item.label}</span>
+                          <span className="truncate">{tintLabel(item.id, t)}</span>
                         </button>
                       );
                     })}
@@ -411,7 +436,7 @@ export function SetupModal() {
                     type="submit"
                     className="btn-press rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-accent-ink hover:bg-accent-strong"
                   >
-                    Salvar e conectar
+                    {t.save}
                   </button>
                 </div>
               </form>

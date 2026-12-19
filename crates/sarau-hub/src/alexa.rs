@@ -363,13 +363,14 @@ impl AlexaAdapter {
                     worker_adapter
                         .last_remote_wake_ms
                         .store(now_ms(), Ordering::Relaxed);
+                    let remote_cfg = worker_remote.current_config();
                     let invocation = worker_adapter
                         .invocation
                         .read()
                         .ok()
                         .map(|g| g.clone())
                         .unwrap_or_else(|| "sarau".into());
-                    let phrase = format!("abrir {invocation}");
+                    let phrase = wake_phrase_for_locale(&remote_cfg.locale, &invocation);
 
                     for attempt in 0..3 {
                         if worker_adapter.live_stream.is_connected() || worker_queue.is_closed() {
@@ -712,12 +713,14 @@ impl AlexaAdapter {
     pub fn handle_skill_request(&self, coordinator: &SessionCoordinator, body: &Value) -> Value {
         let req = &body["request"];
         let req_type = req["type"].as_str().unwrap_or("");
+        let req_locale = req["locale"].as_str().unwrap_or("en-US");
         let intent = req["intent"]["name"].as_str().unwrap_or("");
         let token = req["token"].as_str().unwrap_or("");
         let offset_ms = req["offsetInMilliseconds"].as_u64();
 
         info!(
             req_type,
+            req_locale,
             intent,
             token,
             ?offset_ms,
@@ -726,11 +729,11 @@ impl AlexaAdapter {
 
         match req_type {
             "LaunchRequest" | "PlaybackController.PlayCommandIssued" => {
-                self.play_current_or_prompt(coordinator, req_type == "LaunchRequest")
+                self.play_current_or_prompt(coordinator, req_type == "LaunchRequest", req_locale)
             }
             "IntentRequest" => match intent {
                 "PlayIntent" | "AMAZON.ResumeIntent" => {
-                    self.play_current_or_prompt(coordinator, false)
+                    self.play_current_or_prompt(coordinator, false, req_locale)
                 }
                 "AMAZON.PauseIntent" | "AMAZON.StopIntent" | "AMAZON.CancelIntent" => {
                     self.live_stream.close_stream();
@@ -741,7 +744,7 @@ impl AlexaAdapter {
                 "AMAZON.PreviousIntent" => self.previous_and_play(coordinator),
                 "AMAZON.HelpIntent" => response_with_directives(
                     vec![],
-                    Some("Diga: tocar, próxima, anterior ou pausar. Você também pode controlar tudo direto pelo aplicativo Sarau."),
+                    Some(localized_speech(req_locale, SpeechKey::Help)),
                     false,
                 ),
                 _ => empty_response(),
@@ -797,7 +800,12 @@ impl AlexaAdapter {
         }
     }
 
-    fn play_current_or_prompt(&self, coordinator: &SessionCoordinator, with_speech: bool) -> Value {
+    fn play_current_or_prompt(
+        &self,
+        coordinator: &SessionCoordinator,
+        with_speech: bool,
+        locale: &str,
+    ) -> Value {
         let target_id = self.target_alexa_device_id(coordinator);
         let snap = match coordinator.apply_command(ClientCommand::Handoff {
             target_device_id: target_id.clone(),
@@ -807,7 +815,7 @@ impl AlexaAdapter {
             Err(_) => {
                 return response_with_directives(
                     vec![],
-                    Some("A Alexa não está registrada no Sarau Hub neste momento."),
+                    Some(localized_speech(locale, SpeechKey::NotRegistered)),
                     true,
                 );
             }
@@ -816,7 +824,7 @@ impl AlexaAdapter {
         let Some(track) = current_track(&snap) else {
             return response_with_directives(
                 vec![],
-                Some("A fila do Sarau está vazia. Escolha uma música no app e peça para tocar na Alexa."),
+                Some(localized_speech(locale, SpeechKey::EmptyQueue)),
                 true,
             );
         };
@@ -832,7 +840,7 @@ impl AlexaAdapter {
         let Some(directive) = self.build_live_directive(track) else {
             return response_with_directives(
                 vec![],
-                Some("Configure SARAU_ALEXA_PUBLIC_URL no Sarau Hub para streaming na Alexa."),
+                Some(localized_speech(locale, SpeechKey::MissingPublicUrl)),
                 true,
             );
         };
@@ -841,7 +849,7 @@ impl AlexaAdapter {
             .saturating_sub(self.last_remote_wake_ms.load(Ordering::Relaxed))
             < SILENT_WAKE_WINDOW_MS;
         let speech = if with_speech && !woke_from_app {
-            Some(format!("Tocando {} de {}.", track.title, track.artist))
+            Some(now_playing_speech(locale, &track.title, &track.artist))
         } else {
             None
         };
@@ -1154,5 +1162,76 @@ mod tests {
 
         adapter.apply_local_live_directive(ALEXA_DEVICE_ID, &DeviceDirective::Deactivate);
         assert!(adapter.live_stream.current_state().closed);
+    }
+
+    #[test]
+    fn wake_phrase_matches_locale() {
+        assert_eq!(wake_phrase_for_locale("pt-BR", "sarau"), "abrir sarau");
+        assert_eq!(wake_phrase_for_locale("es-ES", "sarau"), "abrir sarau");
+        assert_eq!(wake_phrase_for_locale("en-US", "sarau"), "open sarau");
+        assert_eq!(wake_phrase_for_locale("fr-FR", "sarau"), "ouvre sarau");
+        assert_eq!(wake_phrase_for_locale("de-DE", "sarau"), "öffne sarau");
+        assert_eq!(wake_phrase_for_locale("it-IT", "sarau"), "apri sarau");
+    }
+}
+
+#[derive(Clone, Copy)]
+enum SpeechKey {
+    Help,
+    NotRegistered,
+    EmptyQueue,
+    MissingPublicUrl,
+}
+
+pub(crate) fn wake_phrase_for_locale(locale: &str, invocation: &str) -> String {
+    let lc = locale.trim().to_ascii_lowercase();
+    let verb = if lc.starts_with("pt") || lc.starts_with("es") {
+        "abrir"
+    } else if lc.starts_with("fr") {
+        "ouvre"
+    } else if lc.starts_with("de") {
+        "öffne"
+    } else if lc.starts_with("it") {
+        "apri"
+    } else {
+        "open"
+    };
+    format!("{verb} {invocation}")
+}
+
+fn localized_speech(locale: &str, key: SpeechKey) -> &'static str {
+    let lc = locale.trim().to_ascii_lowercase();
+    if lc.starts_with("pt") {
+        match key {
+            SpeechKey::Help => "Diga: tocar, próxima, anterior ou pausar. Você também pode controlar tudo direto pelo aplicativo Sarau.",
+            SpeechKey::NotRegistered => "A Alexa não está registrada no Sarau Hub neste momento.",
+            SpeechKey::EmptyQueue => "A fila do Sarau está vazia. Escolha uma música no app e peça para tocar na Alexa.",
+            SpeechKey::MissingPublicUrl => "Configure SARAU_ALEXA_PUBLIC_URL no Sarau Hub para streaming na Alexa.",
+        }
+    } else if lc.starts_with("es") {
+        match key {
+            SpeechKey::Help => "Di: reproducir, siguiente, anterior o pausar. También puedes controlar todo desde la aplicación Sarau.",
+            SpeechKey::NotRegistered => "Alexa no está registrada en Sarau Hub en este momento.",
+            SpeechKey::EmptyQueue => "La cola de Sarau está vacía. Elige una canción en la app y pídele que la reproduzca en Alexa.",
+            SpeechKey::MissingPublicUrl => "Configura SARAU_ALEXA_PUBLIC_URL en Sarau Hub para reproducir en Alexa.",
+        }
+    } else {
+        match key {
+            SpeechKey::Help => "Say: play, next, previous, or pause. You can also control playback directly from the Sarau app.",
+            SpeechKey::NotRegistered => "Alexa is not registered with Sarau Hub right now.",
+            SpeechKey::EmptyQueue => "The Sarau queue is empty. Pick a track in the app and send it to Alexa.",
+            SpeechKey::MissingPublicUrl => "Set SARAU_ALEXA_PUBLIC_URL in Sarau Hub to stream to Alexa.",
+        }
+    }
+}
+
+fn now_playing_speech(locale: &str, title: &str, artist: &str) -> String {
+    let lc = locale.trim().to_ascii_lowercase();
+    if lc.starts_with("pt") {
+        format!("Tocando {title} de {artist}.")
+    } else if lc.starts_with("es") {
+        format!("Reproduciendo {title} de {artist}.")
+    } else {
+        format!("Playing {title} by {artist}.")
     }
 }

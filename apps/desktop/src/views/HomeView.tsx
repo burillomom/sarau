@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { HomeShelf } from "../types/protocol";
 import { getHome } from "../lib/api";
+import { useStrings } from "../lib/i18n";
 import { useSarauStore } from "../store/useSarauStore";
 import { AlbumCard } from "../components/AlbumCard";
 import { StateNotice } from "../components/StateNotice";
@@ -26,6 +27,7 @@ function Shelf({
 }
 
 export function HomeView() {
+  const t = useStrings();
   const config = useSarauStore((s) => s.config);
   const [shelf, setShelf] = useState<HomeShelf | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -91,16 +93,13 @@ export function HomeView() {
   return (
     <div className="flex flex-col gap-10">
       <header>
-        <h1 className="text-3xl font-semibold tracking-tight text-ink">Início</h1>
-        <p className="mt-1 text-sm text-ink-muted">
-          Sua biblioteca pronta para tocar em qualquer dispositivo conectado.
-        </p>
+        <h1 className="text-3xl font-semibold tracking-tight text-ink">{t.navHome}</h1>
       </header>
 
-      <Shelf title="Tocados recentemente" albums={shelf.recent} />
-      <Shelf title="Adicionados por último" albums={shelf.newest} />
-      <Shelf title="Mais ouvidos" albums={shelf.frequent} />
-      <Shelf title="Para redescobrir" albums={shelf.random} />
+      <Shelf title={t.recentlyPlayed} albums={shelf.recent} />
+      <Shelf title={t.recentlyAdded} albums={shelf.newest} />
+      <Shelf title={t.albums} albums={shelf.frequent} />
+      <Shelf title={t.shuffle} albums={shelf.random} />
     </div>
   );
 }

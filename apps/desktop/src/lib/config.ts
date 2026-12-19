@@ -1,4 +1,5 @@
 import type { DeviceKind } from "../types/protocol";
+import type { AppLocale } from "./i18n";
 
 export type AccentTint =
   | "brass"
@@ -24,6 +25,7 @@ export interface SarauConfig {
   deviceKind: DeviceKind;
   authToken: string;
   tint: AccentTint;
+  locale: AppLocale;
 }
 
 export function applyTint(tint: AccentTint): void {
@@ -88,6 +90,7 @@ export function loadConfig(): SarauConfig {
     deviceKind: fallbackKind,
     authToken: "",
     tint: "brass",
+    locale: "auto",
   };
 
   try {
@@ -98,7 +101,10 @@ export function loadConfig(): SarauConfig {
     }
     const parsed = JSON.parse(raw) as Partial<SarauConfig>;
     const validTints: AccentTint[] = ["brass", "emerald", "terracotta", "indigo", "berry", "dynamic"];
+    const validLocales: AppLocale[] = ["auto", "en", "pt-BR", "es"];
     const tint = parsed.tint && validTints.includes(parsed.tint) ? parsed.tint : defaults.tint;
+    const locale =
+      parsed.locale && validLocales.includes(parsed.locale) ? parsed.locale : defaults.locale;
     return {
       hubUrl: parsed.hubUrl ? normalizeHubUrl(parsed.hubUrl) : defaults.hubUrl,
       deviceId: parsed.deviceId || defaults.deviceId,
@@ -106,6 +112,7 @@ export function loadConfig(): SarauConfig {
       deviceKind: parsed.deviceKind || fallbackKind,
       authToken: parsed.authToken || "",
       tint,
+      locale,
     };
   } catch {
     return defaults;

@@ -1,10 +1,12 @@
 import { AnimatePresence, motion } from "motion/react";
 import { ChevronDown, ChevronUp, Trash2, X } from "lucide-react";
 import { formatDuration } from "../lib/format";
+import { useStrings } from "../lib/i18n";
 import { useSarauStore } from "../store/useSarauStore";
 import { Artwork } from "./Artwork";
 
 export function QueueDrawer() {
+  const t = useStrings();
   const open = useSarauStore((s) => s.queueOpen);
   const setOpen = useSarauStore((s) => s.setQueueOpen);
   const snapshot = useSarauStore((s) => s.snapshot);
@@ -33,14 +35,14 @@ export function QueueDrawer() {
             exit={{ x: "100%" }}
             transition={{ duration: 0.26, ease: [0.22, 1, 0.36, 1] }}
             role="dialog"
-            aria-label="Fila de reprodução"
+            aria-label={t.queue}
             className="fixed top-0 right-0 bottom-20 z-40 flex w-full max-w-sm flex-col border-l border-border bg-surface"
           >
             <div className="flex items-center justify-between border-b border-border-subtle px-5 py-4">
               <div>
-                <h2 className="text-base font-semibold text-ink">Fila</h2>
+                <h2 className="text-base font-semibold text-ink">{t.queue}</h2>
                 <p className="text-xs text-ink-muted tabular-nums">
-                  {queue.length} {queue.length === 1 ? "faixa" : "faixas"} na sessão
+                  {queue.length} {t.tracks.toLowerCase()}
                 </p>
               </div>
               <div className="flex items-center gap-1">
@@ -48,8 +50,8 @@ export function QueueDrawer() {
                   <button
                     type="button"
                     onClick={() => sendCommand({ action: "clear_queue" })}
-                    aria-label="Limpar fila"
-                    title="Limpar fila"
+                    aria-label={t.clearQueue}
+                    title={t.clearQueue}
                     className="btn-press rounded-md p-1.5 text-ink-muted hover:bg-surface-hover hover:text-danger"
                   >
                     <Trash2 className="h-4 w-4" />

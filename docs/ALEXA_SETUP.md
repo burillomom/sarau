@@ -1,45 +1,40 @@
-# Configurando a Alexa Direta com o Sarau (sem Home Assistant)
+# Direct Alexa Setup (No Home Assistant)
 
-O **Sarau Hub** inclui um **Alexa Device Adapter** nativo e um **proxy de login Amazon PKCE embutido**:
+> **English** · [Português (BR)](./ALEXA_SETUP.pt-BR.md) · [Español](./ALEXA_SETUP.es.md)
 
-- **Webhook da Skill:** `POST /api/alexa/skill`
-- **Fluxo contínuo MP3 (`ffmpeg`):** `GET /api/alexa/live/{gen}.mp3?exp=...&sig=...`
-- **Proxy de áudio por faixa (HMAC-SHA256):** `GET /api/alexa/stream/{track_id}?exp=...&sig=...`
-- **Proxy de capa assinado:** `GET /api/alexa/cover/{cover_id}?exp=...&sig=...`
+**Sarau Hub** ships with a built-in **Alexa Device Adapter** and an **embedded Amazon PKCE sign-in proxy**:
+
+- **Skill webhook:** `POST /api/alexa/skill`
+- **Continuous live MP3 stream (`ffmpeg`):** `GET /api/alexa/live/{gen}.mp3?exp=...&sig=...`
+- **Per-track signed MP3 proxy:** `GET /api/alexa/stream/{track_id}?exp=...&sig=...`
+- **Signed cover art proxy:** `GET /api/alexa/cover/{cover_id}?exp=...&sig=...`
 - **Health check:** `GET /api/alexa/health`
 
-![Fluxo da Alexa Direta com o Sarau](./assets/alexa-flow.png)
+![Direct Alexa flow diagram](./assets/en/alexa-flow.png)
 
-## Por que este fluxo é seguro e fluido?
+## Why this architecture works so well
 
-- **Privacidade:** todas as URLs de áudio/capa usam assinatura **HMAC-SHA256 com expiração (6 h)**. Seu Navidrome **nunca** fica exposto à internet.
-- **Sem Home Assistant:** o login Amazon acontece direto dentro do `sarau-hub` (sem portas extras e sem DevTools).
-- **Sem `HTTP 429` nos controles:** após um único *wake* inicial (`abrir sarau`), o Echo se conecta a um stream contínuo gerado pelo `ffmpeg` dentro do Hub. A partir daí, **Play, Pause (silêncio digital), Próxima, Anterior e Seek** acontecem **100% localmente** — sem disparar chamadas à nuvem da Amazon a cada clique.
+- **Navidrome stays 100% private:** audio/cover URLs carry short-lived **HMAC-SHA256 signatures (6 h)**.
+- **No Home Assistant required:** Amazon sign-in runs directly inside `sarau-hub` (no extra ports, no DevTools).
+- **No `HTTP 429` throttling:** after a single initial wake (`open sarau`), your Echo attaches to one continuous `ffmpeg` MP3 stream. Play, Pause (digital silence), Next, Previous, and Seek then run **100% locally** inside the Hub.
 
 ---
 
-## Passo 1 — Expor somente `/api/alexa` via HTTPS
+## Step 1 — Expose only `/api/alexa` over HTTPS
 
-A Amazon exige um endpoint **HTTPS válido** (com certificado reconhecido). Exponha **apenas** o caminho `/api/alexa`, nunca a raiz inteira do Hub ou o Navidrome.
+Amazon requires a valid HTTPS endpoint. Expose **only** `/api/alexa` — never the rest of Sarau or Navidrome.
 
-### Opção A — Tailscale Funnel (mais simples, sem abrir portas no roteador)
-
-No servidor onde roda o `sarau-hub`:
+### Option A — Tailscale Funnel (easiest)
 
 ```bash
 tailscale funnel --bg --set-path=/sarau-alexa http://127.0.0.1:4545/api/alexa
+curl -sSf https://your-host.ts.net/sarau-alexa/health
 ```
 
-Verifique:
-
-```bash
-curl -sSf https://seu-host.ts.net/sarau-alexa/health
-```
-
-### Opção B — Caddy (com domínio próprio)
+### Option B — Caddy
 
 ```caddyfile
-sarau.exemplo.com {
+sarau.example.com {
     handle_path /sarau-alexa/* {
         reverse_proxy 127.0.0.1:4545 {
             rewrite * /api/alexa{uri}
@@ -48,7 +43,7 @@ sarau.exemplo.com {
 }
 ```
 
-### Opção C — Nginx (com domínio próprio + Certbot)
+### Option C — Nginx
 
 ```nginx
 location /sarau-alexa/ {
@@ -60,42 +55,39 @@ location /sarau-alexa/ {
 }
 ```
 
-> [!IMPORTANT]
-> Em qualquer proxy reverso, desative o buffering (`proxy_buffering off` no Nginx) para que o stream contínuo MP3 flua sem atraso.
-
 ---
 
-## Passo 2 — Ativar a Alexa no `.env` do Hub
+## Step 2 — Enable Alexa in `.env`
 
-Gere um segredo forte:
+Generate a signing secret:
 
 ```bash
 openssl rand -hex 32
 ```
 
-Adicione (ou atualize) estas linhas no `.env` do servidor:
+Add to `.env`:
 
 ```dotenv
 SARAU_ALEXA_ENABLED=true
 SARAU_ALEXA_DEVICE_NAME=Alexa
-SARAU_ALEXA_PUBLIC_URL=https://seu-host.ts.net/sarau-alexa
-SARAU_ALEXA_SECRET=cole_aqui_o_segredo_gerado
-SARAU_ALEXA_DOMAIN=amazon.com.br
-SARAU_ALEXA_LOCALE=pt-BR
+SARAU_ALEXA_PUBLIC_URL=https://your-host.ts.net/sarau-alexa
+SARAU_ALEXA_SECRET=paste_generated_secret_here
+SARAU_ALEXA_DOMAIN=amazon.com
+SARAU_ALEXA_LOCALE=en-US
 SARAU_ALEXA_INVOCATION=sarau
 ```
 
-| País / Região | `SARAU_ALEXA_DOMAIN` | `SARAU_ALEXA_LOCALE` |
-| :--- | :--- | :--- |
-| Brasil | `amazon.com.br` | `pt-BR` |
-| Estados Unidos | `amazon.com` | `en-US` |
-| Reino Unido | `amazon.co.uk` | `en-GB` |
-| Alemanha | `amazon.de` | `de-DE` |
-| Espanha | `amazon.es` | `es-ES` |
-| França | `amazon.fr` | `fr-FR` |
-| Itália | `amazon.it` | `it-IT` |
+| Country / Region | `SARAU_ALEXA_DOMAIN` | `SARAU_ALEXA_LOCALE` | Wake phrase sent by Hub |
+| :--- | :--- | :--- | :--- |
+| United States | `amazon.com` | `en-US` | `open sarau` |
+| United Kingdom | `amazon.co.uk` | `en-GB` | `open sarau` |
+| Brazil | `amazon.com.br` | `pt-BR` | `abrir sarau` |
+| Spain | `amazon.es` | `es-ES` | `abrir sarau` |
+| France | `amazon.fr` | `fr-FR` | `ouvre sarau` |
+| Germany | `amazon.de` | `de-DE` | `öffne sarau` |
+| Italy | `amazon.it` | `it-IT` | `apri sarau` |
 
-Reinicie o container para aplicar:
+Restart the container:
 
 ```bash
 docker compose up -d --build
@@ -103,72 +95,59 @@ docker compose up -d --build
 
 ---
 
-## Passo 3 — Criar a Custom Skill gratuita na Amazon
+## Step 3 — Create a free Custom Skill
 
-1. Acesse [developer.amazon.com/alexa/console/ask](https://developer.amazon.com/alexa/console/ask) com a **mesma conta Amazon** vinculada ao seu Echo.
-2. Clique em **Create Skill**:
+1. Open [developer.amazon.com/alexa/console/ask](https://developer.amazon.com/alexa/console/ask) with the **same Amazon account** linked to your Echo.
+2. Click **Create Skill**:
    - **Name:** `Sarau`
-   - **Primary locale:** `Portuguese (BR)` (ou o idioma do seu Echo)
+   - **Primary locale:** match your Echo language (e.g. `English (US)`, `Portuguese (BR)`, or `Spanish (ES)`)
    - **Type:** `Other` → **Custom**
    - **Hosting:** `Provision your own`
-3. No menu lateral, abra **Interfaces**, ative **Audio Player** e clique em **Save Interfaces**.
-4. Abra **Interaction Model → JSON Editor**:
-   - Cole todo o conteúdo de [`infra/alexa/interaction-model-pt-BR.json`](../infra/alexa/interaction-model-pt-BR.json).
-   - Clique em **Save Model** e depois em **Build Model**.
-5. Abra **Endpoint**:
-   - Selecione **HTTPS**.
-   - **Default Region:** `https://seu-host.ts.net/sarau-alexa/skill` (troque pelo seu domínio do Passo 1).
-   - **SSL certificate type:** `My development endpoint is a sub-domain of a domain that has a wildcard certificate from a certificate authority`.
-   - Clique em **Save Endpoints**.
-6. Abra a aba **Test** e mude o seletor de `Off` para **Development**.
-
-> [!NOTE]
-> No modo **Development**, a skill já funciona nos Echos reais da sua conta imediatamente — não é necessário publicar na loja da Amazon.
+3. Under **Interfaces**, enable **Audio Player** and click **Save Interfaces**.
+4. Under **Interaction Model → JSON Editor**, paste the matching file:
+   - English: [`infra/alexa/interaction-model-en-US.json`](../infra/alexa/interaction-model-en-US.json)
+   - Português (BR): [`infra/alexa/interaction-model-pt-BR.json`](../infra/alexa/interaction-model-pt-BR.json)
+   - Español: [`infra/alexa/interaction-model-es-ES.json`](../infra/alexa/interaction-model-es-ES.json)
+   - Click **Save Model** → **Build Model**.
+5. Under **Endpoint**:
+   - Select **HTTPS**.
+   - **Default Region:** `https://your-host.ts.net/sarau-alexa/skill`
+   - **SSL certificate type:** `My development endpoint is a sub-domain of a domain that has a wildcard certificate from a certificate authority`
+   - Click **Save Endpoints**.
+6. Under **Test**, switch from `Off` to **Development** (immediately active on your real Echo without publishing to the store).
 
 ---
 
-## Passo 4 — Conectar sua conta Amazon em 1 clique (Plug & Play)
+## Step 4 — 1-Click Amazon Sign-In (Plug & Play)
 
-Para que seus Echos apareçam automaticamente no seletor de dispositivos e comecem a tocar ao clicar neles:
-
-1. No **Sarau** (Desktop, Web ou Android), abra **Configurações → Alexa Direta**.
-2. Clique em **Entrar com Amazon**.
-3. Uma página de login é aberta através do **proxy PKCE embutido no próprio `sarau-hub`** — faça login normalmente (incluindo 2FA se ativado).
-4. Ao concluir, o Hub salva o `refresh_token` localmente no SQLite, renova cookies automaticamente quando necessário e descobre todos os seus alto-falantes Echo online.
+1. In **Sarau** (Desktop, Web, or Android), open **Settings → Direct Alexa**.
+2. Click **Sign in with Amazon**.
+3. Complete sign-in (including 2FA if enabled) through the embedded PKCE proxy inside `sarau-hub`.
+4. Sarau saves the `refresh_token` locally in SQLite, auto-refreshes cookies when needed, and discovers your online Echo speakers.
 
 <details>
-<summary>Fallback avançado: colar cookie de sessão manualmente</summary>
+<summary>Advanced fallback: paste session cookie manually</summary>
 
-Se o login embutido encontrar algum desafio extra da Amazon (ex.: verificação anti-bot temporária), abra o painel avançado **Usar cookie manualmente** em **Configurações → Alexa Direta**:
-
-1. Acesse o portal Alexa do seu país logado na conta Amazon.
-2. Abra o DevTools (**F12** → aba **Network / Rede**), selecione uma requisição autenticada e copie o valor completo do cabeçalho **Cookie**.
-3. Cole no campo **Cookie da sessão Amazon** e clique em **Conectar e descobrir Echos**.
+If Amazon displays an extra anti-bot challenge in the proxy, open **Use cookie manually**, copy the full `Cookie` header from an authenticated request to your country's Alexa web portal in DevTools (**F12 → Network**), paste it, and click **Connect & discover Echos**.
 
 </details>
 
 ---
 
-## Passo 5 — Usando no dia a dia
+## Step 5 — Daily Use
 
-- **Pelo app (recomendado):** dê play em qualquer música ou álbum, abra o **Seletor de Dispositivos** e clique no seu Echo (ex.: `Echo da Sala`). O Hub envia o wake inicial (`abrir sarau`) e o áudio passa a fluir pelo stream contínuo.
-- **Por voz:** você também pode falar direto para o Echo:
-  - *"Alexa, abrir Sarau"*
-  - *"Alexa, próxima"* / *"Alexa, anterior"*
-  - *"Alexa, pausar"* / *"Alexa, continuar"*
-
-Enquanto o Echo estiver ativo, todos os controles (PC, celular, Fire TV) refletem o estado real da sessão em tempo real.
+- **From any Sarau app:** start playing a track, open the **Device Picker**, and select your Echo.
+- **By voice:**
+  - *"Alexa, open Sarau"*
+  - *"Alexa, next"* / *"Alexa, previous"* / *"Alexa, pause"* / *"Alexa, resume"*
 
 ---
 
-## Passo 6 — Solução de Problemas
+## Step 6 — Troubleshooting
 
-| Problema | Como resolver |
+| Issue | Fix |
 | :--- | :--- |
-| Health check `/sarau-alexa/health` não responde `200` | Confira se o Funnel/proxy está apontando para `http://127.0.0.1:4545/api/alexa` e se `SARAU_ALEXA_ENABLED=true` está ativo no container. |
-| Skill diz que não conseguiu se conectar ao endpoint | Verifique se o certificado HTTPS é válido, se a URL termina com `/skill` e se você selecionou a opção *sub-domain wildcard certificate* no Endpoint da Amazon. |
-| "Não encontrei a skill Sarau" no Echo | Confirme que a aba **Test** está em **Development**, que o **Primary locale** bate com o idioma do Echo e que você está na mesma conta Amazon. |
-| Nenhum Echo aparece após login | Clique em **Sincronizar Echos** nas configurações; apenas dispositivos da família Echo online com suporte a áudio são listados. |
-| Primeiro wake demora ou falha com `429` | O Hub já faz retries automáticos. Aguarde alguns segundos antes de alternar de dispositivo repetidamente; depois de conectado, Play/Pause/Next/Seek não chamam mais a API da Amazon. |
-| Erro de `ffmpeg` ou stream silencioso | Confirme que a imagem Docker está atualizada (`docker compose up -d --build`) e rode `docker exec sarau-hub ffmpeg -version`. |
-| Quero inspecionar logs do adaptador | Execute `docker logs --tail 100 -f sarau-hub` (nenhum cookie ou senha é impresso nos logs). |
+| `/sarau-alexa/health` does not return `200` | Verify Funnel/proxy points to `http://127.0.0.1:4545/api/alexa` and `SARAU_ALEXA_ENABLED=true`. |
+| Skill endpoint error | Ensure valid HTTPS, URL ends with `/skill`, and wildcard subdomain SSL option is selected. |
+| "I can't find the skill Sarau" | Confirm **Test** tab is set to **Development** and locale matches your Echo. |
+| Controls lag or hit `429` | Verify container has `ffmpeg` (`docker exec sarau-hub ffmpeg -version`) and check `docker logs --tail 100 sarau-hub`. |

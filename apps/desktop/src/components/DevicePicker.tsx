@@ -2,6 +2,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { Check, Cpu, Globe, Laptop, Smartphone, Speaker, Tv, X } from "lucide-react";
 import type { DeviceKind } from "../types/protocol";
 import { formatDeviceKind } from "../lib/format";
+import { useStrings } from "../lib/i18n";
 import { useSarauStore } from "../store/useSarauStore";
 
 function DeviceIcon({ kind }: { kind: DeviceKind }) {
@@ -22,6 +23,7 @@ function DeviceIcon({ kind }: { kind: DeviceKind }) {
 }
 
 export function DevicePicker() {
+  const t = useStrings();
   const open = useSarauStore((s) => s.devicePickerOpen);
   const setOpen = useSarauStore((s) => s.setDevicePickerOpen);
   const snapshot = useSarauStore((s) => s.snapshot);
@@ -46,21 +48,21 @@ export function DevicePicker() {
             exit={{ opacity: 0, scale: 0.97, y: 4 }}
             transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
             role="dialog"
-            aria-label="Conectar a um dispositivo"
+            aria-label={t.devicesTitle}
             className="fixed right-4 bottom-24 z-50 w-80 origin-bottom-right rounded-xl bg-surface-elevated p-4"
             style={{ boxShadow: "var(--shadow-popover)" }}
           >
             <div className="mb-3 flex items-center justify-between">
               <div>
-                <h2 className="text-sm font-semibold text-ink">Conectar dispositivo</h2>
+                <h2 className="text-sm font-semibold text-ink">{t.devicesTitle}</h2>
                 <p className="text-xs text-ink-muted">
-                  Escolha onde o som deve tocar agora.
+                  {t.devicesSubtitle}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setOpen(false)}
-                aria-label="Fechar seletor de dispositivos"
+                aria-label={t.close}
                 className="btn-press rounded-md p-1 text-ink-muted hover:bg-surface-hover hover:text-ink"
               >
                 <X className="h-4 w-4" />

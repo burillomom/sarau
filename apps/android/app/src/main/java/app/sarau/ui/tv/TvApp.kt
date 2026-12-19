@@ -81,6 +81,8 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import app.sarau.R
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -110,14 +112,14 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import kotlinx.coroutines.launch
 
-private enum class TvSection(val label: String, val icon: ImageVector) {
-    HOME("Início", Icons.Default.Home),
-    ALBUMS("Álbuns", Icons.Default.Album),
-    ARTISTS("Artistas", Icons.Default.Person),
-    GENRES("Gêneros", Icons.Default.Style),
-    NOW_PLAYING("Tocando", Icons.Default.GraphicEq),
-    DEVICES("Dispositivos", Icons.Default.Cast),
-    SETTINGS("Ajustes", Icons.Default.Settings),
+private enum class TvSection(val labelRes: Int, val icon: ImageVector) {
+    HOME(R.string.nav_home, Icons.Default.Home),
+    ALBUMS(R.string.nav_albums, Icons.Default.Album),
+    ARTISTS(R.string.nav_artists, Icons.Default.Person),
+    GENRES(R.string.nav_genres, Icons.Default.Style),
+    NOW_PLAYING(R.string.nav_now_playing, Icons.Default.GraphicEq),
+    DEVICES(R.string.action_devices, Icons.Default.Cast),
+    SETTINGS(R.string.nav_settings, Icons.Default.Settings),
 }
 
 private val TV_ALBUM_SORT_OPTIONS = listOf(
@@ -199,7 +201,7 @@ fun TvApp(container: SarauAppContainer) {
                 Spacer(Modifier.height(14.dp))
                 TvSection.entries.forEach { item ->
                     TvNavItem(
-                        label = item.label,
+                        label = stringResource(item.labelRes),
                         icon = item.icon,
                         selected = section == item,
                         onClick = { section = item },

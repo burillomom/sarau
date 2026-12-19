@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import { AlertCircle, Disc3, Heart, Home, MonitorSpeaker, Search, Settings, X } from "lucide-react";
 import { useSarauStore } from "./store/useSarauStore";
+import { useStrings } from "./lib/i18n";
 import { BrandMark, BrandWordmark } from "./components/BrandMark";
 import { DevicePicker } from "./components/DevicePicker";
 import { NowPlayingOverlay } from "./components/NowPlayingOverlay";
@@ -20,6 +21,7 @@ import { PlaylistsView } from "./views/PlaylistsView";
 import { SearchView } from "./views/SearchView";
 
 export function App() {
+  const t = useStrings();
   const init = useSarauStore((s) => s.init);
   const destroy = useSarauStore((s) => s.destroy);
   const view = useSarauStore((s) => s.view);
@@ -136,7 +138,7 @@ export function App() {
                 <button
                   type="button"
                   onClick={() => setDevicePickerOpen(!devicePickerOpen)}
-                  aria-label="Dispositivos conectados"
+                  aria-label={t.connectedDevices}
                   className="btn-press rounded-lg p-2 text-ink-muted hover:bg-surface-hover hover:text-ink"
                 >
                   <MonitorSpeaker className="h-4 w-4" />
@@ -144,7 +146,7 @@ export function App() {
                 <button
                   type="button"
                   onClick={() => setSetupOpen(true)}
-                  aria-label="Configurar Hub"
+                  aria-label={t.configureHub}
                   className="btn-press rounded-lg p-2 text-ink-muted hover:bg-surface-hover hover:text-ink"
                 >
                   <Settings className="h-4 w-4" />
@@ -158,14 +160,14 @@ export function App() {
 
             {/* Mobile bottom tab bar */}
             <nav
-              aria-label="Navegação móvel"
+              aria-label={t.mainNavLabel}
               className="grid grid-cols-4 border-t border-border-subtle bg-surface py-1.5 md:hidden"
             >
               {[
-                { name: "home" as const, label: "Início", icon: Home },
-                { name: "search" as const, label: "Buscar", icon: Search },
-                { name: "albums" as const, label: "Álbuns", icon: Disc3 },
-                { name: "favorites" as const, label: "Favoritos", icon: Heart },
+                { name: "home" as const, label: t.navHome, icon: Home },
+                { name: "search" as const, label: t.navSearch, icon: Search },
+                { name: "albums" as const, label: t.navAlbums, icon: Disc3 },
+                { name: "favorites" as const, label: t.navFavorites, icon: Heart },
               ].map(({ name, label, icon: Icon }) => {
                 const active = view.name === name;
                 return (

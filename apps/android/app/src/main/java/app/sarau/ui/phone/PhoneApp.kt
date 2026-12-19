@@ -135,6 +135,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import app.sarau.R
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -260,10 +262,10 @@ fun PhoneApp(container: SarauAppContainer) {
                     )
                     Text(
                         when (connection) {
-                            ConnectionState.CONNECTED -> "online"
-                            ConnectionState.RECONNECTING -> "reconectando"
-                            ConnectionState.CONNECTING -> "conectando"
-                            ConnectionState.DISCONNECTED -> "offline"
+                            ConnectionState.CONNECTED -> stringResource(R.string.status_online)
+                            ConnectionState.RECONNECTING -> stringResource(R.string.status_reconnecting)
+                            ConnectionState.CONNECTING -> stringResource(R.string.status_connecting)
+                            ConnectionState.DISCONNECTED -> stringResource(R.string.status_offline)
                         },
                         color = if (connection == ConnectionState.CONNECTED) colors.ok else colors.inkSubtle,
                         fontSize = 11.sp,
@@ -478,11 +480,11 @@ fun PhoneApp(container: SarauAppContainer) {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     listOf(
-                        Triple(PhoneScreen.Home, "Início", Icons.Default.Home),
-                        Triple(PhoneScreen.Albums, "Álbuns", Icons.Default.Album),
-                        Triple(PhoneScreen.Artists, "Artistas", Icons.Default.Person),
-                        Triple(PhoneScreen.Genres, "Gêneros", Icons.Default.Style),
-                        Triple(PhoneScreen.Search, "Buscar", Icons.Default.Search),
+                        Triple(PhoneScreen.Home, stringResource(R.string.nav_home), Icons.Default.Home),
+                        Triple(PhoneScreen.Albums, stringResource(R.string.nav_albums), Icons.Default.Album),
+                        Triple(PhoneScreen.Artists, stringResource(R.string.nav_artists), Icons.Default.Person),
+                        Triple(PhoneScreen.Genres, stringResource(R.string.nav_genres), Icons.Default.Style),
+                        Triple(PhoneScreen.Search, stringResource(R.string.nav_search), Icons.Default.Search),
                     ).forEach { (target, label, icon) ->
                         val selected = screen == target
                         val pillBg by animateColorAsState(
@@ -1505,7 +1507,7 @@ private fun NowPlayingLyricsBox(
         when {
             loadingLyrics -> CircularProgressIndicator(color = colors.accent)
             lyrics == null || lyrics.lines.isEmpty() -> Text(
-                "Sem letra para esta faixa.",
+                stringResource(R.string.no_lyrics),
                 color = colors.inkMuted,
             )
             else -> {
@@ -1749,7 +1751,7 @@ private fun NowPlayingFullScreen(
                         .background(colors.surface)
                         .padding(3.dp),
                 ) {
-                    listOf(false to "Capa", true to "Letra").forEach { (isLyricsTab, label) ->
+                    listOf(false to stringResource(R.string.tab_cover), true to stringResource(R.string.tab_lyrics)).forEach { (isLyricsTab, label) ->
                         val active = showLyrics == isLyricsTab
                         val pillBg by animateColorAsState(
                             targetValue = if (active) colors.accent else colors.surface,
@@ -2031,7 +2033,7 @@ private fun NowPlayingFullScreen(
                             modifier = Modifier.size(18.dp),
                         )
                         Spacer(Modifier.width(6.dp))
-                        Text("Fila", color = colors.inkMuted)
+                        Text(stringResource(R.string.action_queue), color = colors.inkMuted)
                     }
                 }
                 Spacer(Modifier.height(36.dp))
@@ -2049,9 +2051,9 @@ private fun DeviceSheetContent(
 ) {
     val colors = LocalSarauColors.current
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
-        Text("Conectar dispositivo", color = colors.ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+        Text(stringResource(R.string.devices_title), color = colors.ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(4.dp))
-        Text("Escolha onde o som deve tocar agora.", color = colors.inkMuted, fontSize = 13.sp)
+        Text(stringResource(R.string.devices_subtitle), color = colors.inkMuted, fontSize = 13.sp)
         Spacer(Modifier.height(14.dp))
 
         devices.forEach { dev ->

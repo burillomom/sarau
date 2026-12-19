@@ -1,0 +1,50 @@
+<resources>
+    <string name="app_name">Sarau</string>
+
+    <!-- Status -->
+    <string name="status_online">online</string>
+    <string name="status_reconnecting">reconectando</string>
+    <string name="status_connecting">conectando</string>
+    <string name="status_offline">offline</string>
+
+    <!-- Navigation -->
+    <string name="nav_home">Início</string>
+    <string name="nav_albums">Álbuns</string>
+    <string name="nav_artists">Artistas</string>
+    <string name="nav_genres">Gêneros</string>
+    <string name="nav_search">Buscar</string>
+    <string name="nav_now_playing">Tocando</string>
+    <string name="nav_settings">Configurações</string>
+    <string name="action_back">Voltar</string>
+
+    <!-- Player -->
+    <string name="tab_cover">Capa</string>
+    <string name="tab_lyrics">Letra</string>
+    <string name="no_lyrics">Sem letra para esta faixa.</string>
+    <string name="action_queue">Fila</string>
+    <string name="action_devices">Dispositivos</string>
+    <string name="action_play">Tocar</string>
+    <string name="action_pause">Pausar</string>
+    <string name="action_shuffle">Aleatório</string>
+    <string name="action_previous">Anterior</string>
+    <string name="action_next">Próxima</string>
+    <string name="action_repeat">Repetir</string>
+    <string name="action_minimize">Minimizar player</string>
+    <string name="action_fullscreen">Tela cheia</string>
+    <string name="action_exit_fullscreen">Sair da tela cheia</string>
+
+    <!-- Device Sheet -->
+    <string name="devices_title">Conectar dispositivo</string>
+    <string name="devices_subtitle">Escolha onde o som deve tocar agora.</string>
+
+    <!-- Settings -->
+    <string name="settings_title">Configurações</string>
+    <string name="settings_hub_url">URL do Hub</string>
+    <string name="settings_device_name">Nome do dispositivo</string>
+    <string name="settings_token">Token de acesso (opcional)</string>
+    <string name="settings_accent">Cor de destaque</string>
+    <string name="settings_save">Salvar</string>
+    <string name="settings_alexa_title">Alexa Direta</string>
+    <string name="settings_alexa_signin">Entrar com Amazon</string>
+    <string name="settings_alexa_sync">Sincronizar Echos</string>
+</resources>
