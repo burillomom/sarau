@@ -49,7 +49,7 @@ export function AlbumCard({ album }: AlbumCardProps) {
           type="button"
           onClick={handleQuickPlay}
           aria-label={`Tocar ${album.name}`}
-          className="btn-press absolute right-2.5 bottom-2.5 flex h-10 w-10 translate-y-1 items-center justify-center rounded-full bg-accent text-accent-ink opacity-0 shadow-lg group-hover:translate-y-0 group-hover:opacity-100 hover:bg-accent-strong focus-visible:translate-y-0 focus-visible:opacity-100"
+          className="quick-play-btn btn-press absolute right-2.5 bottom-2.5 flex h-10 w-10 translate-y-1.5 items-center justify-center rounded-full bg-accent text-accent-ink opacity-0 shadow-lg group-hover:translate-y-0 group-hover:opacity-100 hover:bg-accent-strong focus-visible:translate-y-0 focus-visible:opacity-100"
         >
           <Play className="h-4 w-4 translate-x-0.5 fill-current" />
         </button>

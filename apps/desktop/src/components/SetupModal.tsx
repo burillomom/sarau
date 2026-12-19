@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, LayoutGroup, motion } from "motion/react";
 import {
   AlertCircle,
   CheckCircle2,
@@ -271,9 +271,9 @@ export function SetupModal() {
           />
 
           <motion.div
-            initial={{ opacity: 0, scale: 0.96, y: 10 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.97, y: 6 }}
+            initial={{ opacity: 0, scale: 0.96, y: 10, filter: "blur(4px)" }}
+            animate={{ opacity: 1, scale: 1, y: 0, filter: "blur(0px)" }}
+            exit={{ opacity: 0, scale: 0.97, y: 6, filter: "blur(3px)" }}
             transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
             role="dialog"
             aria-label="Configurações do Sarau Hub"
@@ -297,38 +297,43 @@ export function SetupModal() {
               </button>
             </div>
 
-            <div
-              className="mb-5 grid grid-cols-2 gap-1 rounded-lg bg-surface p-1"
-              role="tablist"
-              aria-label="Seções de configuração"
-            >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={tab === "hub"}
-                onClick={() => setTab("hub")}
-                className={`btn-press rounded-md py-1.5 text-xs font-medium ${
-                  tab === "hub"
-                    ? "bg-accent text-accent-ink"
-                    : "text-ink-muted hover:text-ink"
-                }`}
+            <LayoutGroup id="setup-tabs">
+              <div
+                className="mb-5 grid grid-cols-2 gap-1 rounded-lg bg-surface p-1"
+                role="tablist"
+                aria-label="Seções de configuração"
               >
-                {t.tabHub}
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={tab === "alexa"}
-                onClick={() => setTab("alexa")}
-                className={`btn-press rounded-md py-1.5 text-xs font-medium ${
-                  tab === "alexa"
-                    ? "bg-accent text-accent-ink"
-                    : "text-ink-muted hover:text-ink"
-                }`}
-              >
-                {t.tabAlexa}
-              </button>
-            </div>
+                {(
+                  [
+                    ["hub", t.tabHub],
+                    ["alexa", t.tabAlexa],
+                  ] as const
+                ).map(([id, label]) => {
+                  const active = tab === id;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => setTab(id)}
+                      className={`btn-press relative rounded-md py-1.5 text-xs font-medium ${
+                        active ? "text-accent-ink" : "text-ink-muted hover:text-ink"
+                      }`}
+                    >
+                      {active && (
+                        <motion.span
+                          layoutId="setup-tab-pill"
+                          transition={{ type: "spring", stiffness: 500, damping: 36 }}
+                          className="pointer-events-none absolute inset-0 rounded-md bg-accent"
+                        />
+                      )}
+                      <span className="relative z-10">{label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </LayoutGroup>
 
             {tab === "hub" ? (
               <form onSubmit={handleSave} className="flex flex-col gap-4">

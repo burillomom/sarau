@@ -122,6 +122,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -141,10 +142,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import app.sarau.R
 import androidx.compose.ui.text.font.FontFamily
@@ -189,6 +192,8 @@ import java.text.DateFormat
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.sqrt
 
 sealed class PhoneScreen {
     data object Home : PhoneScreen()
@@ -310,9 +315,21 @@ fun PhoneApp(container: SarauAppContainer) {
     val snapshot by container.snapshot.collectAsState()
     val errorMsg by container.errorMessage.collectAsState()
 
+    val reducedMotion = rememberReducedMotion()
+    val rootTabs = remember {
+        listOf(
+            PhoneScreen.Home,
+            PhoneScreen.Albums,
+            PhoneScreen.Artists,
+            PhoneScreen.Genres,
+            PhoneScreen.Search,
+        )
+    }
     var backStack by remember { mutableStateOf(listOf<PhoneScreen>(PhoneScreen.Home)) }
     var isForwardNav by remember { mutableStateOf(true) }
+    var tabDirection by remember { mutableIntStateOf(1) }
     val screen = backStack.last()
+    val activeRootTabIndex = rootTabs.indexOf(backStack.first()).coerceAtLeast(0)
     val pushScreen: (PhoneScreen) -> Unit = { target ->
         if (backStack.last() != target) {
             isForwardNav = true
@@ -320,6 +337,10 @@ fun PhoneApp(container: SarauAppContainer) {
         }
     }
     val selectRootTab: (PhoneScreen) -> Unit = { tab ->
+        val nextIdx = rootTabs.indexOf(tab).coerceAtLeast(0)
+        if (nextIdx != activeRootTabIndex) {
+            tabDirection = if (nextIdx > activeRootTabIndex) 1 else -1
+        }
         isForwardNav = true
         backStack = listOf(tab)
     }
@@ -354,6 +375,9 @@ fun PhoneApp(container: SarauAppContainer) {
         AnimatedContent(
             targetState = screen,
             transitionSpec = {
+                if (reducedMotion) {
+                    return@AnimatedContent fadeIn(tween(100)) togetherWith fadeOut(tween(80))
+                }
                 val targetIsDetail = targetState is PhoneScreen.AlbumView ||
                     targetState is PhoneScreen.ArtistView ||
                     targetState is PhoneScreen.GenreView
@@ -363,15 +387,20 @@ fun PhoneApp(container: SarauAppContainer) {
 
                 if (targetIsDetail || initialIsDetail) {
                     if (isForwardNav) {
-                        (slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) { it / 20 } + fadeIn(tween(200))) togetherWith
-                            fadeOut(tween(150))
+                        (slideInHorizontally(tween(240, easing = FastOutSlowInEasing)) { it / 10 } +
+                            scaleIn(initialScale = 0.97f, animationSpec = tween(240, easing = FastOutSlowInEasing)) +
+                            fadeIn(tween(200))) togetherWith
+                            (scaleOut(targetScale = 0.97f, animationSpec = tween(180)) + fadeOut(tween(140)))
                     } else {
-                        (slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) { -it / 20 } + fadeIn(tween(200))) togetherWith
-                            (slideOutHorizontally(tween(190, easing = FastOutSlowInEasing)) { it / 20 } + fadeOut(tween(160)))
+                        (slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) { -it / 14 } +
+                            scaleIn(initialScale = 0.97f, animationSpec = tween(220, easing = FastOutSlowInEasing)) +
+                            fadeIn(tween(190))) togetherWith
+                            (slideOutHorizontally(tween(190, easing = FastOutSlowInEasing)) { it / 9 } + fadeOut(tween(140)))
                     }
                 } else {
-                    (slideInVertically(tween(180, easing = FastOutSlowInEasing)) { 18 } + fadeIn(tween(180))) togetherWith
-                        fadeOut(tween(120))
+                    val dir = if (tabDirection >= 0) 1 else -1
+                    (slideInHorizontally(tween(200, easing = FastOutSlowInEasing)) { dir * it / 16 } + fadeIn(tween(200))) togetherWith
+                        (slideOutHorizontally(tween(130, easing = FastOutSlowInEasing)) { -dir * it / 24 } + fadeOut(tween(120)))
                 }
             },
             label = "phoneScreen",
@@ -525,18 +554,80 @@ fun PhoneApp(container: SarauAppContainer) {
             ) {
                 AnimatedVisibility(
                     visible = currentTrack != null,
-                    enter = expandVertically(spring(stiffness = 500f)) + fadeIn(tween(180)),
-                    exit = shrinkVertically(spring(stiffness = 500f)) + fadeOut(tween(140)),
+                    enter = if (reducedMotion) fadeIn(tween(120))
+                    else slideInVertically(SarauMotion.SheetEnterSpring) { it / 2 } + fadeIn(tween(180)),
+                    exit = if (reducedMotion) fadeOut(tween(90))
+                    else slideOutVertically(tween(170, easing = FastOutSlowInEasing)) { it / 2 } + fadeOut(tween(120)),
                 ) {
                     val track = currentTrack ?: return@AnimatedVisibility
                     val miniShape = RoundedCornerShape(20.dp)
+                    val miniScope = rememberCoroutineScope()
+                    val miniDensity = LocalDensity.current
+                    val miniDragX = remember { Animatable(0f) }
+                    val miniSkipPx = remember(miniDensity) { with(miniDensity) { 56.dp.toPx() } }
+                    val miniMaxDragPx = remember(miniDensity) { with(miniDensity) { 90.dp.toPx() } }
+                    val miniOpenUpPx = remember(miniDensity) { with(miniDensity) { 42.dp.toPx() } }
+                    var miniSwipeDir by remember { mutableIntStateOf(1) }
+
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .graphicsLayer {
+                                translationX = miniDragX.value
+                            }
                             .shadow(10.dp, miniShape)
                             .clip(miniShape)
                             .background(lerp(colors.surfaceElevated, colors.accent, 0.12f))
                             .border(1.dp, colors.accent.copy(alpha = 0.25f), miniShape)
+                            .pointerInput(track.id) {
+                                var lastX = 0f
+                                detectHorizontalDragGestures(
+                                    onDragStart = { lastX = 0f },
+                                    onHorizontalDrag = { change, dragAmount ->
+                                        change.consume()
+                                        lastX = dragAmount
+                                        val next = (miniDragX.value + dragAmount).coerceIn(-miniMaxDragPx, miniMaxDragPx)
+                                        miniScope.launch { miniDragX.snapTo(next) }
+                                    },
+                                    onDragEnd = {
+                                        miniScope.launch {
+                                            when {
+                                                miniDragX.value < -miniSkipPx || lastX < -18f -> {
+                                                    miniSwipeDir = 1
+                                                    container.nextTrack()
+                                                }
+                                                miniDragX.value > miniSkipPx || lastX > 18f -> {
+                                                    miniSwipeDir = -1
+                                                    container.previousTrack()
+                                                }
+                                            }
+                                            lastX = 0f
+                                            miniDragX.animateTo(0f, SarauMotion.PillSlideSpring)
+                                        }
+                                    },
+                                    onDragCancel = {
+                                        lastX = 0f
+                                        miniScope.launch { miniDragX.animateTo(0f, SarauMotion.PillSlideSpring) }
+                                    },
+                                )
+                            }
+                            .pointerInput(Unit) {
+                                var dragUp = 0f
+                                detectVerticalDragGestures(
+                                    onDragStart = { dragUp = 0f },
+                                    onVerticalDrag = { change, dragAmount ->
+                                        if (dragAmount < 0f || dragUp < 0f) {
+                                            change.consume()
+                                            dragUp = (dragUp + dragAmount).coerceAtMost(0f)
+                                        }
+                                    },
+                                    onDragEnd = {
+                                        if (dragUp < -miniOpenUpPx) showNowPlaying = true
+                                        dragUp = 0f
+                                    },
+                                    onDragCancel = { dragUp = 0f },
+                                )
+                            }
                             .clickable { showNowPlaying = true },
                     ) {
                         if (isPlayingElsewhere && activeDevice != null) {
@@ -578,28 +669,43 @@ fun PhoneApp(container: SarauAppContainer) {
                         ) {
                             CoverThumb(cover, size = 42.dp)
                             Spacer(Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    track.title,
-                                    color = colors.ink,
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    track.artist,
-                                    color = colors.inkMuted,
-                                    fontSize = 12.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
+                            AnimatedContent(
+                                targetState = track.id,
+                                transitionSpec = {
+                                    if (reducedMotion) {
+                                        fadeIn(tween(100)) togetherWith fadeOut(tween(80))
+                                    } else {
+                                        val dir = if (miniSwipeDir >= 0) 1 else -1
+                                        (slideInHorizontally(tween(180, easing = FastOutSlowInEasing)) { dir * 12 } + fadeIn(tween(180))) togetherWith
+                                            (slideOutHorizontally(tween(110, easing = FastOutSlowInEasing)) { -dir * 12 } + fadeOut(tween(110)))
+                                    }
+                                },
+                                modifier = Modifier.weight(1f),
+                                label = "miniTrackInfo",
+                            ) {
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    Text(
+                                        track.title,
+                                        color = colors.ink,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        track.artist,
+                                        color = colors.inkMuted,
+                                        fontSize = 12.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
                             Box(
                                 modifier = Modifier
                                     .size(38.dp)
                                     .clip(CircleShape)
-                                    .bounceClickable(pressedScale = 0.88f) { container.togglePlayPause() },
+                                    .bounceClickable(pressedScale = 0.88f, haptic = true) { container.togglePlayPause() },
                                 contentAlignment = Alignment.Center,
                             ) {
                                 AnimatedContent(
@@ -614,6 +720,9 @@ fun PhoneApp(container: SarauAppContainer) {
                                         if (playing) Icons.Default.Pause else Icons.Default.PlayArrow,
                                         contentDescription = if (playing) "Pausar" else "Tocar",
                                         tint = colors.accent,
+                                        modifier = Modifier.graphicsLayer {
+                                            translationX = if (!playing) 1.dp.toPx() else 0f
+                                        },
                                     )
                                 }
                             }
@@ -621,7 +730,10 @@ fun PhoneApp(container: SarauAppContainer) {
                                 modifier = Modifier
                                     .size(38.dp)
                                     .clip(CircleShape)
-                                    .bounceClickable(pressedScale = 0.88f) { container.nextTrack() },
+                                    .bounceClickable(pressedScale = 0.88f, haptic = true) {
+                                        miniSwipeDir = 1
+                                        container.nextTrack()
+                                    },
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Icon(Icons.Default.SkipNext, contentDescription = "Próxima", tint = colors.ink)
@@ -632,59 +744,22 @@ fun PhoneApp(container: SarauAppContainer) {
                     }
                 }
 
-                // Floating navigation dock
-                val dockShape = RoundedCornerShape(28.dp)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .shadow(14.dp, dockShape)
-                        .clip(dockShape)
-                        .background(colors.surfaceElevated.copy(alpha = 0.96f))
-                        .border(1.dp, colors.border.copy(alpha = 0.65f), dockShape)
-                        .padding(horizontal = 6.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    listOf(
-                        Triple(PhoneScreen.Home, stringResource(R.string.nav_home), Icons.Default.Home),
-                        Triple(PhoneScreen.Albums, stringResource(R.string.nav_albums), Icons.Default.Album),
-                        Triple(PhoneScreen.Artists, stringResource(R.string.nav_artists), Icons.Default.Person),
-                        Triple(PhoneScreen.Genres, stringResource(R.string.nav_genres), Icons.Default.Style),
-                        Triple(PhoneScreen.Search, stringResource(R.string.nav_search), Icons.Default.Search),
-                    ).forEach { (target, label, icon) ->
-                        val selected = screen == target
-                        val pillBg by animateColorAsState(
-                            targetValue = if (selected) colors.accent.copy(alpha = 0.20f) else colors.surfaceElevated.copy(alpha = 0f),
-                            animationSpec = tween(200),
-                            label = "dockPillBg",
-                        )
-                        val itemTint by animateColorAsState(
-                            targetValue = if (selected) colors.accentStrong else colors.inkMuted,
-                            animationSpec = tween(200),
-                            label = "dockItemTint",
-                        )
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(22.dp))
-                                .background(pillBg)
-                                .bounceClickable(pressedScale = 0.92f) { selectRootTab(target) }
-                                .padding(vertical = 8.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
-                        ) {
-                            Icon(icon, contentDescription = label, tint = itemTint, modifier = Modifier.size(21.dp))
-                            Text(
-                                label,
-                                color = itemTint,
-                                fontSize = 10.sp,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                }
+                // Liquid sliding floating navigation dock
+                val dockItems = listOf(
+                    DockItem(PhoneScreen.Home, stringResource(R.string.nav_home), Icons.Default.Home),
+                    DockItem(PhoneScreen.Albums, stringResource(R.string.nav_albums), Icons.Default.Album),
+                    DockItem(PhoneScreen.Artists, stringResource(R.string.nav_artists), Icons.Default.Person),
+                    DockItem(PhoneScreen.Genres, stringResource(R.string.nav_genres), Icons.Default.Style),
+                    DockItem(PhoneScreen.Search, stringResource(R.string.nav_search), Icons.Default.Search),
+                )
+                SlidingFloatingDock(
+                    items = dockItems,
+                    selectedIndex = activeRootTabIndex,
+                    dimmed = isDetailScreen,
+                    onSelect = { idx ->
+                        rootTabs.getOrNull(idx)?.let(selectRootTab)
+                    },
+                )
             }
 
             if (errorMsg != null) {
@@ -1098,6 +1173,13 @@ private fun HomeTab(
     var randomAlbums by remember { mutableStateOf<List<Album>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var rerolling by remember { mutableStateOf(false) }
+    var rerollTurns by remember { mutableIntStateOf(0) }
+    val reducedMotion = rememberReducedMotion()
+    val rerollRotation by animateFloatAsState(
+        targetValue = if (reducedMotion) 0f else rerollTurns * 360f,
+        animationSpec = SarauMotion.RerollSpring,
+        label = "homeRerollSpin",
+    )
     var busyMixKey by remember { mutableStateOf<String?>(null) }
     var momentSeed by remember { mutableStateOf(0) }
     var err by remember { mutableStateOf<String?>(null) }
@@ -1313,8 +1395,9 @@ private fun HomeTab(
                                             .clip(CircleShape)
                                             .background(colors.surfaceElevated.copy(alpha = 0.85f))
                                             .border(1.dp, colors.border.copy(alpha = 0.45f), CircleShape)
-                                            .bounceClickable(pressedScale = 0.92f) {
+                                            .bounceClickable(pressedScale = 0.92f, haptic = true) {
                                                 if (!rerolling) {
+                                                    rerollTurns += 1
                                                     rerolling = true
                                                     scope.launch {
                                                         runCatching { container.api.getAlbums(config, kind = "random", size = 14) }
@@ -1325,20 +1408,14 @@ private fun HomeTab(
                                             }
                                             .padding(horizontal = 10.dp, vertical = 5.dp),
                                     ) {
-                                        if (rerolling) {
-                                            CircularProgressIndicator(
-                                                color = colors.accentStrong,
-                                                strokeWidth = 2.dp,
-                                                modifier = Modifier.size(13.dp),
-                                            )
-                                        } else {
-                                            Icon(
-                                                Icons.Default.Refresh,
-                                                contentDescription = stringResource(R.string.action_reroll),
-                                                tint = colors.accentStrong,
-                                                modifier = Modifier.size(14.dp),
-                                            )
-                                        }
+                                        Icon(
+                                            Icons.Default.Refresh,
+                                            contentDescription = stringResource(R.string.action_reroll),
+                                            tint = colors.accentStrong,
+                                            modifier = Modifier
+                                                .size(14.dp)
+                                                .graphicsLayer { rotationZ = rerollRotation },
+                                        )
                                         Text(
                                             stringResource(R.string.action_reroll),
                                             color = colors.inkMuted,
@@ -2335,7 +2412,10 @@ private fun AlbumDetailScreen(
             d.album.genres.ifEmpty { listOfNotNull(d.album.genre?.takeIf { it.isNotBlank() }) }
         }
 
+        val listState = rememberLazyListState()
+        val reducedMotion = rememberReducedMotion()
         LazyColumn(
+            state = listState,
             contentPadding = PaddingValues(bottom = 186.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
@@ -2359,6 +2439,21 @@ private fun AlbumDetailScreen(
                             .fillMaxWidth(0.90f)
                             .widthIn(max = 390.dp)
                             .aspectRatio(1f)
+                            .graphicsLayer {
+                                if (!reducedMotion) {
+                                    val offset = if (listState.firstVisibleItemIndex == 0) {
+                                        listState.firstVisibleItemScrollOffset.toFloat()
+                                    } else {
+                                        900f
+                                    }
+                                    val progress = (offset / 760f).coerceIn(0f, 1f)
+                                    val s = 1f - 0.10f * progress
+                                    scaleX = s
+                                    scaleY = s
+                                    translationY = offset * 0.20f
+                                    alpha = 1f - 0.55f * progress
+                                }
+                            }
                             .shadow(
                                 elevation = 24.dp,
                                 shape = RoundedCornerShape(20.dp),
@@ -2467,7 +2562,7 @@ private fun AlbumDetailScreen(
                                     else colors.border.copy(alpha = 0.45f),
                                     CircleShape,
                                 )
-                                .bounceClickable(pressedScale = 0.90f) {
+                                .bounceClickable(pressedScale = 0.90f, haptic = true) {
                                     val next = !starred
                                     starred = next
                                     scope.launch {
@@ -2477,10 +2572,11 @@ private fun AlbumDetailScreen(
                                 },
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(
-                                if (starred) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                            AnimatedHeartIcon(
+                                starred = starred,
                                 contentDescription = stringResource(R.string.action_favorite_album),
-                                tint = if (starred) colors.accent else colors.inkMuted,
+                                activeTint = colors.accent,
+                                inactiveTint = colors.inkMuted,
                                 modifier = Modifier.size(22.dp),
                             )
                         }
@@ -2589,10 +2685,11 @@ internal fun TrackRowItem(track: Track, index: Int, all: List<Track>, container:
             },
             modifier = Modifier.size(32.dp),
         ) {
-            Icon(
-                if (starred) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+            AnimatedHeartIcon(
+                starred = starred,
                 contentDescription = "Favoritar",
-                tint = if (starred) colors.accent else colors.inkSubtle,
+                activeTint = colors.accent,
+                inactiveTint = colors.inkSubtle,
                 modifier = Modifier.size(18.dp),
             )
         }
@@ -2768,18 +2865,20 @@ private fun NowPlayingFullScreen(
     BackHandler(enabled = true, onBack = onDismiss)
 
     val colors = LocalSarauColors.current
+    val reducedMotion = rememberReducedMotion()
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val dismissThresholdPx = remember(density) { with(density) { 100.dp.toPx() } }
     val queueThresholdPx = remember(density) { with(density) { 72.dp.toPx() } }
     val skipThresholdPx = remember(density) { with(density) { 76.dp.toPx() } }
     val dragOffsetY = remember { Animatable(0f) }
+    val queuePullUp = remember { Animatable(0f) }
     var lastDragDown by remember { mutableStateOf(0f) }
     var dragUpTotal by remember { mutableStateOf(0f) }
     var lastDragY by remember { mutableStateOf(0f) }
     val coverDragX = remember { Animatable(0f) }
     var lastDragX by remember { mutableStateOf(0f) }
-    var swipeDirection by remember { mutableStateOf(0) }
+    var swipeDirection by remember { mutableIntStateOf(0) }
 
     var showLyrics by remember { mutableStateOf(false) }
     var lyrics by remember(track.id) { mutableStateOf<Lyrics?>(null) }
@@ -2848,20 +2947,27 @@ private fun NowPlayingFullScreen(
                     change.consume()
                     lastDragY = dragAmount
                     dragUpTotal = (dragUpTotal + dragAmount).coerceAtMost(0f)
+                    if (!reducedMotion) {
+                        val damped = -(sqrt(abs(dragUpTotal)) * 3.2f)
+                        scope.launch { queuePullUp.snapTo(damped) }
+                    }
                 }
             },
             onDragEnd = {
                 scope.launch {
                     when {
                         dragOffsetY.value > dismissThresholdPx || lastDragDown > 28f -> {
+                            queuePullUp.snapTo(0f)
                             dragOffsetY.animateTo(1800f, tween(200, easing = FastOutSlowInEasing))
                             onDismiss()
                         }
                         dragUpTotal < -queueThresholdPx || lastDragY < -24f -> {
                             dragOffsetY.animateTo(0f, spring(dampingRatio = 0.78f, stiffness = 420f))
+                            launch { queuePullUp.animateTo(0f, spring(dampingRatio = 0.76f, stiffness = 460f)) }
                             onOpenQueue()
                         }
                         else -> {
+                            launch { queuePullUp.animateTo(0f, spring(dampingRatio = 0.76f, stiffness = 460f)) }
                             dragOffsetY.animateTo(0f, spring(dampingRatio = 0.78f, stiffness = 420f))
                         }
                     }
@@ -2875,6 +2981,7 @@ private fun NowPlayingFullScreen(
                     lastDragDown = 0f
                     dragUpTotal = 0f
                     lastDragY = 0f
+                    launch { queuePullUp.animateTo(0f, spring(dampingRatio = 0.76f, stiffness = 460f)) }
                     dragOffsetY.animateTo(0f, spring(dampingRatio = 0.78f, stiffness = 420f))
                 }
             },
@@ -2925,7 +3032,7 @@ private fun NowPlayingFullScreen(
             .fillMaxSize()
             .graphicsLayer {
                 val scale = (1f - dragOffsetY.value / 4200f).coerceIn(0.94f, 1f)
-                translationY = dragOffsetY.value
+                translationY = dragOffsetY.value + queuePullUp.value
                 scaleX = scale
                 scaleY = scale
                 alpha = (1f - dragOffsetY.value / 1400f).coerceIn(0.55f, 1f)
@@ -2986,37 +3093,16 @@ private fun NowPlayingFullScreen(
                     )
                 }
 
-                Row(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(colors.surface)
-                        .padding(3.dp),
-                ) {
-                    listOf(false to stringResource(R.string.tab_cover), true to stringResource(R.string.tab_lyrics)).forEach { (isLyricsTab, label) ->
-                        val active = showLyrics == isLyricsTab
-                        val pillBg by animateColorAsState(
-                            targetValue = if (active) colors.accent else colors.surface,
-                            animationSpec = tween(200),
-                            label = "tabPillBg",
-                        )
-                        val pillFg by animateColorAsState(
-                            targetValue = if (active) colors.accentInk else colors.inkMuted,
-                            animationSpec = tween(200),
-                            label = "tabPillFg",
-                        )
-                        Text(
-                            label,
-                            color = pillFg,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(pillBg)
-                                .bounceClickable(pressedScale = 0.94f) { showLyrics = isLyricsTab }
-                                .padding(horizontal = 14.dp, vertical = 6.dp),
-                        )
-                    }
-                }
+                SlidingSegmentedPill(
+                    options = listOf(stringResource(R.string.tab_cover), stringResource(R.string.tab_lyrics)),
+                    selectedIndex = if (showLyrics) 1 else 0,
+                    onSelect = { idx -> showLyrics = idx == 1 },
+                    containerColor = colors.surface,
+                    pillColor = colors.accent,
+                    activeTextColor = colors.accentInk,
+                    inactiveTextColor = colors.inkMuted,
+                    modifier = Modifier.width(168.dp),
+                )
 
                     IconButton(onClick = onOpenDevices) {
                         Icon(
@@ -3087,63 +3173,81 @@ private fun NowPlayingFullScreen(
                             )
                         }
                         Spacer(Modifier.height(16.dp))
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 6.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
+                        AnimatedContent(
+                            targetState = track.id,
+                            transitionSpec = {
+                                if (reducedMotion) {
+                                    fadeIn(tween(100)) togetherWith fadeOut(tween(80))
+                                } else {
+                                    when (swipeDirection) {
+                                        1 -> (slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) { 28 } + fadeIn(tween(220))) togetherWith
+                                            (slideOutHorizontally(tween(120, easing = FastOutSlowInEasing)) { -28 } + fadeOut(tween(120)))
+                                        -1 -> (slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) { -28 } + fadeIn(tween(220))) togetherWith
+                                            (slideOutHorizontally(tween(120, easing = FastOutSlowInEasing)) { 28 } + fadeOut(tween(120)))
+                                        else -> fadeIn(tween(200)) togetherWith fadeOut(tween(120))
+                                    }
+                                }
+                            },
+                            label = "coverTrackMeta",
                         ) {
-                            Text(
-                                track.title,
-                                color = colors.ink,
-                                fontSize = 25.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                textAlign = TextAlign.Center,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Spacer(Modifier.height(5.dp))
-                            Text(
-                                track.artist,
-                                color = colors.inkMuted,
-                                fontSize = 17.sp,
-                                fontWeight = FontWeight.Medium,
-                                textAlign = TextAlign.Center,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                            Column(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .clickable(enabled = track.artistId != null) {
-                                        track.artistId?.let(onOpenArtist)
-                                    }
-                                    .padding(horizontal = 8.dp, vertical = 2.dp),
-                            )
-                            Text(
-                                track.album,
-                                color = colors.inkSubtle,
-                                fontSize = 14.sp,
-                                textAlign = TextAlign.Center,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .clickable(enabled = track.albumId != null) {
-                                        track.albumId?.let(onOpenAlbum)
-                                    }
-                                    .padding(horizontal = 8.dp, vertical = 2.dp),
-                            )
-                            if (audioBadge.isNotEmpty()) {
-                                Spacer(Modifier.height(8.dp))
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 6.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
                                 Text(
-                                    audioBadge,
-                                    color = colors.inkSubtle,
-                                    fontSize = 12.sp,
-                                    fontFamily = FontFamily.Monospace,
+                                    track.title,
+                                    color = colors.ink,
+                                    fontSize = 25.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Spacer(Modifier.height(5.dp))
+                                Text(
+                                    track.artist,
+                                    color = colors.inkMuted,
+                                    fontSize = 17.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(6.dp))
-                                        .background(colors.surfaceElevated)
-                                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                                        .clickable(enabled = track.artistId != null) {
+                                            track.artistId?.let(onOpenArtist)
+                                        }
+                                        .padding(horizontal = 8.dp, vertical = 2.dp),
                                 )
+                                Text(
+                                    track.album,
+                                    color = colors.inkSubtle,
+                                    fontSize = 14.sp,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .clickable(enabled = track.albumId != null) {
+                                            track.albumId?.let(onOpenAlbum)
+                                        }
+                                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                                )
+                                if (audioBadge.isNotEmpty()) {
+                                    Spacer(Modifier.height(8.dp))
+                                    Text(
+                                        audioBadge,
+                                        color = colors.inkSubtle,
+                                        fontSize = 12.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(colors.surfaceElevated)
+                                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                                    )
+                                }
                             }
                         }
                     }
@@ -3196,19 +3300,64 @@ private fun NowPlayingFullScreen(
                 NowPlayingScrubSection(container = container, track = track)
 
                 Spacer(Modifier.height(10.dp))
+                val shuffleTint by animateColorAsState(
+                    targetValue = if (shuffle) colors.accent else colors.inkMuted,
+                    animationSpec = tween(180),
+                    label = "shuffleTint",
+                )
+                val repeatTint by animateColorAsState(
+                    targetValue = if (repeat != RepeatMode.OFF) colors.accent else colors.inkMuted,
+                    animationSpec = tween(180),
+                    label = "repeatTint",
+                )
+                val heroCorner by animateDpAsState(
+                    targetValue = if (isPlaying && !reducedMotion) 22.dp else 33.dp,
+                    animationSpec = SarauMotion.MorphCornerSpring,
+                    label = "heroPlayCorner",
+                )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    IconButton(onClick = { container.toggleShuffle() }) {
-                        Icon(
-                            Icons.Default.Shuffle,
-                            contentDescription = "Aleatório",
-                            tint = if (shuffle) colors.accent else colors.inkMuted,
-                        )
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .bounceClickable(pressedScale = 0.86f, haptic = true) { container.toggleShuffle() },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(
+                                Icons.Default.Shuffle,
+                                contentDescription = "Aleatório",
+                                tint = shuffleTint,
+                            )
+                            AnimatedVisibility(
+                                visible = shuffle,
+                                enter = scaleIn(initialScale = 0.4f) + fadeIn(tween(140)),
+                                exit = scaleOut(targetScale = 0.4f) + fadeOut(tween(100)),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .padding(top = 2.dp)
+                                        .size(4.dp)
+                                        .clip(CircleShape)
+                                        .background(colors.accent),
+                                )
+                            }
+                        }
                     }
-                    IconButton(onClick = { container.previousTrack() }) {
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .bounceClickable(pressedScale = 0.88f, haptic = true) {
+                                swipeDirection = -1
+                                container.previousTrack()
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
                         Icon(
                             Icons.Default.SkipPrevious,
                             contentDescription = "Anterior",
@@ -3219,9 +3368,9 @@ private fun NowPlayingFullScreen(
                     Box(
                         modifier = Modifier
                             .size(66.dp)
-                            .clip(CircleShape)
+                            .clip(RoundedCornerShape(heroCorner))
                             .background(colors.accent)
-                            .bounceClickable(pressedScale = 0.90f) { container.togglePlayPause() },
+                            .bounceClickable(pressedScale = 0.90f, haptic = true) { container.togglePlayPause() },
                         contentAlignment = Alignment.Center,
                     ) {
                         AnimatedContent(
@@ -3236,11 +3385,24 @@ private fun NowPlayingFullScreen(
                                 if (playing) Icons.Default.Pause else Icons.Default.PlayArrow,
                                 contentDescription = if (playing) "Pausar" else "Tocar",
                                 tint = colors.accentInk,
-                                modifier = Modifier.size(36.dp),
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .graphicsLayer {
+                                        translationX = if (!playing) 2.dp.toPx() else 0f
+                                    },
                             )
                         }
                     }
-                    IconButton(onClick = { container.nextTrack() }) {
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .bounceClickable(pressedScale = 0.88f, haptic = true) {
+                                swipeDirection = 1
+                                container.nextTrack()
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
                         Icon(
                             Icons.Default.SkipNext,
                             contentDescription = "Próxima",
@@ -3248,12 +3410,33 @@ private fun NowPlayingFullScreen(
                             modifier = Modifier.size(34.dp),
                         )
                     }
-                    IconButton(onClick = { container.cycleRepeat() }) {
-                        Icon(
-                            if (repeat == RepeatMode.ONE) Icons.Default.RepeatOne else Icons.Default.Repeat,
-                            contentDescription = "Repetir",
-                            tint = if (repeat != RepeatMode.OFF) colors.accent else colors.inkMuted,
-                        )
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .bounceClickable(pressedScale = 0.86f, haptic = true) { container.cycleRepeat() },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(
+                                if (repeat == RepeatMode.ONE) Icons.Default.RepeatOne else Icons.Default.Repeat,
+                                contentDescription = "Repetir",
+                                tint = repeatTint,
+                            )
+                            AnimatedVisibility(
+                                visible = repeat != RepeatMode.OFF,
+                                enter = scaleIn(initialScale = 0.4f) + fadeIn(tween(140)),
+                                exit = scaleOut(targetScale = 0.4f) + fadeOut(tween(100)),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .padding(top = 2.dp)
+                                        .size(4.dp)
+                                        .clip(CircleShape)
+                                        .background(colors.accent),
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -3615,6 +3798,7 @@ private fun SarauScrubBar(
     onScrubEnd: (Float) -> Unit,
 ) {
     val colors = LocalSarauColors.current
+    val haptics = LocalHapticFeedback.current
     val clamped = progress.coerceIn(0f, 1f)
     val trackHeightDp by animateDpAsState(
         targetValue = if (isDragging) 7.dp else 4.dp,
@@ -3626,6 +3810,11 @@ private fun SarauScrubBar(
         animationSpec = spring(stiffness = 650f),
         label = "scrubThumbR",
     )
+    val haloFactor by animateFloatAsState(
+        targetValue = if (isDragging) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 460f),
+        label = "scrubHalo",
+    )
 
     Box(
         modifier = Modifier
@@ -3634,6 +3823,7 @@ private fun SarauScrubBar(
             .pointerInput(Unit) {
                 detectTapGestures { offset ->
                     val frac = (offset.x / size.width.toFloat().coerceAtLeast(1f)).coerceIn(0f, 1f)
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onScrubEnd(frac)
                 }
             }
@@ -3642,6 +3832,7 @@ private fun SarauScrubBar(
                 detectHorizontalDragGestures(
                     onDragStart = { offset ->
                         latestFrac = (offset.x / size.width.toFloat().coerceAtLeast(1f)).coerceIn(0f, 1f)
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onScrubStart(latestFrac)
                     },
                     onHorizontalDrag = { change, _ ->
@@ -3669,6 +3860,7 @@ private fun SarauScrubBar(
             val radius = CornerRadius(trackHeight / 2f, trackHeight / 2f)
             val fillWidth = (size.width * clamped).coerceIn(0f, size.width)
             val thumbRadius = thumbRadiusDp.toPx()
+            val thumbCenter = Offset(fillWidth.coerceIn(thumbRadius, size.width - thumbRadius), size.height / 2f)
 
             drawRoundRect(
                 color = colors.border,
@@ -3684,10 +3876,17 @@ private fun SarauScrubBar(
                     cornerRadius = radius,
                 )
             }
+            if (haloFactor > 0.01f) {
+                drawCircle(
+                    color = colors.accent.copy(alpha = 0.24f * haloFactor),
+                    radius = thumbRadius + 9.dp.toPx() * haloFactor,
+                    center = thumbCenter,
+                )
+            }
             drawCircle(
                 color = colors.ink,
                 radius = thumbRadius,
-                center = Offset(fillWidth.coerceIn(thumbRadius, size.width - thumbRadius), size.height / 2f),
+                center = thumbCenter,
             )
         }
     }

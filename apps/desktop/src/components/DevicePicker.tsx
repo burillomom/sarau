@@ -1,4 +1,4 @@
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, LayoutGroup, motion } from "motion/react";
 import { Check, Cpu, Globe, Laptop, Smartphone, Speaker, Tv, X } from "lucide-react";
 import type { DeviceKind } from "../types/protocol";
 import { formatDeviceKind } from "../lib/format";
@@ -43,9 +43,9 @@ export function DevicePicker() {
             aria-hidden="true"
           />
           <motion.div
-            initial={{ opacity: 0, scale: 0.96, y: 8 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.97, y: 4 }}
+            initial={{ opacity: 0, scale: 0.95, y: 8, filter: "blur(4px)" }}
+            animate={{ opacity: 1, scale: 1, y: 0, filter: "blur(0px)" }}
+            exit={{ opacity: 0, scale: 0.97, y: 4, filter: "blur(3px)" }}
             transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
             role="dialog"
             aria-label={t.devicesTitle}
@@ -74,52 +74,59 @@ export function DevicePicker() {
                 Nenhum dispositivo conectado ao Hub no momento.
               </p>
             ) : (
-              <div className="flex flex-col gap-1">
-                {devices.map((dev) => {
-                  const isActive = dev.id === activeId;
-                  const isThis = dev.id === config.deviceId;
-                  return (
-                    <button
-                      key={dev.id}
-                      type="button"
-                      disabled={!dev.capabilities.can_play_audio}
-                      onClick={() => handoffTo(dev.id)}
-                      className={`btn-press flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-left ${
-                        isActive
-                          ? "bg-accent-soft text-accent-strong"
-                          : "text-ink hover:bg-surface-hover"
-                      }`}
-                    >
-                      <span className="flex min-w-0 items-center gap-3">
-                        <span
-                          className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${
-                            isActive
-                              ? "bg-accent text-accent-ink"
-                              : "bg-surface text-ink-muted"
-                          }`}
-                        >
-                          <DeviceIcon kind={dev.kind} />
-                        </span>
-                        <span className="flex min-w-0 flex-col">
-                          <span className="truncate text-sm font-medium">
-                            {dev.name}
+              <LayoutGroup id="device-picker">
+                <div className="flex flex-col gap-1">
+                  {devices.map((dev) => {
+                    const isActive = dev.id === activeId;
+                    const isThis = dev.id === config.deviceId;
+                    return (
+                      <button
+                        key={dev.id}
+                        type="button"
+                        disabled={!dev.capabilities.can_play_audio}
+                        onClick={() => handoffTo(dev.id)}
+                        className={`btn-press relative flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-left ${
+                          isActive ? "text-accent-strong" : "text-ink hover:bg-surface-hover"
+                        }`}
+                      >
+                        {isActive && (
+                          <motion.span
+                            layoutId="device-active-pill"
+                            transition={{ type: "spring", stiffness: 500, damping: 36 }}
+                            className="pointer-events-none absolute inset-0 rounded-lg border border-accent-border/40 bg-accent-soft"
+                          />
+                        )}
+                        <span className="relative z-10 flex min-w-0 items-center gap-3">
+                          <span
+                            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${
+                              isActive
+                                ? "bg-accent text-accent-ink"
+                                : "bg-surface text-ink-muted"
+                            }`}
+                          >
+                            <DeviceIcon kind={dev.kind} />
                           </span>
-                          <span className="truncate text-xs text-ink-muted">
-                            {formatDeviceKind(dev.kind)}
-                            {isThis ? " (este dispositivo)" : ""}
+                          <span className="flex min-w-0 flex-col">
+                            <span className="truncate text-sm font-medium">
+                              {dev.name}
+                            </span>
+                            <span className="truncate text-xs text-ink-muted">
+                              {formatDeviceKind(dev.kind)}
+                              {isThis ? " (este dispositivo)" : ""}
+                            </span>
                           </span>
                         </span>
-                      </span>
 
-                      {isActive && (
-                        <span className="flex items-center gap-1 text-xs font-medium text-accent">
-                          <Check className="h-3.5 w-3.5" />
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
+                        {isActive && (
+                          <span className="relative z-10 flex items-center gap-1 text-xs font-medium text-accent">
+                            <Check className="h-3.5 w-3.5" />
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </LayoutGroup>
             )}
           </motion.div>
         </>

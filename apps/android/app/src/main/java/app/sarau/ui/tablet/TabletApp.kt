@@ -6,12 +6,17 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
@@ -91,6 +96,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -152,6 +158,7 @@ import app.sarau.ui.phone.NowPlayingScrubSection
 import app.sarau.ui.phone.PhoneScreen
 import app.sarau.ui.phone.SarauMotion
 import app.sarau.ui.phone.SettingsSheet
+import app.sarau.ui.phone.SlidingSegmentedPill
 import app.sarau.ui.phone.TopArtistsCarousel
 import app.sarau.ui.phone.TrackRowItem
 import app.sarau.ui.phone.bounceClickable
@@ -160,6 +167,8 @@ import app.sarau.ui.phone.formatAlbumQuality
 import app.sarau.ui.phone.formatAudioBadge
 import app.sarau.ui.phone.formatReleaseDate
 import app.sarau.ui.phone.rememberCoverRequest
+import app.sarau.ui.phone.rememberReducedMotion
+import app.sarau.ui.phone.slidingVerticalRailBackground
 import app.sarau.ui.theme.DynamicTintExtractor
 import app.sarau.ui.theme.LocalSarauColors
 import app.sarau.ui.theme.formatDuration
@@ -178,12 +187,35 @@ fun TabletApp(container: SarauAppContainer) {
     val connection by container.connection.collectAsState()
     val snapshot by container.snapshot.collectAsState()
 
-    var backStack by remember { mutableStateOf(listOf<PhoneScreen>(PhoneScreen.Home)) }
-    val screen = backStack.last()
-    val pushScreen: (PhoneScreen) -> Unit = { target ->
-        if (backStack.last() != target) backStack = backStack + target
+    val reducedMotion = rememberReducedMotion()
+    val rootTabs = remember {
+        listOf(
+            PhoneScreen.Home,
+            PhoneScreen.Albums,
+            PhoneScreen.Artists,
+            PhoneScreen.Genres,
+            PhoneScreen.Search,
+        )
     }
-    val selectTab: (PhoneScreen) -> Unit = { tab -> backStack = listOf(tab) }
+    var backStack by remember { mutableStateOf(listOf<PhoneScreen>(PhoneScreen.Home)) }
+    var isForwardNav by remember { mutableStateOf(true) }
+    var tabDirection by remember { mutableIntStateOf(1) }
+    val screen = backStack.last()
+    val activeRootTabIndex = rootTabs.indexOf(backStack.first()).coerceAtLeast(0)
+    val pushScreen: (PhoneScreen) -> Unit = { target ->
+        if (backStack.last() != target) {
+            isForwardNav = true
+            backStack = backStack + target
+        }
+    }
+    val selectTab: (PhoneScreen) -> Unit = { tab ->
+        val nextIdx = rootTabs.indexOf(tab).coerceAtLeast(0)
+        if (nextIdx != activeRootTabIndex) {
+            tabDirection = if (nextIdx > activeRootTabIndex) 1 else -1
+        }
+        isForwardNav = true
+        backStack = listOf(tab)
+    }
     val popScreen: () -> Unit = {
         if (backStack.size > 1) backStack = backStack.dropLast(1)
     }
@@ -254,34 +286,59 @@ fun TabletApp(container: SarauAppContainer) {
 
                 Spacer(Modifier.height(10.dp))
 
-                navItems.forEach { (target, label, icon) ->
-                    val selected = screen == target
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(if (selected) colors.accent.copy(alpha = 0.20f) else Color.Transparent)
-                            .bounceClickable(pressedScale = 0.95f) { selectTab(target) }
-                            .padding(horizontal = if (wideSidebar) 14.dp else 0.dp, vertical = 12.dp),
-                        horizontalArrangement = if (wideSidebar) Arrangement.Start else Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            icon,
-                            contentDescription = label,
-                            tint = if (selected) colors.accentStrong else colors.inkMuted,
-                            modifier = Modifier.size(22.dp),
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .slidingVerticalRailBackground(
+                            itemCount = navItems.size,
+                            activeIndex = activeRootTabIndex,
+                            itemSpacingDp = 6.dp,
+                            accentColor = colors.accent,
+                            accentStrong = colors.accentStrong,
+                            pillCornerDp = 12.dp,
+                            pillAlpha = if (isDetail) 0.55f else 1f,
+                        ),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    navItems.forEach { (target, label, icon) ->
+                        val selected = backStack.first() == target
+                        val itemTint by animateColorAsState(
+                            targetValue = if (selected) colors.accentStrong else colors.inkMuted,
+                            animationSpec = tween(180),
+                            label = "tabRailTint",
                         )
-                        if (wideSidebar) {
-                            Spacer(Modifier.width(12.dp))
-                            Text(
-                                label,
-                                color = if (selected) colors.ink else colors.inkMuted,
-                                fontSize = 14.sp,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                        val textTint by animateColorAsState(
+                            targetValue = if (selected) colors.ink else colors.inkMuted,
+                            animationSpec = tween(180),
+                            label = "tabRailText",
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(46.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .bounceClickable(pressedScale = 0.95f, haptic = true) { selectTab(target) }
+                                .padding(horizontal = if (wideSidebar) 14.dp else 0.dp),
+                            horizontalArrangement = if (wideSidebar) Arrangement.Start else Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                icon,
+                                contentDescription = label,
+                                tint = itemTint,
+                                modifier = Modifier.size(22.dp),
                             )
+                            if (wideSidebar) {
+                                Spacer(Modifier.width(12.dp))
+                                Text(
+                                    label,
+                                    color = textTint,
+                                    fontSize = 14.sp,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                     }
                 }
@@ -359,7 +416,34 @@ fun TabletApp(container: SarauAppContainer) {
             ) {
                 AnimatedContent(
                     targetState = screen,
-                    transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) },
+                    transitionSpec = {
+                        if (reducedMotion) {
+                            return@AnimatedContent fadeIn(tween(100)) togetherWith fadeOut(tween(80))
+                        }
+                        val targetIsDetail = targetState is PhoneScreen.AlbumView ||
+                            targetState is PhoneScreen.ArtistView ||
+                            targetState is PhoneScreen.GenreView
+                        val initialIsDetail = initialState is PhoneScreen.AlbumView ||
+                            initialState is PhoneScreen.ArtistView ||
+                            initialState is PhoneScreen.GenreView
+                        if (targetIsDetail || initialIsDetail) {
+                            if (isForwardNav) {
+                                (slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) { it / 14 } +
+                                    scaleIn(initialScale = 0.98f, animationSpec = tween(220, easing = FastOutSlowInEasing)) +
+                                    fadeIn(tween(190))) togetherWith
+                                    (scaleOut(targetScale = 0.98f, animationSpec = tween(160)) + fadeOut(tween(120)))
+                            } else {
+                                (slideInHorizontally(tween(200, easing = FastOutSlowInEasing)) { -it / 16 } +
+                                    scaleIn(initialScale = 0.98f, animationSpec = tween(200, easing = FastOutSlowInEasing)) +
+                                    fadeIn(tween(180))) togetherWith
+                                    (slideOutHorizontally(tween(180, easing = FastOutSlowInEasing)) { it / 14 } + fadeOut(tween(120)))
+                            }
+                        } else {
+                            val dir = if (tabDirection >= 0) 1 else -1
+                            (slideInVertically(tween(190, easing = FastOutSlowInEasing)) { dir * 18 } + fadeIn(tween(190))) togetherWith
+                                (slideOutVertically(tween(120, easing = FastOutSlowInEasing)) { -dir * 12 } + fadeOut(tween(110)))
+                        }
+                    },
                     label = "tabletScreen",
                 ) { currentScreen ->
                     when (currentScreen) {
@@ -432,12 +516,19 @@ fun TabletApp(container: SarauAppContainer) {
                 }
 
                 // Wide floating bottom player bar
-                currentTrack?.let { track ->
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = currentTrack != null,
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                    enter = if (reducedMotion) fadeIn(tween(120))
+                    else slideInVertically(SarauMotion.SheetEnterSpring) { it / 2 } + fadeIn(tween(180)),
+                    exit = if (reducedMotion) fadeOut(tween(90))
+                    else slideOutVertically(tween(160, easing = FastOutSlowInEasing)) { it / 2 } + fadeOut(tween(120)),
+                ) {
+                    val track = currentTrack ?: return@AnimatedVisibility
                     val isPlaying = snapshot?.status == PlaybackStatus.PLAYING
                     val barShape = RoundedCornerShape(20.dp)
                     Column(
                         modifier = Modifier
-                            .align(Alignment.BottomCenter)
                             .fillMaxWidth()
                             .navigationBarsPadding()
                             .padding(horizontal = 20.dp, vertical = 14.dp)
@@ -468,14 +559,26 @@ fun TabletApp(container: SarauAppContainer) {
                                         .size(42.dp)
                                         .clip(CircleShape)
                                         .background(colors.accent)
-                                        .bounceClickable(pressedScale = 0.90f) { container.togglePlayPause() },
+                                        .bounceClickable(pressedScale = 0.90f, haptic = true) { container.togglePlayPause() },
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    Icon(
-                                        if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                        contentDescription = stringResource(if (isPlaying) R.string.action_pause else R.string.action_play),
-                                        tint = colors.accentInk,
-                                    )
+                                    AnimatedContent(
+                                        targetState = isPlaying,
+                                        transitionSpec = {
+                                            (scaleIn(initialScale = 0.7f, animationSpec = tween(150)) + fadeIn(tween(150))) togetherWith
+                                                (scaleOut(targetScale = 0.7f, animationSpec = tween(110)) + fadeOut(tween(110)))
+                                        },
+                                        label = "tabMiniPlay",
+                                    ) { playing ->
+                                        Icon(
+                                            if (playing) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                            contentDescription = stringResource(if (playing) R.string.action_pause else R.string.action_play),
+                                            tint = colors.accentInk,
+                                            modifier = Modifier.graphicsLayer {
+                                                translationX = if (!playing) 1.5.dp.toPx() else 0f
+                                            },
+                                        )
+                                    }
                                 }
                                 IconButton(onClick = { container.nextTrack() }) {
                                     Icon(Icons.Default.SkipNext, contentDescription = stringResource(R.string.action_next), tint = colors.ink)
@@ -622,6 +725,13 @@ private fun TabletHomeView(
     var randomAlbums by remember { mutableStateOf<List<Album>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var rerolling by remember { mutableStateOf(false) }
+    var rerollTurns by remember { mutableIntStateOf(0) }
+    val reducedMotion = rememberReducedMotion()
+    val rerollRotation by animateFloatAsState(
+        targetValue = if (reducedMotion) 0f else rerollTurns * 360f,
+        animationSpec = SarauMotion.RerollSpring,
+        label = "tabletRerollSpin",
+    )
     var busyMixKey by remember { mutableStateOf<String?>(null) }
     var momentSeed by remember { mutableStateOf(0) }
     val emptyMsg = stringResource(R.string.empty_library)
@@ -744,8 +854,9 @@ private fun TabletHomeView(
                                         .clip(CircleShape)
                                         .background(colors.surfaceElevated.copy(alpha = 0.85f))
                                         .border(1.dp, colors.border.copy(alpha = 0.45f), CircleShape)
-                                        .bounceClickable(pressedScale = 0.92f) {
+                                        .bounceClickable(pressedScale = 0.92f, haptic = true) {
                                             if (!rerolling) {
+                                                rerollTurns += 1
                                                 rerolling = true
                                                 scope.launch {
                                                     runCatching { container.api.getAlbums(config, kind = "random", size = 14) }
@@ -756,7 +867,14 @@ private fun TabletHomeView(
                                         }
                                         .padding(horizontal = 12.dp, vertical = 6.dp),
                                 ) {
-                                    Icon(Icons.Default.Refresh, contentDescription = null, tint = colors.accentStrong, modifier = Modifier.size(15.dp))
+                                    Icon(
+                                        Icons.Default.Refresh,
+                                        contentDescription = null,
+                                        tint = colors.accentStrong,
+                                        modifier = Modifier
+                                            .size(15.dp)
+                                            .graphicsLayer { rotationZ = rerollRotation },
+                                    )
                                     Text(stringResource(R.string.action_reroll), color = colors.inkMuted, fontSize = 12.sp)
                                 }
                             },
@@ -1489,7 +1607,13 @@ private fun TabletNowPlayingFullscreen(
         }
     }
 
+    val reducedMotion = rememberReducedMotion()
     val coverScale by animateFloatAsState(if (isPlaying) 1f else 0.94f, SarauMotion.CoverScaleSpring, label = "tabCoverScale")
+    val playCorner by animateDpAsState(
+        targetValue = if (isPlaying && !reducedMotion) 20.dp else 31.dp,
+        animationSpec = SarauMotion.MorphCornerSpring,
+        label = "tabPlayCorner",
+    )
 
     Box(
         modifier = Modifier
@@ -1625,10 +1749,32 @@ private fun TabletNowPlayingFullscreen(
                             Icon(Icons.Default.SkipPrevious, contentDescription = null, tint = colors.ink, modifier = Modifier.size(32.dp))
                         }
                         Box(
-                            modifier = Modifier.size(62.dp).clip(CircleShape).background(colors.accent).bounceClickable(0.90f) { container.togglePlayPause() },
+                            modifier = Modifier
+                                .size(62.dp)
+                                .clip(RoundedCornerShape(playCorner))
+                                .background(colors.accent)
+                                .bounceClickable(0.90f, haptic = true) { container.togglePlayPause() },
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, contentDescription = null, tint = colors.accentInk, modifier = Modifier.size(34.dp))
+                            AnimatedContent(
+                                targetState = isPlaying,
+                                transitionSpec = {
+                                    (scaleIn(initialScale = 0.65f, animationSpec = tween(160)) + fadeIn(tween(160))) togetherWith
+                                        (scaleOut(targetScale = 0.65f, animationSpec = tween(120)) + fadeOut(tween(120)))
+                                },
+                                label = "tabFsPlay",
+                            ) { playing ->
+                                Icon(
+                                    if (playing) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                    contentDescription = null,
+                                    tint = colors.accentInk,
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .graphicsLayer {
+                                            translationX = if (!playing) 2.dp.toPx() else 0f
+                                        },
+                                )
+                            }
                         }
                         IconButton(onClick = { container.nextTrack() }) {
                             Icon(Icons.Default.SkipNext, contentDescription = null, tint = colors.ink, modifier = Modifier.size(32.dp))
@@ -1656,46 +1802,51 @@ private fun TabletNowPlayingFullscreen(
                         .border(1.dp, colors.border.copy(alpha = 0.35f), RoundedCornerShape(20.dp))
                         .padding(16.dp),
                 ) {
-                    Row(
-                        modifier = Modifier.clip(CircleShape).background(colors.surfaceElevated.copy(alpha = 0.8f)).padding(3.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        listOf(true to stringResource(R.string.tab_lyrics), false to stringResource(R.string.action_queue)).forEach { (isLyrics, label) ->
-                            val active = showLyricsPane == isLyrics
-                            Text(
-                                label,
-                                color = if (active) colors.accentInk else colors.inkMuted,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(if (active) colors.accent else Color.Transparent)
-                                    .clickable { showLyricsPane = isLyrics }
-                                    .padding(horizontal = 14.dp, vertical = 6.dp),
-                            )
-                        }
-                    }
+                    SlidingSegmentedPill(
+                        options = listOf(stringResource(R.string.tab_lyrics), stringResource(R.string.action_queue)),
+                        selectedIndex = if (showLyricsPane) 0 else 1,
+                        onSelect = { idx -> showLyricsPane = idx == 0 },
+                        containerColor = colors.surfaceElevated.copy(alpha = 0.8f),
+                        pillColor = colors.accent,
+                        activeTextColor = colors.accentInk,
+                        inactiveTextColor = colors.inkMuted,
+                        modifier = Modifier.width(176.dp),
+                    )
                     Spacer(Modifier.height(10.dp))
-                    if (showLyricsPane) {
-                        NowPlayingLyricsBox(container = container, lyrics = lyrics, loadingLyrics = loadingLyrics, modifier = Modifier.weight(1f))
-                    } else {
-                        LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            itemsIndexed(queue, key = { idx, t -> "${t.id}-$idx" }) { idx, t ->
-                                val isCurr = idx == currentIndex
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(if (isCurr) colors.accent.copy(alpha = 0.16f) else Color.Transparent)
-                                        .clickable { container.sendCommand(ClientCommand.JumpToIndex(idx)) }
-                                        .padding(horizontal = 10.dp, vertical = 9.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(t.title, color = if (isCurr) colors.accentStrong else colors.ink, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        Text(t.artist, color = colors.inkMuted, fontSize = 12.sp, maxLines = 1)
+                    AnimatedContent(
+                        targetState = showLyricsPane,
+                        transitionSpec = {
+                            if (reducedMotion) {
+                                fadeIn(tween(100)) togetherWith fadeOut(tween(80))
+                            } else {
+                                (fadeIn(tween(180)) + scaleIn(initialScale = 0.98f, animationSpec = tween(200))) togetherWith
+                                    fadeOut(tween(120))
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                        label = "tabLyricsQueue",
+                    ) { lyricsTab ->
+                        if (lyricsTab) {
+                            NowPlayingLyricsBox(container = container, lyrics = lyrics, loadingLyrics = loadingLyrics, modifier = Modifier.fillMaxSize())
+                        } else {
+                            LazyColumn(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                itemsIndexed(queue, key = { idx, t -> "${t.id}-$idx" }) { idx, t ->
+                                    val isCurr = idx == currentIndex
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(if (isCurr) colors.accent.copy(alpha = 0.16f) else Color.Transparent)
+                                            .clickable { container.sendCommand(ClientCommand.JumpToIndex(idx)) }
+                                            .padding(horizontal = 10.dp, vertical = 9.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(t.title, color = if (isCurr) colors.accentStrong else colors.ink, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(t.artist, color = colors.inkMuted, fontSize = 12.sp, maxLines = 1)
+                                        }
+                                        Text(formatDuration(t.durationMs), color = colors.inkSubtle, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
                                     }
-                                    Text(formatDuration(t.durationMs), color = colors.inkSubtle, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
                                 }
                             }
                         }

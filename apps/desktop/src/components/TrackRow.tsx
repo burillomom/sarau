@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { motion } from "motion/react";
 import { Heart, ListEnd, ListPlus, Play } from "lucide-react";
 import type { Track } from "../types/protocol";
 import { formatAudioSpec, formatDuration } from "../lib/format";
@@ -25,6 +26,7 @@ export function TrackRow({
   const toggleStar = useSarauStore((s) => s.toggleStar);
   const navigate = useSarauStore((s) => s.navigate);
   const [starred, setStarred] = useState(track.starred);
+  const [heartPopKey, setHeartPopKey] = useState(0);
 
   const currentTrack =
     snapshot && snapshot.current_index !== null
@@ -38,6 +40,7 @@ export function TrackRow({
     e.stopPropagation();
     const prev = starred;
     setStarred(!prev);
+    if (!prev) setHeartPopKey((k) => k + 1);
     const result = await toggleStar(track.id, prev);
     setStarred(result);
     onStarChanged?.(track.id, result);
@@ -61,11 +64,20 @@ export function TrackRow({
       } ${isCurrent ? "bg-surface-active text-accent-strong" : "hover:bg-surface-hover"}`}
     >
       <div className="flex w-8 items-center justify-center tabular-nums text-xs text-ink-subtle">
-        <span className={isPlaying ? "font-semibold text-accent" : "group-hover:hidden"}>
-          {isPlaying ? "▶" : (track.track_number ?? index + 1)}
-        </span>
-        {!isPlaying && (
-          <Play className="hidden h-3.5 w-3.5 fill-current text-ink group-hover:block" />
+        {isCurrent ? (
+          <span
+            className={`inline-flex h-3 items-end gap-[2px] ${isPlaying ? "" : "eq-paused"}`}
+            aria-label={isPlaying ? "Tocando" : "Pausado"}
+          >
+            <span className="eq-bar" />
+            <span className="eq-bar" />
+            <span className="eq-bar" />
+          </span>
+        ) : (
+          <>
+            <span className="group-hover:hidden">{track.track_number ?? index + 1}</span>
+            <Play className="hidden h-3.5 w-3.5 fill-current text-ink group-hover:block" />
+          </>
         )}
       </div>
 
@@ -133,7 +145,15 @@ export function TrackRow({
               : "text-ink-subtle opacity-0 group-hover:opacity-100 hover:text-ink focus-visible:opacity-100"
           }`}
         >
-          <Heart className={`h-3.5 w-3.5 ${starred ? "fill-current" : ""}`} />
+          <motion.span
+            key={heartPopKey}
+            initial={heartPopKey > 0 ? { scale: 1.28 } : false}
+            animate={{ scale: 1 }}
+            transition={{ type: "spring", stiffness: 520, damping: 18 }}
+            className="inline-flex"
+          >
+            <Heart className={`h-3.5 w-3.5 ${starred ? "fill-current" : ""}`} />
+          </motion.span>
         </button>
       </div>
 

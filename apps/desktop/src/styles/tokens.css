@@ -51,6 +51,30 @@
   --ease-press: cubic-bezier(0.2, 0, 0, 1);
 }
 
+@property --ambient-h {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 65;
+}
+
+@property --ambient-c {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0.06;
+}
+
+@property --ambient-l {
+  syntax: "<percentage>";
+  inherits: true;
+  initial-value: 34%;
+}
+
+@property --cover-accent-c {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0.145;
+}
+
 :root {
   color-scheme: dark;
   --ambient-h: 65;
@@ -58,6 +82,10 @@
   --ambient-l: 34%;
   --ambient-strength: 0.22;
   --cover-accent-c: 0.145;
+  transition: --ambient-h 600ms var(--ease-out-quint),
+    --ambient-c 600ms var(--ease-out-quint),
+    --ambient-l 600ms var(--ease-out-quint),
+    --cover-accent-c 600ms var(--ease-out-quint);
 }
 
 /* Selectable accent tint presets */

@@ -1,3 +1,4 @@
+import { LayoutGroup, motion } from "motion/react";
 import {
   Disc3,
   Heart,
@@ -63,26 +64,42 @@ export function Sidebar() {
         <BrandWordmark height={18} />
       </div>
 
-      <nav className="flex flex-col gap-0.5 px-3" aria-label={t.mainNavLabel}>
-        {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
-          const active = isNavActive(id);
-          return (
-            <button
-              key={id}
-              type="button"
-              onClick={() => navigate({ name: id } as AppView)}
-              className={`btn-press flex items-center gap-3 rounded-lg px-3 py-2 text-left text-sm font-medium ${
-                active
-                  ? "bg-surface-active text-ink"
-                  : "text-ink-muted hover:bg-surface-hover hover:text-ink"
-              }`}
-            >
-              <Icon className={`h-4 w-4 shrink-0 ${active ? "text-accent" : ""}`} />
-              <span>{navLabels[id] ?? label}</span>
-            </button>
-          );
-        })}
-      </nav>
+      <LayoutGroup id="sidebar-nav">
+        <nav className="flex flex-col gap-0.5 px-3" aria-label={t.mainNavLabel}>
+          {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
+            const active = isNavActive(id);
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => navigate({ name: id } as AppView)}
+                className={`btn-press relative flex items-center gap-3 rounded-lg px-3 py-2 text-left text-sm font-medium ${
+                  active ? "text-ink" : "text-ink-muted hover:bg-surface-hover hover:text-ink"
+                }`}
+              >
+                {active && (
+                  <>
+                    <motion.span
+                      layoutId="sidebar-active-pill"
+                      transition={{ type: "spring", stiffness: 500, damping: 36 }}
+                      className="pointer-events-none absolute inset-0 rounded-lg border border-accent-border/40 bg-accent-soft"
+                    />
+                    <motion.span
+                      layoutId="sidebar-active-bar"
+                      transition={{ type: "spring", stiffness: 500, damping: 36 }}
+                      className="pointer-events-none absolute top-1.5 bottom-1.5 left-0 w-[3px] rounded-full bg-accent"
+                    />
+                  </>
+                )}
+                <span className="relative z-10 flex items-center gap-3">
+                  <Icon className={`h-4 w-4 shrink-0 ${active ? "text-accent" : ""}`} />
+                  <span>{navLabels[id] ?? label}</span>
+                </span>
+              </button>
+            );
+          })}
+        </nav>
+      </LayoutGroup>
 
       <div className="mt-6 flex min-h-0 flex-1 flex-col border-t border-border-subtle px-3 pt-4">
         <div className="px-3 pb-2 text-xs font-medium text-ink-subtle">{t.yourPlaylists}</div>

@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { AnimatePresence, MotionConfig, motion } from "motion/react";
+import { AnimatePresence, LayoutGroup, MotionConfig, motion } from "motion/react";
 import { AlertCircle, Disc3, Heart, Home, MonitorSpeaker, Search, Settings, X } from "lucide-react";
 import { useSarauStore } from "./store/useSarauStore";
 import { useStrings } from "./lib/i18n";
@@ -155,36 +155,57 @@ export function App() {
             </header>
 
             <main className="flex-1 overflow-y-auto px-5 py-6 md:px-10 md:py-8">
-              <div className="mx-auto w-full max-w-6xl">{renderView()}</div>
+              <motion.div
+                key={"id" in view ? `${view.name}-${view.id}` : view.name}
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+                className="mx-auto w-full max-w-6xl"
+              >
+                {renderView()}
+              </motion.div>
             </main>
 
-            {/* Mobile bottom tab bar */}
-            <nav
-              aria-label={t.mainNavLabel}
-              className="grid grid-cols-4 border-t border-border-subtle bg-surface py-1.5 md:hidden"
-            >
-              {[
-                { name: "home" as const, label: t.navHome, icon: Home },
-                { name: "search" as const, label: t.navSearch, icon: Search },
-                { name: "albums" as const, label: t.navAlbums, icon: Disc3 },
-                { name: "favorites" as const, label: t.navFavorites, icon: Heart },
-              ].map(({ name, label, icon: Icon }) => {
-                const active = view.name === name;
-                return (
-                  <button
-                    key={name}
-                    type="button"
-                    onClick={() => navigate({ name })}
-                    className={`flex flex-col items-center gap-1 py-1 text-[11px] font-medium ${
-                      active ? "text-accent" : "text-ink-muted"
-                    }`}
-                  >
-                    <Icon className="h-4 w-4" />
-                    <span>{label}</span>
-                  </button>
-                );
-              })}
-            </nav>
+            {/* Mobile floating dock */}
+            <LayoutGroup id="mobile-dock">
+              <nav
+                aria-label={t.mainNavLabel}
+                className="mx-3 mb-2 grid grid-cols-4 rounded-full border border-border bg-surface-elevated/95 p-1 shadow-lg backdrop-blur md:hidden"
+              >
+                {[
+                  { name: "home" as const, label: t.navHome, icon: Home },
+                  { name: "search" as const, label: t.navSearch, icon: Search },
+                  { name: "albums" as const, label: t.navAlbums, icon: Disc3 },
+                  { name: "favorites" as const, label: t.navFavorites, icon: Heart },
+                ].map(({ name, label, icon: Icon }) => {
+                  const active =
+                    view.name === name ||
+                    (name === "albums" && view.name === "album");
+                  return (
+                    <button
+                      key={name}
+                      type="button"
+                      onClick={() => navigate({ name })}
+                      className={`btn-press relative flex flex-col items-center gap-0.5 rounded-full py-1.5 text-[11px] font-medium ${
+                        active ? "text-accent-strong" : "text-ink-muted"
+                      }`}
+                    >
+                      {active && (
+                        <motion.span
+                          layoutId="mobile-dock-pill"
+                          transition={{ type: "spring", stiffness: 480, damping: 34 }}
+                          className="pointer-events-none absolute inset-0 rounded-full border border-accent-border/40 bg-accent-soft"
+                        />
+                      )}
+                      <span className="relative z-10 flex flex-col items-center gap-0.5">
+                        <Icon className="h-4 w-4" />
+                        <span>{label}</span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </nav>
+            </LayoutGroup>
           </div>
         </div>
 

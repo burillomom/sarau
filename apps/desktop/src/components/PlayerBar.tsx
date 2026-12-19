@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { AnimatePresence, motion } from "motion/react";
 import {
   Cpu,
   Globe,
@@ -79,6 +80,7 @@ export function PlayerBar() {
   const [dragPosMs, setDragPosMs] = useState<number | null>(null);
   const [dragVolume, setDragVolume] = useState<number | null>(null);
   const [starred, setStarred] = useState(track?.starred ?? false);
+  const [heartPopKey, setHeartPopKey] = useState(0);
 
   useEffect(() => {
     setStarred(track?.starred ?? false);
@@ -92,6 +94,7 @@ export function PlayerBar() {
     if (!track) return;
     const prev = starred;
     setStarred(!prev);
+    if (!prev) setHeartPopKey((k) => k + 1);
     const result = await toggleStar(track.id, prev);
     setStarred(result);
   };
@@ -147,7 +150,13 @@ export function PlayerBar() {
                   <Maximize2 className="h-4 w-4 text-ink" />
                 </span>
               </button>
-              <div className="min-w-0 flex-1">
+              <motion.div
+                key={track.id}
+                initial={{ opacity: 0, y: 4 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+                className="min-w-0 flex-1"
+              >
                 <button
                   type="button"
                   onClick={() => {
@@ -166,7 +175,7 @@ export function PlayerBar() {
                 >
                   {track.artist}
                 </button>
-              </div>
+              </motion.div>
               <button
                 type="button"
                 onClick={handleToggleStar}
@@ -175,7 +184,15 @@ export function PlayerBar() {
                   starred ? "text-accent" : "text-ink-subtle hover:text-ink"
                 }`}
               >
-                <Heart className={`h-4 w-4 ${starred ? "fill-current" : ""}`} />
+                <motion.span
+                  key={heartPopKey}
+                  initial={heartPopKey > 0 ? { scale: 1.28 } : false}
+                  animate={{ scale: 1 }}
+                  transition={{ type: "spring", stiffness: 520, damping: 18 }}
+                  className="inline-flex"
+                >
+                  <Heart className={`h-4 w-4 ${starred ? "fill-current" : ""}`} />
+                </motion.span>
               </button>
             </>
           ) : (
@@ -214,11 +231,31 @@ export function PlayerBar() {
               aria-label={isPlaying ? "Pausar" : "Tocar"}
               className="btn-press flex h-9 w-9 items-center justify-center rounded-full bg-accent text-accent-ink hover:bg-accent-strong"
             >
-              {isPlaying ? (
-                <Pause className="h-4 w-4 fill-current" />
-              ) : (
-                <Play className="h-4 w-4 translate-x-0.5 fill-current" />
-              )}
+              <AnimatePresence mode="wait" initial={false}>
+                {isPlaying ? (
+                  <motion.span
+                    key="pause"
+                    initial={{ opacity: 0, scale: 0.78 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={{ opacity: 0, scale: 0.78 }}
+                    transition={{ duration: 0.13 }}
+                    className="inline-flex"
+                  >
+                    <Pause className="h-4 w-4 fill-current" />
+                  </motion.span>
+                ) : (
+                  <motion.span
+                    key="play"
+                    initial={{ opacity: 0, scale: 0.78 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={{ opacity: 0, scale: 0.78 }}
+                    transition={{ duration: 0.13 }}
+                    className="inline-flex"
+                  >
+                    <Play className="h-4 w-4 translate-x-0.5 fill-current" />
+                  </motion.span>
+                )}
+              </AnimatePresence>
             </button>
 
             <button

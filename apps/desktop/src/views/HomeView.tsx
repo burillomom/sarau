@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { motion } from "motion/react";
 import { Loader2, Play, RefreshCw, Sparkles } from "lucide-react";
 import type { Artist, HomeShelf } from "../types/protocol";
 import { getAlbums, getHome, getMix, type MixOptions } from "../lib/api";
@@ -54,6 +55,7 @@ export function HomeView() {
   const [shelf, setShelf] = useState<HomeShelf | null>(null);
   const [randomAlbums, setRandomAlbums] = useState<HomeShelf["random"]>([]);
   const [rerollingRandom, setRerollingRandom] = useState(false);
+  const [randomTurns, setRandomTurns] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [busyKey, setBusyKey] = useState<string | null>(null);
@@ -273,6 +275,7 @@ export function HomeView() {
             type="button"
             disabled={rerollingRandom}
             onClick={async () => {
+              setRandomTurns((n) => n + 1);
               setRerollingRandom(true);
               try {
                 const next = await getAlbums(config, "random", 12);
@@ -283,7 +286,13 @@ export function HomeView() {
             }}
             className="btn-press flex items-center gap-1.5 rounded-full border border-border bg-surface-elevated px-3 py-1 text-xs text-ink-muted hover:border-accent hover:text-ink disabled:opacity-60"
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${rerollingRandom ? "animate-spin" : ""}`} />
+            <motion.span
+              animate={{ rotate: randomTurns * 360 }}
+              transition={{ type: "spring", stiffness: 300, damping: 22 }}
+              className="inline-flex"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+            </motion.span>
             <span>{t.momentReroll}</span>
           </button>
         }

@@ -69,6 +69,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -79,6 +80,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -118,6 +120,8 @@ import app.sarau.ui.phone.formatAlbumDuration
 import app.sarau.ui.phone.formatAlbumQuality
 import app.sarau.ui.phone.formatAudioBadge
 import app.sarau.ui.phone.formatReleaseDate
+import app.sarau.ui.phone.rememberReducedMotion
+import app.sarau.ui.phone.slidingVerticalRailBackground
 import app.sarau.ui.theme.LocalSarauColors
 import app.sarau.ui.theme.accentForTint
 import app.sarau.ui.theme.formatDuration
@@ -164,6 +168,7 @@ fun TvApp(container: SarauAppContainer) {
     val snapshot by container.snapshot.collectAsState()
 
     var section by remember { mutableStateOf(TvSection.HOME) }
+    var focusedNavIndex by remember { mutableStateOf<Int?>(null) }
     var fullscreenVisualizer by remember { mutableStateOf(false) }
 
     val currentTrack = snapshot?.let { container.currentTrack(it) }
@@ -212,13 +217,37 @@ fun TvApp(container: SarauAppContainer) {
                     tileColor = colors.surfaceElevated,
                 )
                 Spacer(Modifier.height(14.dp))
-                TvSection.entries.forEach { item ->
-                    TvNavItem(
-                        label = stringResource(item.labelRes),
-                        icon = item.icon,
-                        selected = section == item,
-                        onClick = { section = item },
-                    )
+                val railTargetIndex = focusedNavIndex ?: section.ordinal
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .slidingVerticalRailBackground(
+                            itemCount = TvSection.entries.size,
+                            activeIndex = railTargetIndex,
+                            itemSpacingDp = 6.dp,
+                            accentColor = colors.accent,
+                            accentStrong = colors.accentStrong,
+                            pillCornerDp = 12.dp,
+                            barWidthDp = 4.dp,
+                            useFocusSpring = true,
+                        ),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    TvSection.entries.forEachIndexed { idx, item ->
+                        TvNavItem(
+                            label = stringResource(item.labelRes),
+                            icon = item.icon,
+                            selected = section == item,
+                            onFocusChanged = { isFocused ->
+                                if (isFocused) {
+                                    focusedNavIndex = idx
+                                } else if (focusedNavIndex == idx) {
+                                    focusedNavIndex = null
+                                }
+                            },
+                            onClick = { section = item },
+                        )
+                    }
                 }
 
                 Spacer(Modifier.weight(1f))
@@ -332,49 +361,57 @@ private fun TvNavItem(
     label: String,
     icon: ImageVector,
     selected: Boolean,
+    onFocusChanged: (Boolean) -> Unit,
     onClick: () -> Unit,
 ) {
     val colors = LocalSarauColors.current
+    val reducedMotion = rememberReducedMotion()
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
-        targetValue = if (focused) 1.04f else 1f,
-        animationSpec = tween(durationMillis = 150),
+        targetValue = if (focused && !reducedMotion) 1.03f else 1f,
+        animationSpec = SarauMotion.TvFocusSpring,
         label = "tv_nav_scale",
+    )
+    val iconTint by animateColorAsState(
+        targetValue = if (selected || focused) colors.accentStrong else colors.inkMuted,
+        animationSpec = tween(160),
+        label = "tv_nav_icon_tint",
+    )
+    val textTint by animateColorAsState(
+        targetValue = if (selected || focused) colors.ink else colors.inkMuted,
+        animationSpec = tween(160),
+        label = "tv_nav_text_tint",
     )
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .scale(scale)
+            .height(46.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .clip(RoundedCornerShape(12.dp))
-            .background(
-                when {
-                    focused -> colors.accent.copy(alpha = 0.24f)
-                    selected -> colors.surfaceActive
-                    else -> colors.surface
-                }
-            )
-            .border(
-                width = if (focused) 2.dp else 0.dp,
-                color = if (focused) colors.accent else colors.surface,
-                shape = RoundedCornerShape(12.dp),
-            )
-            .onFocusChanged { focused = it.isFocused }
+            .background(Color.Transparent)
+            .onFocusChanged {
+                focused = it.isFocused
+                onFocusChanged(it.isFocused)
+            }
             .focusable()
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 11.dp),
+            .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
             icon,
             contentDescription = label,
-            tint = if (selected || focused) colors.accentStrong else colors.inkMuted,
+            tint = iconTint,
             modifier = Modifier.size(21.dp),
         )
         Spacer(Modifier.width(12.dp))
         Text(
             label,
-            color = if (selected || focused) colors.ink else colors.inkMuted,
+            color = textTint,
             fontSize = 15.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
         )
@@ -390,11 +427,22 @@ private fun TvAlbumCard(
     onClick: () -> Unit,
 ) {
     val colors = LocalSarauColors.current
+    val reducedMotion = rememberReducedMotion()
     var focused by remember { mutableStateOf(false) }
     val cardScale by animateFloatAsState(
-        targetValue = if (focused) 1.06f else 1f,
-        animationSpec = tween(durationMillis = 150),
+        targetValue = if (focused && !reducedMotion) 1.06f else 1f,
+        animationSpec = SarauMotion.TvFocusSpring,
         label = "tv_card_scale",
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (focused) colors.accent else colors.border.copy(alpha = 0.28f),
+        animationSpec = tween(160),
+        label = "tv_card_border",
+    )
+    val cardBg by animateColorAsState(
+        targetValue = if (focused) colors.surfaceElevated else colors.surface.copy(alpha = 0.45f),
+        animationSpec = tween(160),
+        label = "tv_card_bg",
     )
     Column(
         modifier = modifier
@@ -405,10 +453,10 @@ private fun TvAlbumCard(
             .clip(RoundedCornerShape(14.dp))
             .border(
                 width = if (focused) 3.dp else 1.dp,
-                color = if (focused) colors.accent else colors.border.copy(alpha = 0.28f),
+                color = borderColor,
                 shape = RoundedCornerShape(14.dp),
             )
-            .background(if (focused) colors.surfaceElevated else colors.surface.copy(alpha = 0.45f))
+            .background(cardBg)
             .onFocusChanged { focused = it.isFocused }
             .focusable()
             .clickable(onClick = onClick)
@@ -461,6 +509,13 @@ private fun TvHomeSection(container: SarauAppContainer, config: SarauConfig, onS
     var busyKey by remember { mutableStateOf<String?>(null) }
     var momentSeed by remember { mutableStateOf(0) }
     var rerolling by remember { mutableStateOf(false) }
+    var rerollTurns by remember { mutableIntStateOf(0) }
+    val reducedMotion = rememberReducedMotion()
+    val rerollRotation by animateFloatAsState(
+        targetValue = if (reducedMotion) 0f else rerollTurns * 360f,
+        animationSpec = SarauMotion.RerollSpring,
+        label = "tvRerollSpin",
+    )
 
     BackHandler(enabled = selectedAlbumId != null) { selectedAlbumId = null }
 
@@ -638,6 +693,7 @@ private fun TvHomeSection(container: SarauAppContainer, config: SarauConfig, onS
                                 .focusable()
                                 .clickable {
                                     if (!rerolling) {
+                                        rerollTurns += 1
                                         rerolling = true
                                         scope.launch {
                                             runCatching { container.api.getAlbums(config, kind = "random", size = 14) }
@@ -648,7 +704,14 @@ private fun TvHomeSection(container: SarauAppContainer, config: SarauConfig, onS
                                 }
                                 .padding(horizontal = 14.dp, vertical = 7.dp),
                         ) {
-                            Icon(Icons.Default.Refresh, contentDescription = null, tint = colors.accentStrong, modifier = Modifier.size(16.dp))
+                            Icon(
+                                Icons.Default.Refresh,
+                                contentDescription = null,
+                                tint = colors.accentStrong,
+                                modifier = Modifier
+                                    .size(16.dp)
+                                    .graphicsLayer { rotationZ = rerollRotation },
+                            )
                             Text(stringResource(R.string.action_reroll), color = colors.inkMuted, fontSize = 12.sp)
                         }
                     }
