@@ -55,8 +55,6 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -1582,11 +1580,14 @@ private fun NowPlayingFullScreen(
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val dismissThresholdPx = remember(density) { with(density) { 100.dp.toPx() } }
+    val skipThresholdPx = remember(density) { with(density) { 76.dp.toPx() } }
     val dragOffsetY = remember { Animatable(0f) }
     var lastDragDown by remember { mutableStateOf(0f) }
+    val coverDragX = remember { Animatable(0f) }
+    var lastDragX by remember { mutableStateOf(0f) }
+    var swipeDirection by remember { mutableStateOf(0) }
 
-    val pagerState = rememberPagerState(initialPage = 0, pageCount = { 2 })
-    val showLyrics = pagerState.currentPage == 1
+    var showLyrics by remember { mutableStateOf(false) }
     var lyrics by remember(track.id) { mutableStateOf<Lyrics?>(null) }
     var loadingLyrics by remember { mutableStateOf(false) }
     val audioBadge = formatAudioBadge(track)
@@ -1596,6 +1597,44 @@ private fun NowPlayingFullScreen(
         animationSpec = SarauMotion.CoverScaleSpring,
         label = "coverScale",
     )
+
+    val swipeSkipModifier = Modifier.pointerInput(track.id) {
+        detectHorizontalDragGestures(
+            onDragStart = { lastDragX = 0f },
+            onHorizontalDrag = { change, dragAmount ->
+                change.consume()
+                lastDragX = dragAmount
+                val next = (coverDragX.value + dragAmount).coerceIn(-360f, 360f)
+                scope.launch { coverDragX.snapTo(next) }
+            },
+            onDragEnd = {
+                scope.launch {
+                    when {
+                        coverDragX.value < -skipThresholdPx || lastDragX < -24f -> {
+                            swipeDirection = 1
+                            container.nextTrack()
+                            coverDragX.snapTo(0f)
+                        }
+                        coverDragX.value > skipThresholdPx || lastDragX > 24f -> {
+                            swipeDirection = -1
+                            container.previousTrack()
+                            coverDragX.snapTo(0f)
+                        }
+                        else -> {
+                            coverDragX.animateTo(0f, spring(dampingRatio = 0.72f, stiffness = 460f))
+                        }
+                    }
+                    lastDragX = 0f
+                }
+            },
+            onDragCancel = {
+                scope.launch {
+                    lastDragX = 0f
+                    coverDragX.animateTo(0f, spring(dampingRatio = 0.72f, stiffness = 460f))
+                }
+            },
+        )
+    }
 
     val swipeModifier = Modifier.pointerInput(onDismiss) {
         detectVerticalDragGestures(
@@ -1628,8 +1667,8 @@ private fun NowPlayingFullScreen(
         )
     }
 
-    LaunchedEffect(pagerState.targetPage, pagerState.currentPage, track.id) {
-        if ((pagerState.targetPage == 1 || pagerState.currentPage == 1) && lyrics == null) {
+    LaunchedEffect(showLyrics, track.id) {
+        if (showLyrics && lyrics == null) {
             loadingLyrics = true
             runCatching { container.api.getLyrics(config, track.id, track.artist, track.title) }
                 .onSuccess { lyrics = it }
@@ -1730,11 +1769,7 @@ private fun NowPlayingFullScreen(
                             modifier = Modifier
                                 .clip(CircleShape)
                                 .background(pillBg)
-                                .bounceClickable(pressedScale = 0.94f) {
-                                    scope.launch {
-                                        pagerState.animateScrollToPage(if (isLyricsTab) 1 else 0)
-                                    }
-                                }
+                                .bounceClickable(pressedScale = 0.94f) { showLyrics = isLyricsTab }
                                 .padding(horizontal = 14.dp, vertical = 6.dp),
                         )
                     }
@@ -1750,25 +1785,37 @@ private fun NowPlayingFullScreen(
                 }
             }
 
-            // Center stage: 1:1 horizontal swipe between Cover and Borderless Lyrics
-            HorizontalPager(
-                state = pagerState,
+            // Center stage: Capa / Letra via top pill; horizontal swipe on Cover skips tracks
+            AnimatedContent(
+                targetState = showLyrics,
+                transitionSpec = {
+                    (fadeIn(tween(200)) + scaleIn(initialScale = 0.97f, animationSpec = tween(220, easing = FastOutSlowInEasing))) togetherWith
+                        fadeOut(tween(140))
+                },
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),
-                pageSpacing = 18.dp,
-            ) { page ->
-                if (page == 0) {
+                label = "coverLyricsSwitch",
+            ) { lyricsMode ->
+                if (!lyricsMode) {
                     Column(
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .then(swipeSkipModifier),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(0.dp, Alignment.CenterVertically),
                     ) {
                         AnimatedContent(
                             targetState = track.id,
                             transitionSpec = {
-                                (fadeIn(tween(240)) + scaleIn(initialScale = 0.95f, animationSpec = tween(240, easing = FastOutSlowInEasing))) togetherWith
-                                    fadeOut(tween(160))
+                                when (swipeDirection) {
+                                    1 -> (slideInHorizontally(tween(240, easing = FastOutSlowInEasing)) { it / 2 } + fadeIn(tween(200))) togetherWith
+                                        (slideOutHorizontally(tween(200, easing = FastOutSlowInEasing)) { -it / 2 } + fadeOut(tween(150)))
+                                    -1 -> (slideInHorizontally(tween(240, easing = FastOutSlowInEasing)) { -it / 2 } + fadeIn(tween(200))) togetherWith
+                                        (slideOutHorizontally(tween(200, easing = FastOutSlowInEasing)) { it / 2 } + fadeOut(tween(150)))
+                                    else -> (fadeIn(tween(240)) + scaleIn(initialScale = 0.95f, animationSpec = tween(240, easing = FastOutSlowInEasing))) togetherWith
+                                        fadeOut(tween(160))
+                                }
                             },
                             label = "coverTrackSwitch",
                         ) {
@@ -1782,6 +1829,9 @@ private fun NowPlayingFullScreen(
                                     .graphicsLayer {
                                         scaleX = coverScale
                                         scaleY = coverScale
+                                        translationX = coverDragX.value
+                                        rotationZ = (coverDragX.value / 48f).coerceIn(-5f, 5f)
+                                        alpha = (1f - kotlin.math.abs(coverDragX.value) / 950f).coerceIn(0.68f, 1f)
                                     }
                                     .clip(RoundedCornerShape(22.dp))
                                     .background(colors.surfaceElevated),
