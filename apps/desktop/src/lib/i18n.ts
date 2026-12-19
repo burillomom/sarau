@@ -111,6 +111,8 @@ export interface Strings {
   mixAlbums: string;
   mixAlbumsSub: string;
   topArtistsTitle: string;
+  randomAlbums: string;
+  mostPlayed: string;
 }
 
 const EN: Strings = {
@@ -195,6 +197,8 @@ const EN: Strings = {
   mixAlbums: "Album Mix",
   mixAlbumsSub: "Full albums in order",
   topArtistsTitle: "Most played artists",
+  randomAlbums: "Random albums",
+  mostPlayed: "Most played",
 };
 
 const PT_BR: Strings = {
@@ -279,6 +283,8 @@ const PT_BR: Strings = {
   mixAlbums: "Mix de álbuns",
   mixAlbumsSub: "Álbuns inteiros em ordem",
   topArtistsTitle: "Artistas mais ouvidos",
+  randomAlbums: "Álbuns aleatórios",
+  mostPlayed: "Mais ouvidos",
 };
 
 const ES: Strings = {
@@ -363,6 +369,8 @@ const ES: Strings = {
   mixAlbums: "Mix de álbumes",
   mixAlbumsSub: "Álbumes completos en orden",
   topArtistsTitle: "Artistas más escuchados",
+  randomAlbums: "Álbumes aleatorios",
+  mostPlayed: "Más escuchados",
 };
 
 const DICTS: Record<ResolvedLocale, Strings> = {

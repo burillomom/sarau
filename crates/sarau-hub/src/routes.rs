@@ -618,6 +618,7 @@ fn match_genres_for_vibe(vibe: &str, library_genres: &[Genre]) -> Vec<String> {
 #[derive(Debug, Deserialize)]
 struct MixQuery {
     kind: Option<String>,
+    mode: Option<String>,
     id: Option<String>,
     genre: Option<String>,
     from_year: Option<u32>,
@@ -656,34 +657,77 @@ async fn library_mix(
                 )
                     .into_response();
             };
-            let mut pool = state
-                .subsonic
-                .get_random_songs_filtered(size, Some(genre), None, None)
-                .await
-                .unwrap_or_default();
-            if pool.len() < 5 {
-                if let Ok(albums) = state
+            let mode = query.mode.as_deref().map(str::trim).unwrap_or("tracks");
+            if mode == "albums" {
+                let mut albums = state
                     .subsonic
-                    .get_album_list_filtered(AlbumListKind::ByGenre, 8, 0, None, None, Some(genre))
+                    .get_album_list_filtered(AlbumListKind::ByGenre, 16, 0, None, None, Some(genre))
                     .await
-                {
-                    let details = join_all(
-                        albums
-                            .iter()
-                            .take(6)
-                            .map(|a| state.subsonic.get_album(&a.id)),
-                    )
-                    .await;
-                    for detail in details.into_iter().flatten() {
-                        pool.extend(detail.tracks);
+                    .unwrap_or_default();
+                albums.shuffle(&mut rand::thread_rng());
+                let details: Vec<AlbumDetail> = join_all(
+                    albums
+                        .iter()
+                        .take(8)
+                        .map(|a| state.subsonic.get_album(&a.id)),
+                )
+                .await
+                .into_iter()
+                .flatten()
+                .collect();
+                let mut tracks = collect_ordered_albums(details, 5, 70);
+                if tracks.is_empty() {
+                    tracks = dedup_and_shuffle(
+                        state
+                            .subsonic
+                            .get_random_songs_filtered(size, Some(genre), None, None)
+                            .await
+                            .unwrap_or_default(),
+                        size as usize,
+                    );
+                }
+                (
+                    format!("{genre} Mix"),
+                    Some("Genre albums in track order".to_owned()),
+                    tracks,
+                )
+            } else {
+                let mut pool = state
+                    .subsonic
+                    .get_random_songs_filtered(size, Some(genre), None, None)
+                    .await
+                    .unwrap_or_default();
+                if pool.len() < 5 {
+                    if let Ok(albums) = state
+                        .subsonic
+                        .get_album_list_filtered(
+                            AlbumListKind::ByGenre,
+                            8,
+                            0,
+                            None,
+                            None,
+                            Some(genre),
+                        )
+                        .await
+                    {
+                        let details = join_all(
+                            albums
+                                .iter()
+                                .take(6)
+                                .map(|a| state.subsonic.get_album(&a.id)),
+                        )
+                        .await;
+                        for detail in details.into_iter().flatten() {
+                            pool.extend(detail.tracks);
+                        }
                     }
                 }
+                (
+                    format!("{genre} Mix"),
+                    Some("Genre mix".to_owned()),
+                    dedup_and_shuffle(pool, size as usize),
+                )
             }
-            (
-                format!("{genre} Mix"),
-                Some("Genre mix".to_owned()),
-                dedup_and_shuffle(pool, size as usize),
-            )
         }
         "artist" => {
             let Some(id) = query.id.as_deref().map(str::trim).filter(|s| !s.is_empty()) else {

@@ -63,6 +63,7 @@ export function getHome(config: SarauConfig): Promise<HomeShelf> {
 
 export interface MixOptions {
   kind: "random" | "albums" | "artist" | "genre" | "moment";
+  mode?: "tracks" | "albums";
   id?: string;
   genre?: string;
   hour?: number;
@@ -74,6 +75,7 @@ export interface MixOptions {
 
 export function getMix(config: SarauConfig, opts: MixOptions): Promise<MixPlaylist> {
   const params = new URLSearchParams({ kind: opts.kind });
+  if (opts.mode) params.set("mode", opts.mode);
   if (opts.size) params.set("size", String(opts.size));
   if (opts.id) params.set("id", opts.id);
   if (opts.genre) params.set("genre", opts.genre);

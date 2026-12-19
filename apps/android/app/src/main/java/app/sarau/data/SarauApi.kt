@@ -82,6 +82,7 @@ class SarauApi(
     suspend fun getMix(
         config: SarauConfig,
         kind: String = "random",
+        mode: String? = null,
         id: String? = null,
         genre: String? = null,
         fromYear: Int? = null,
@@ -95,6 +96,7 @@ class SarauApi(
         val params = buildList {
             add("kind=${enc(kind)}")
             add("size=$size")
+            if (!mode.isNullOrBlank()) add("mode=${enc(mode)}")
             if (!id.isNullOrBlank()) add("id=${enc(id)}")
             if (!genre.isNullOrBlank()) add("genre=${enc(genre)}")
             if (fromYear != null) add("from_year=$fromYear")

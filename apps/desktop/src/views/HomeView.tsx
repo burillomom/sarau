@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Loader2, Play, RefreshCw, Sparkles } from "lucide-react";
 import type { Artist, HomeShelf } from "../types/protocol";
-import { getHome, getMix, type MixOptions } from "../lib/api";
+import { getAlbums, getHome, getMix, type MixOptions } from "../lib/api";
 import { resolveLocale, useStrings } from "../lib/i18n";
 import { formatConditionLabel, pickMomentPhrase, useLiveClock } from "../lib/moment";
 import { useSarauStore } from "../store/useSarauStore";
@@ -12,14 +12,19 @@ import { StateNotice } from "../components/StateNotice";
 function Shelf({
   title,
   albums,
+  action,
 }: {
   title: string;
   albums: HomeShelf["recent"];
+  action?: React.ReactNode;
 }) {
   if (albums.length === 0) return null;
   return (
     <section className="flex flex-col gap-4">
-      <h2 className="text-lg font-semibold tracking-tight text-ink">{title}</h2>
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="text-lg font-semibold tracking-tight text-ink">{title}</h2>
+        {action}
+      </div>
       <div className="album-grid">
         {albums.slice(0, 12).map((album) => (
           <AlbumCard key={album.id} album={album} />
@@ -47,6 +52,8 @@ export function HomeView() {
   const navigate = useSarauStore((s) => s.navigate);
 
   const [shelf, setShelf] = useState<HomeShelf | null>(null);
+  const [randomAlbums, setRandomAlbums] = useState<HomeShelf["random"]>([]);
+  const [rerollingRandom, setRerollingRandom] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [busyKey, setBusyKey] = useState<string | null>(null);
@@ -66,6 +73,7 @@ export function HomeView() {
       .then((data) => {
         if (!cancelled) {
           setShelf(data);
+          setRandomAlbums(data.random);
           setLoading(false);
         }
       })
@@ -255,6 +263,33 @@ export function HomeView() {
         </header>
       )}
 
+      <Shelf title={t.recentlyPlayed} albums={shelf.recent} />
+      <Shelf title={t.recentlyAdded} albums={shelf.newest} />
+      <Shelf
+        title={t.randomAlbums}
+        albums={randomAlbums}
+        action={
+          <button
+            type="button"
+            disabled={rerollingRandom}
+            onClick={async () => {
+              setRerollingRandom(true);
+              try {
+                const next = await getAlbums(config, "random", 12);
+                if (next.length > 0) setRandomAlbums(next);
+              } finally {
+                setRerollingRandom(false);
+              }
+            }}
+            className="btn-press flex items-center gap-1.5 rounded-full border border-border bg-surface-elevated px-3 py-1 text-xs text-ink-muted hover:border-accent hover:text-ink disabled:opacity-60"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${rerollingRandom ? "animate-spin" : ""}`} />
+            <span>{t.momentReroll}</span>
+          </button>
+        }
+      />
+      <Shelf title={t.mostPlayed} albums={shelf.frequent} />
+
       <section className="flex flex-col gap-4">
         <h2 className="text-lg font-semibold tracking-tight text-ink">{t.mixesTitle}</h2>
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6">
@@ -313,11 +348,6 @@ export function HomeView() {
           </div>
         </section>
       )}
-
-      <Shelf title={t.recentlyPlayed} albums={shelf.recent} />
-      <Shelf title={t.recentlyAdded} albums={shelf.newest} />
-      <Shelf title={t.albums} albums={shelf.frequent} />
-      <Shelf title={t.shuffle} albums={shelf.random} />
     </div>
   );
 }

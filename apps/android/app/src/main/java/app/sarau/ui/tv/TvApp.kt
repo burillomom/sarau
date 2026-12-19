@@ -562,10 +562,10 @@ private fun TvHomeSection(container: SarauAppContainer, config: SarauConfig, onS
                         Text(
                             phrase,
                             color = colors.ink,
-                            fontSize = 23.sp,
-                            lineHeight = 29.sp,
+                            fontSize = 20.sp,
+                            lineHeight = 26.sp,
                             fontWeight = FontWeight.SemiBold,
-                            maxLines = 2,
+                            maxLines = 3,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
@@ -617,6 +617,57 @@ private fun TvHomeSection(container: SarauAppContainer, config: SarauConfig, onS
                 }
             }
         }
+
+        item { TvAlbumRow(stringResource(R.string.section_recently_played), data.recent, container, config) { selectedAlbumId = it.id } }
+        item { TvAlbumRow(stringResource(R.string.section_recently_added), data.newest, container, config) { selectedAlbumId = it.id } }
+
+        if (randomAlbums.isNotEmpty()) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text(stringResource(R.string.section_random_albums), color = colors.ink, fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
+                        var rerollFocused by remember { mutableStateOf(false) }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(colors.surfaceElevated)
+                                .border(if (rerollFocused) 2.dp else 1.dp, if (rerollFocused) colors.accent else colors.border, CircleShape)
+                                .onFocusChanged { rerollFocused = it.isFocused }
+                                .focusable()
+                                .clickable {
+                                    if (!rerolling) {
+                                        rerolling = true
+                                        scope.launch {
+                                            runCatching { container.api.getAlbums(config, kind = "random", size = 14) }
+                                                .onSuccess { if (it.isNotEmpty()) randomAlbums = it }
+                                            rerolling = false
+                                        }
+                                    }
+                                }
+                                .padding(horizontal = 14.dp, vertical = 7.dp),
+                        ) {
+                            Icon(Icons.Default.Refresh, contentDescription = null, tint = colors.accentStrong, modifier = Modifier.size(16.dp))
+                            Text(stringResource(R.string.action_reroll), color = colors.inkMuted, fontSize = 12.sp)
+                        }
+                    }
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        items(randomAlbums, key = { it.id }) { album ->
+                            TvAlbumCard(
+                                album = album,
+                                container = container,
+                                config = config,
+                                modifier = Modifier.width(166.dp),
+                                onClick = { selectedAlbumId = album.id },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        item { TvAlbumRow(stringResource(R.string.section_most_played), data.frequent, container, config) { selectedAlbumId = it.id } }
 
         item {
             val tvMixes = listOf(
@@ -704,57 +755,6 @@ private fun TvHomeSection(container: SarauAppContainer, config: SarauConfig, onS
                 }
             }
         }
-
-        item { TvAlbumRow(stringResource(R.string.section_recently_played), data.recent, container, config) { selectedAlbumId = it.id } }
-
-        if (randomAlbums.isNotEmpty()) {
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text(stringResource(R.string.section_random_albums), color = colors.ink, fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
-                        var rerollFocused by remember { mutableStateOf(false) }
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(colors.surfaceElevated)
-                                .border(if (rerollFocused) 2.dp else 1.dp, if (rerollFocused) colors.accent else colors.border, CircleShape)
-                                .onFocusChanged { rerollFocused = it.isFocused }
-                                .focusable()
-                                .clickable {
-                                    if (!rerolling) {
-                                        rerolling = true
-                                        scope.launch {
-                                            runCatching { container.api.getAlbums(config, kind = "random", size = 14) }
-                                                .onSuccess { if (it.isNotEmpty()) randomAlbums = it }
-                                            rerolling = false
-                                        }
-                                    }
-                                }
-                                .padding(horizontal = 14.dp, vertical = 7.dp),
-                        ) {
-                            Icon(Icons.Default.Refresh, contentDescription = null, tint = colors.accentStrong, modifier = Modifier.size(16.dp))
-                            Text(stringResource(R.string.action_reroll), color = colors.inkMuted, fontSize = 12.sp)
-                        }
-                    }
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        items(randomAlbums, key = { it.id }) { album ->
-                            TvAlbumCard(
-                                album = album,
-                                container = container,
-                                config = config,
-                                modifier = Modifier.width(166.dp),
-                                onClick = { selectedAlbumId = album.id },
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        item { TvAlbumRow(stringResource(R.string.section_recently_added), data.newest, container, config) { selectedAlbumId = it.id } }
-        item { TvAlbumRow(stringResource(R.string.section_most_played), data.frequent, container, config) { selectedAlbumId = it.id } }
     }
 }
 
@@ -1035,11 +1035,13 @@ private fun TvArtistsSection(container: SarauAppContainer, config: SarauConfig, 
 @Composable
 private fun TvGenresSection(container: SarauAppContainer, config: SarauConfig, onStarted: () -> Unit) {
     val colors = LocalSarauColors.current
+    val scope = rememberCoroutineScope()
     var genres by remember { mutableStateOf<List<Genre>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var selectedGenre by remember { mutableStateOf<String?>(null) }
     var genreAlbums by remember { mutableStateOf<List<Album>>(emptyList()) }
     var selectedAlbumId by remember { mutableStateOf<String?>(null) }
+    var busyMode by remember { mutableStateOf<String?>(null) }
 
     BackHandler(enabled = selectedAlbumId != null || selectedGenre != null) {
         if (selectedAlbumId != null) {
@@ -1076,9 +1078,62 @@ private fun TvGenresSection(container: SarauAppContainer, config: SarauConfig, o
 
     selectedGenre?.let { genreName ->
         Column(modifier = Modifier.fillMaxSize()) {
-            Column(modifier = Modifier.padding(start = 30.dp, end = 30.dp, top = 26.dp, bottom = 10.dp)) {
-                Text(genreName, color = colors.ink, fontSize = 28.sp, fontWeight = FontWeight.SemiBold)
-                Text("${genreAlbums.size} álbuns", color = colors.inkMuted, fontSize = 14.sp)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 30.dp, end = 30.dp, top = 26.dp, bottom = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column {
+                    Text(genreName, color = colors.ink, fontSize = 28.sp, fontWeight = FontWeight.SemiBold)
+                    Text("${genreAlbums.size} álbuns", color = colors.inkMuted, fontSize = 14.sp)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    listOf(
+                        "albums" to stringResource(R.string.mix_by_albums),
+                        "tracks" to stringResource(R.string.mix_by_tracks),
+                    ).forEach { (mode, label) ->
+                        var focused by remember { mutableStateOf(false) }
+                        val isAlbums = mode == "albums"
+                        val isBusy = busyMode == mode
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(if (isAlbums) colors.accent else colors.surfaceElevated)
+                                .border(if (focused) 3.dp else 1.dp, if (focused) colors.ink else if (isAlbums) colors.accent else colors.border, CircleShape)
+                                .onFocusChanged { focused = it.isFocused }
+                                .focusable()
+                                .clickable {
+                                    if (busyMode == null) {
+                                        busyMode = mode
+                                        scope.launch {
+                                            runCatching {
+                                                container.api.getMix(config, kind = "genre", mode = mode, genre = genreName, size = 40)
+                                            }.onSuccess {
+                                                if (it.tracks.isNotEmpty()) {
+                                                    if (isAlbums) container.sendCommand(ClientCommand.SetShuffle(false))
+                                                    container.sendCommand(ClientCommand.SetQueueAndPlay(it.tracks, 0, config.deviceId))
+                                                    onStarted()
+                                                }
+                                            }
+                                            busyMode = null
+                                        }
+                                    }
+                                }
+                                .padding(horizontal = 18.dp, vertical = 10.dp),
+                        ) {
+                            if (isBusy) {
+                                CircularProgressIndicator(color = if (isAlbums) colors.accentInk else colors.accentStrong, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+                            } else {
+                                Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = if (isAlbums) colors.accentInk else colors.accentStrong, modifier = Modifier.size(16.dp))
+                            }
+                            Text(label, color = if (isAlbums) colors.accentInk else colors.ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
             }
             TvCatalogGrid(albums = genreAlbums, container = container, config = config) {
                 selectedAlbumId = it.id

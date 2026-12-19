@@ -1272,47 +1272,23 @@ private fun HomeTab(
                             )
                         }
                     }
-                    item {
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Text(
-                                stringResource(R.string.section_mixes),
-                                color = colors.ink,
-                                fontSize = 20.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(horizontal = 16.dp),
-                            )
-                            LazyRow(
-                                contentPadding = PaddingValues(horizontal = 16.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                items(mixCards, key = { it.key }) { spec ->
-                                    MixHeroCard(
-                                        spec = spec,
-                                        container = container,
-                                        config = config,
-                                        busy = busyMixKey == spec.key,
-                                        onClick = { playMix(spec) },
-                                    )
-                                }
-                            }
-                        }
-                    }
-                    if (s.topArtists.isNotEmpty()) {
-                        item {
-                            TopArtistsCarousel(
-                                title = stringResource(R.string.section_top_artists),
-                                artists = s.topArtists,
-                                container = container,
-                                config = config,
-                                onOpenArtist = onOpenArtist,
-                            )
-                        }
-                    }
                     if (s.recent.isNotEmpty()) {
                         item {
                             AlbumCarousel(
                                 title = stringResource(R.string.section_recently_played),
                                 albums = s.recent,
+                                container = container,
+                                config = config,
+                                onOpenAlbum = onOpenAlbum,
+                                edgeToEdge = true,
+                            )
+                        }
+                    }
+                    if (s.newest.isNotEmpty()) {
+                        item {
+                            AlbumCarousel(
+                                title = stringResource(R.string.section_recently_added),
+                                albums = s.newest,
                                 container = container,
                                 config = config,
                                 onOpenAlbum = onOpenAlbum,
@@ -1374,18 +1350,6 @@ private fun HomeTab(
                             )
                         }
                     }
-                    if (s.newest.isNotEmpty()) {
-                        item {
-                            AlbumCarousel(
-                                title = stringResource(R.string.section_recently_added),
-                                albums = s.newest,
-                                container = container,
-                                config = config,
-                                onOpenAlbum = onOpenAlbum,
-                                edgeToEdge = true,
-                            )
-                        }
-                    }
                     if (s.frequent.isNotEmpty()) {
                         item {
                             AlbumCarousel(
@@ -1395,6 +1359,42 @@ private fun HomeTab(
                                 config = config,
                                 onOpenAlbum = onOpenAlbum,
                                 edgeToEdge = true,
+                            )
+                        }
+                    }
+                    item {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text(
+                                stringResource(R.string.section_mixes),
+                                color = colors.ink,
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                            )
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                items(mixCards, key = { it.key }) { spec ->
+                                    MixHeroCard(
+                                        spec = spec,
+                                        container = container,
+                                        config = config,
+                                        busy = busyMixKey == spec.key,
+                                        onClick = { playMix(spec) },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    if (s.topArtists.isNotEmpty()) {
+                        item {
+                            TopArtistsCarousel(
+                                title = stringResource(R.string.section_top_artists),
+                                artists = s.topArtists,
+                                container = container,
+                                config = config,
+                                onOpenArtist = onOpenArtist,
                             )
                         }
                     }
@@ -1851,7 +1851,8 @@ private fun GenresTab(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 items(genres, key = { it.name }) { genre ->
-                    val isBusy = busyGenre == genre.name
+                    val albumsKey = "${genre.name}:albums"
+                    val tracksKey = "${genre.name}:tracks"
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1887,48 +1888,70 @@ private fun GenresTab(
                         }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.End,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(colors.accent.copy(alpha = 0.20f))
-                                    .border(1.dp, colors.accent.copy(alpha = 0.42f), CircleShape)
-                                    .clickable {
-                                        if (!isBusy) {
-                                            busyGenre = genre.name
-                                            scope.launch {
-                                                runCatching {
-                                                    container.api.getMix(config, kind = "genre", genre = genre.name, size = 40)
-                                                }.onSuccess { if (it.tracks.isNotEmpty()) container.playTracks(it.tracks, 0) }
-                                                busyGenre = null
+                            listOf(
+                                "albums" to (albumsKey to stringResource(R.string.mix_mode_albums)),
+                                "tracks" to (tracksKey to stringResource(R.string.mix_mode_tracks)),
+                            ).forEach { (mode, meta) ->
+                                val (key, label) = meta
+                                val isBusy = busyGenre == key
+                                val isAlbums = mode == "albums"
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(
+                                            if (isAlbums) colors.accent.copy(alpha = 0.22f)
+                                            else colors.surface.copy(alpha = 0.72f),
+                                        )
+                                        .border(
+                                            1.dp,
+                                            if (isAlbums) colors.accent.copy(alpha = 0.46f)
+                                            else colors.border.copy(alpha = 0.45f),
+                                            CircleShape,
+                                        )
+                                        .clickable {
+                                            if (busyGenre == null) {
+                                                busyGenre = key
+                                                scope.launch {
+                                                    runCatching {
+                                                        container.api.getMix(
+                                                            config = config,
+                                                            kind = "genre",
+                                                            mode = mode,
+                                                            genre = genre.name,
+                                                            size = 40,
+                                                        )
+                                                    }.onSuccess {
+                                                        if (it.tracks.isNotEmpty()) {
+                                                            if (isAlbums) {
+                                                                container.sendCommand(ClientCommand.SetShuffle(false))
+                                                            }
+                                                            container.playTracks(it.tracks, 0)
+                                                        }
+                                                    }
+                                                    busyGenre = null
+                                                }
                                             }
                                         }
+                                        .padding(horizontal = 9.dp, vertical = 4.dp),
+                                ) {
+                                    if (isBusy) {
+                                        CircularProgressIndicator(
+                                            color = colors.accentStrong,
+                                            strokeWidth = 2.dp,
+                                            modifier = Modifier.size(10.dp),
+                                        )
                                     }
-                                    .padding(horizontal = 10.dp, vertical = 4.dp),
-                            ) {
-                                if (isBusy) {
-                                    CircularProgressIndicator(
-                                        color = colors.accentStrong,
-                                        strokeWidth = 2.dp,
-                                        modifier = Modifier.size(11.dp),
-                                    )
-                                } else {
-                                    Icon(
-                                        Icons.Default.AutoAwesome,
-                                        contentDescription = null,
-                                        tint = colors.accentStrong,
-                                        modifier = Modifier.size(12.dp),
+                                    Text(
+                                        label,
+                                        color = if (isAlbums) colors.accentStrong else colors.inkMuted,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold,
                                     )
                                 }
-                                Text(
-                                    stringResource(R.string.action_mix),
-                                    color = colors.accentStrong,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
                             }
                         }
                     }
@@ -1950,7 +1973,7 @@ private fun GenreDetailScreen(
     val scope = rememberCoroutineScope()
     var albums by remember(genreName) { mutableStateOf<List<Album>>(emptyList()) }
     var loading by remember(genreName) { mutableStateOf(true) }
-    var mixing by remember(genreName) { mutableStateOf(false) }
+    var busyMode by remember(genreName) { mutableStateOf<String?>(null) }
 
     LaunchedEffect(genreName, config.hubUrl) {
         loading = true
@@ -1982,38 +2005,67 @@ private fun GenreDetailScreen(
                 columns = 2,
                 topPadding = topInset + 4.dp,
                 headerContent = {
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(bottom = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
+                            .padding(bottom = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
+                        Column {
                             Text(genreName, color = colors.ink, fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
                             Text("${albums.size} álbuns", color = colors.inkMuted, fontSize = 13.sp)
                         }
-                        Button(
-                            enabled = !mixing,
-                            onClick = {
-                                mixing = true
-                                scope.launch {
-                                    runCatching {
-                                        container.api.getMix(config, kind = "genre", genre = genreName, size = 40)
-                                    }.onSuccess { if (it.tracks.isNotEmpty()) container.playTracks(it.tracks, 0) }
-                                    mixing = false
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Button(
+                                enabled = busyMode == null,
+                                onClick = {
+                                    busyMode = "albums"
+                                    scope.launch {
+                                        runCatching {
+                                            container.api.getMix(config, kind = "genre", mode = "albums", genre = genreName, size = 40)
+                                        }.onSuccess {
+                                            if (it.tracks.isNotEmpty()) {
+                                                container.sendCommand(ClientCommand.SetShuffle(false))
+                                                container.playTracks(it.tracks, 0)
+                                            }
+                                        }
+                                        busyMode = null
+                                    }
+                                },
+                                shape = CircleShape,
+                                colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.accentInk),
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                            ) {
+                                if (busyMode == "albums") {
+                                    CircularProgressIndicator(color = colors.accentInk, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+                                } else {
+                                    Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
                                 }
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.accentInk),
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                        ) {
-                            if (mixing) {
-                                CircularProgressIndicator(color = colors.accentInk, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
-                            } else {
-                                Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(stringResource(R.string.mix_by_albums), maxLines = 1)
                             }
-                            Spacer(Modifier.width(6.dp))
-                            Text(stringResource(R.string.action_mix))
+                            OutlinedButton(
+                                enabled = busyMode == null,
+                                onClick = {
+                                    busyMode = "tracks"
+                                    scope.launch {
+                                        runCatching {
+                                            container.api.getMix(config, kind = "genre", mode = "tracks", genre = genreName, size = 40)
+                                        }.onSuccess { if (it.tracks.isNotEmpty()) container.playTracks(it.tracks, 0) }
+                                        busyMode = null
+                                    }
+                                },
+                                shape = CircleShape,
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                            ) {
+                                if (busyMode == "tracks") {
+                                    CircularProgressIndicator(color = colors.accentStrong, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+                                } else {
+                                    Icon(Icons.Default.Shuffle, contentDescription = null, modifier = Modifier.size(16.dp))
+                                }
+                                Spacer(Modifier.width(6.dp))
+                                Text(stringResource(R.string.mix_by_tracks), maxLines = 1)
+                            }
                         }
                     }
                 },

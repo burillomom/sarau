@@ -83,4 +83,8 @@
     <string name="vis_vinyl">Vinil</string>
     <string name="vis_clean">Limpo</string>
     <string name="vis_mode_label">Visual</string>
+    <string name="mix_by_albums">Mix · Álbuns</string>
+    <string name="mix_by_tracks">Mix · Faixas</string>
+    <string name="mix_mode_albums">Álbuns</string>
+    <string name="mix_mode_tracks">Faixas</string>
 </resources>
