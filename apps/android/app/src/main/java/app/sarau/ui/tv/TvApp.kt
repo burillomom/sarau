@@ -109,10 +109,9 @@ import app.sarau.model.Track
 import app.sarau.playback.SarauAppContainer
 import app.sarau.ui.components.AudioVisualizerCanvas
 import app.sarau.ui.components.MomentAmbientCorner
+import app.sarau.ui.components.MomentHeroCard
 import app.sarau.ui.components.SarauBrandLockup
 import app.sarau.ui.components.VisualizerStyle
-import app.sarau.ui.components.buildMomentMetaLine
-import app.sarau.ui.components.pickMomentPhrase
 import app.sarau.ui.components.rememberLiveClock
 import app.sarau.ui.phone.EqualizerBars
 import app.sarau.ui.phone.SarauMotion
@@ -507,7 +506,6 @@ private fun TvHomeSection(container: SarauAppContainer, config: SarauConfig, onS
     var randomAlbums by remember { mutableStateOf<List<Album>>(emptyList()) }
     var selectedAlbumId by remember { mutableStateOf<String?>(null) }
     var busyKey by remember { mutableStateOf<String?>(null) }
-    var momentSeed by remember { mutableStateOf(0) }
     var rerolling by remember { mutableStateOf(false) }
     var rerollTurns by remember { mutableIntStateOf(0) }
     val reducedMotion = rememberReducedMotion()
@@ -555,10 +553,6 @@ private fun TvHomeSection(container: SarauAppContainer, config: SarauConfig, onS
                         kind = kind,
                         id = id,
                         genre = genre,
-                        hour = if (kind == "moment") clock.hour else null,
-                        weekday = if (kind == "moment") clock.weekday else null,
-                        condition = if (kind == "moment") weather?.current?.condition else null,
-                        tempC = if (kind == "moment") weather?.current?.temperatureC else null,
                         size = 40,
                     )
                 }.onSuccess { mix ->
@@ -575,101 +569,18 @@ private fun TvHomeSection(container: SarauAppContainer, config: SarauConfig, onS
         }
     }
 
-    val meta = remember(clock.timeText, weather) { buildMomentMetaLine(clock, weather) }
-    val phrase = remember(clock.dayOfMonth, clock.hour, clock.weekday, weather?.current?.condition, weather?.current?.temperatureC, momentSeed) {
-        pickMomentPhrase(clock, weather?.current?.condition, weather?.current?.temperatureC, momentSeed)
-    }
-
     LazyColumn(
         contentPadding = PaddingValues(horizontal = 32.dp, vertical = 26.dp),
         verticalArrangement = Arrangement.spacedBy(26.dp),
     ) {
         if (config.showMomentCard) {
             item {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(22.dp))
-                        .background(
-                            Brush.linearGradient(
-                                listOf(
-                                    lerp(colors.surfaceElevated, colors.accent, 0.24f),
-                                    lerp(colors.surface, colors.accent, 0.08f),
-                                ),
-                            ),
-                        )
-                        .border(1.dp, colors.accent.copy(alpha = 0.30f), RoundedCornerShape(22.dp))
-                        .padding(horizontal = 28.dp, vertical = 22.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(
-                        modifier = Modifier.weight(1f).padding(end = 24.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Text(
-                            meta,
-                            color = colors.accentStrong,
-                            fontSize = 13.sp,
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Medium,
-                        )
-                        Text(
-                            phrase,
-                            color = colors.ink,
-                            fontSize = 20.sp,
-                            lineHeight = 26.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 3,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        var playFocused by remember { mutableStateOf(false) }
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(colors.accent)
-                                .border(if (playFocused) 3.dp else 0.dp, colors.ink, CircleShape)
-                                .onFocusChanged { playFocused = it.isFocused }
-                                .focusable()
-                                .clickable { playMix("moment", "moment", null, null, false) }
-                                .padding(horizontal = 20.dp, vertical = 12.dp),
-                        ) {
-                            if (busyKey == "moment") {
-                                CircularProgressIndicator(color = colors.accentInk, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
-                            } else {
-                                Icon(Icons.Default.PlayArrow, contentDescription = null, tint = colors.accentInk, modifier = Modifier.size(20.dp))
-                            }
-                            Text(
-                                stringResource(R.string.moment_play),
-                                color = colors.accentInk,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                        }
-
-                        var rerollFocused by remember { mutableStateOf(false) }
-                        Box(
-                            modifier = Modifier
-                                .size(46.dp)
-                                .clip(CircleShape)
-                                .background(colors.surfaceElevated)
-                                .border(if (rerollFocused) 3.dp else 1.dp, if (rerollFocused) colors.ink else colors.border, CircleShape)
-                                .onFocusChanged { rerollFocused = it.isFocused }
-                                .focusable()
-                                .clickable {
-                                    momentSeed += 1
-                                    playMix("moment", "moment", null, null, false)
-                                },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.action_reroll), tint = colors.ink)
-                        }
-                    }
-                }
+                MomentHeroCard(
+                    clock = clock,
+                    weather = weather,
+                    wide = true,
+                    interactive = false,
+                )
             }
         }
 

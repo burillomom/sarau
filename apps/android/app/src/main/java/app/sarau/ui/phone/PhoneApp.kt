@@ -1181,7 +1181,6 @@ private fun HomeTab(
         label = "homeRerollSpin",
     )
     var busyMixKey by remember { mutableStateOf<String?>(null) }
-    var momentSeed by remember { mutableStateOf(0) }
     var err by remember { mutableStateOf<String?>(null) }
     val emptyLibMsg = stringResource(R.string.empty_library)
 
@@ -1304,51 +1303,6 @@ private fun HomeTab(
                             MomentHeroCard(
                                 clock = clock,
                                 weather = weather,
-                                busy = busyMixKey == "moment",
-                                rerollSeed = momentSeed,
-                                onPlayMoment = {
-                                    busyMixKey = "moment"
-                                    scope.launch {
-                                        runCatching {
-                                            container.api.getMix(
-                                                config = config,
-                                                kind = "moment",
-                                                hour = clock.hour,
-                                                weekday = clock.weekday,
-                                                condition = weather?.current?.condition,
-                                                tempC = weather?.current?.temperatureC,
-                                                size = 40,
-                                            )
-                                        }.onSuccess { mix ->
-                                            if (mix.tracks.isNotEmpty()) {
-                                                container.playTracks(mix.tracks, 0)
-                                            }
-                                        }
-                                        busyMixKey = null
-                                    }
-                                },
-                                onReroll = {
-                                    momentSeed += 1
-                                    busyMixKey = "moment"
-                                    scope.launch {
-                                        runCatching {
-                                            container.api.getMix(
-                                                config = config,
-                                                kind = "moment",
-                                                hour = clock.hour,
-                                                weekday = clock.weekday,
-                                                condition = weather?.current?.condition,
-                                                tempC = weather?.current?.temperatureC,
-                                                size = 40,
-                                            )
-                                        }.onSuccess { mix ->
-                                            if (mix.tracks.isNotEmpty()) {
-                                                container.playTracks(mix.tracks, 0)
-                                            }
-                                        }
-                                        busyMixKey = null
-                                    }
-                                },
                                 onConfigureCity = onOpenSettings,
                                 modifier = Modifier.padding(horizontal = 16.dp),
                             )

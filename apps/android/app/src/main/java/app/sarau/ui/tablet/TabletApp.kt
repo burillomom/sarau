@@ -733,7 +733,6 @@ private fun TabletHomeView(
         label = "tabletRerollSpin",
     )
     var busyMixKey by remember { mutableStateOf<String?>(null) }
-    var momentSeed by remember { mutableStateOf(0) }
     val emptyMsg = stringResource(R.string.empty_library)
 
     LaunchedEffect(config.hubUrl, config.authToken) {
@@ -758,26 +757,6 @@ private fun TabletHomeView(
                     }
                     container.playTracks(mix.tracks, 0)
                 }
-            }
-            busyMixKey = null
-        }
-    }
-
-    val playMoment: () -> Unit = {
-        busyMixKey = "moment"
-        scope.launch {
-            runCatching {
-                container.api.getMix(
-                    config = config,
-                    kind = "moment",
-                    hour = clock.hour,
-                    weekday = clock.weekday,
-                    condition = weather?.current?.condition,
-                    tempC = weather?.current?.temperatureC,
-                    size = 40,
-                )
-            }.onSuccess { mix ->
-                if (mix.tracks.isNotEmpty()) container.playTracks(mix.tracks, 0)
             }
             busyMixKey = null
         }
@@ -818,13 +797,6 @@ private fun TabletHomeView(
                         MomentHeroCard(
                             clock = clock,
                             weather = weather,
-                            busy = busyMixKey == "moment",
-                            rerollSeed = momentSeed,
-                            onPlayMoment = playMoment,
-                            onReroll = {
-                                momentSeed += 1
-                                playMoment()
-                            },
                             onConfigureCity = onOpenSettings,
                             wide = true,
                             modifier = Modifier.padding(horizontal = 24.dp),

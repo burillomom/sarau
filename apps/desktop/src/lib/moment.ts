@@ -131,7 +131,7 @@ const PHRASES: Record<ResolvedLocale, Record<MomentBucket, string[]>> = {
     ],
     morning_clear: [
       "Sol na janela. Começando devagar antes do café fazer efeito.",
-      "Manhã limpa. Boa hora pra Fingir que o dia vai render.",
+      "Manhã limpa. Boa hora pra fingir que o dia vai render.",
     ],
     morning_rain: [
       "Chuva de manhã. Motivo válido pra adiar qualquer pressa.",
@@ -295,6 +295,15 @@ const PHRASES: Record<ResolvedLocale, Record<MomentBucket, string[]>> = {
     ],
   },
 };
+
+export function formatShortDate(locale: ResolvedLocale): string {
+  const formatted = new Intl.DateTimeFormat(locale, {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+  }).format(new Date());
+  return formatted.charAt(0).toUpperCase() + formatted.slice(1);
+}
 
 export function pickMomentPhrase(
   locale: ResolvedLocale,

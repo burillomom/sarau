@@ -1,31 +1,38 @@
 package app.sarau.ui.components
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material.icons.filled.AcUnit
+import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.material.icons.filled.CloudQueue
+import androidx.compose.material.icons.filled.Grain
+import androidx.compose.material.icons.filled.NightsStay
+import androidx.compose.material.icons.filled.Thunderstorm
+import androidx.compose.material.icons.filled.WaterDrop
+import androidx.compose.material.icons.filled.WbCloudy
+import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -35,6 +42,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -44,9 +52,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.sarau.R
 import app.sarau.model.WeatherCurrentResponse
-import app.sarau.ui.phone.bounceClickable
 import app.sarau.ui.theme.LocalSarauColors
 import kotlinx.coroutines.delay
+import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
 import kotlin.math.abs
@@ -54,6 +62,7 @@ import kotlin.math.roundToInt
 
 data class LiveClockState(
     val timeText: String,
+    val dateLabel: String,
     val hour: Int,
     val weekday: Int, // 0 = Sunday .. 6 = Saturday
     val dayOfMonth: Int,
@@ -66,7 +75,30 @@ private fun readCurrentClock(): LiveClockState {
     val weekday = (cal.get(Calendar.DAY_OF_WEEK) - 1).coerceIn(0, 6)
     val day = cal.get(Calendar.DAY_OF_MONTH)
     val text = String.format(Locale.US, "%02d:%02d", hour, minute)
-    return LiveClockState(timeText = text, hour = hour, weekday = weekday, dayOfMonth = day)
+    val locale = Locale.getDefault()
+    val rawDate = SimpleDateFormat("EEE, d MMM", locale).format(cal.time)
+    val dateLabel = rawDate.replaceFirstChar { ch ->
+        if (ch.isLowerCase()) ch.titlecase(locale) else ch.toString()
+    }
+    return LiveClockState(
+        timeText = text,
+        dateLabel = dateLabel,
+        hour = hour,
+        weekday = weekday,
+        dayOfMonth = day,
+    )
+}
+
+fun weatherConditionIcon(condition: String?, hour: Int): ImageVector = when (condition) {
+    "clear" -> if (hour in 6..18) Icons.Default.WbSunny else Icons.Default.NightsStay
+    "partly_cloudy" -> Icons.Default.WbCloudy
+    "cloudy" -> Icons.Default.Cloud
+    "fog" -> Icons.Default.CloudQueue
+    "drizzle" -> Icons.Default.Grain
+    "rain" -> Icons.Default.WaterDrop
+    "snow" -> Icons.Default.AcUnit
+    "storm" -> Icons.Default.Thunderstorm
+    else -> if (hour in 6..18) Icons.Default.WbSunny else Icons.Default.NightsStay
 }
 
 @Composable
@@ -384,22 +416,27 @@ fun buildMomentMetaLine(
 fun MomentHeroCard(
     clock: LiveClockState,
     weather: WeatherCurrentResponse?,
-    busy: Boolean,
-    rerollSeed: Int,
-    onPlayMoment: () -> Unit,
-    onReroll: () -> Unit,
     onConfigureCity: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     wide: Boolean = false,
+    interactive: Boolean = true,
 ) {
     val colors = LocalSarauColors.current
-    val condition = weather?.current?.condition
-    val tempC = weather?.current?.temperatureC
-    val meta = remember(clock.timeText, weather) { buildMomentMetaLine(clock, weather) }
-    val phrase = remember(clock.dayOfMonth, clock.hour, clock.weekday, condition, tempC, rerollSeed) {
-        pickMomentPhrase(clock, condition, tempC, rerollSeed)
+    val cur = weather?.current
+    val condition = cur?.condition
+    val tempC = cur?.temperatureC
+    val condLabel = remember(condition) { localizedConditionLabel(condition) }
+    val city = weather?.location?.name?.takeIf { it.isNotBlank() }
+    var phraseOffset by remember { mutableIntStateOf(0) }
+    val phrase = remember(clock.dayOfMonth, clock.hour, clock.weekday, condition, tempC, phraseOffset) {
+        pickMomentPhrase(clock, condition, tempC, phraseOffset)
     }
-    val shape = RoundedCornerShape(if (wide) 22.dp else 18.dp)
+    val shape = RoundedCornerShape(if (wide) 22.dp else 20.dp)
+    val tapModifier = if (interactive) {
+        Modifier.clickable { phraseOffset += 1 }
+    } else {
+        Modifier
+    }
 
     Box(
         modifier = modifier
@@ -408,33 +445,33 @@ fun MomentHeroCard(
             .background(
                 Brush.linearGradient(
                     listOf(
-                        lerp(colors.surfaceElevated, colors.accent, 0.22f),
-                        lerp(colors.surface, colors.accent, 0.06f),
+                        lerp(colors.surfaceElevated, colors.accent, 0.20f),
+                        lerp(colors.surface, colors.accent, 0.05f),
                     ),
                 ),
             )
-            .border(1.dp, colors.accent.copy(alpha = 0.28f), shape)
-            .padding(horizontal = if (wide) 22.dp else 16.dp, vertical = if (wide) 20.dp else 16.dp),
+            .border(1.dp, colors.accent.copy(alpha = 0.26f), shape)
+            .then(tapModifier)
+            .padding(horizontal = if (wide) 24.dp else 18.dp, vertical = if (wide) 20.dp else 16.dp),
     ) {
         if (wide) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Bottom,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(
-                    modifier = Modifier.weight(1f).padding(end = 20.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f).padding(end = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Text(
-                            meta,
+                            text = if (city != null) "${clock.dateLabel} · $city" else clock.dateLabel,
                             color = colors.accentStrong,
                             fontSize = 12.sp,
-                            fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.Medium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -447,77 +484,143 @@ fun MomentHeroCard(
                                 modifier = Modifier
                                     .clip(CircleShape)
                                     .background(colors.surface.copy(alpha = 0.65f))
-                                    .border(1.dp, colors.border.copy(alpha = 0.4f), CircleShape)
+                                    .border(1.dp, colors.border.copy(alpha = 0.42f), CircleShape)
                                     .clickable(onClick = onConfigureCity)
                                     .padding(horizontal = 9.dp, vertical = 3.dp),
                             )
                         }
                     }
-                    Text(
-                        phrase,
-                        color = colors.ink,
-                        fontSize = 21.sp,
-                        lineHeight = 27.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Button(
-                        enabled = !busy,
-                        onClick = onPlayMoment,
-                        shape = CircleShape,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = colors.accent,
-                            contentColor = colors.accentInk,
-                        ),
-                        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
-                    ) {
-                        if (busy) {
-                            CircularProgressIndicator(
-                                color = colors.accentInk,
-                                strokeWidth = 2.dp,
-                                modifier = Modifier.size(16.dp),
-                            )
-                        } else {
-                            Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                        }
-                        Spacer(Modifier.width(6.dp))
-                        Text(stringResource(R.string.moment_play), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(colors.surfaceElevated.copy(alpha = 0.8f))
-                            .border(1.dp, colors.border.copy(alpha = 0.45f), CircleShape)
-                            .bounceClickable(pressedScale = 0.90f, onClick = onReroll),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            Icons.Default.Refresh,
-                            contentDescription = stringResource(R.string.action_reroll),
-                            tint = colors.inkMuted,
-                            modifier = Modifier.size(18.dp),
+                    AnimatedContent(
+                        targetState = phrase,
+                        transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(120)) },
+                        label = "momentPhraseWide",
+                    ) { text ->
+                        Text(
+                            text,
+                            color = colors.ink,
+                            fontSize = 20.sp,
+                            lineHeight = 26.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
+                }
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (cur != null) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(9.dp),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(colors.surface.copy(alpha = 0.58f))
+                                .border(1.dp, colors.border.copy(alpha = 0.42f), RoundedCornerShape(14.dp))
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                        ) {
+                            Icon(
+                                weatherConditionIcon(condition, clock.hour),
+                                contentDescription = condLabel.ifEmpty { null },
+                                tint = colors.accentStrong,
+                                modifier = Modifier.size(22.dp),
+                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                Text(
+                                    "${cur.temperatureC.roundToInt()}°C",
+                                    color = colors.ink,
+                                    fontSize = 18.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                if (condLabel.isNotEmpty()) {
+                                    Text(
+                                        condLabel,
+                                        color = colors.inkMuted,
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Text(
+                        clock.timeText,
+                        color = colors.ink,
+                        fontSize = 38.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.SemiBold,
+                    )
                 }
             }
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text(
-                        meta,
-                        color = colors.accentStrong,
-                        fontSize = 11.sp,
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (weather?.configured != true && onConfigureCity != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        Text(
+                            clock.timeText,
+                            color = colors.ink,
+                            fontSize = 32.sp,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            clock.dateLabel,
+                            color = colors.inkMuted,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+
+                    if (cur != null) {
+                        val subMeta = listOfNotNull(
+                            condLabel.takeIf { it.isNotEmpty() },
+                            city,
+                        ).joinToString(" · ")
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(colors.surface.copy(alpha = 0.58f))
+                                .border(1.dp, colors.border.copy(alpha = 0.42f), RoundedCornerShape(14.dp))
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                        ) {
+                            Icon(
+                                weatherConditionIcon(condition, clock.hour),
+                                contentDescription = condLabel.ifEmpty { null },
+                                tint = colors.accentStrong,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Column(
+                                horizontalAlignment = Alignment.End,
+                                verticalArrangement = Arrangement.spacedBy(1.dp),
+                            ) {
+                                Text(
+                                    "${cur.temperatureC.roundToInt()}°C",
+                                    color = colors.ink,
+                                    fontSize = 17.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                if (subMeta.isNotEmpty()) {
+                                    Text(
+                                        subMeta,
+                                        color = colors.inkMuted,
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+                    } else if (onConfigureCity != null) {
                         Text(
                             stringResource(R.string.moment_set_city_hint),
                             color = colors.inkMuted,
@@ -525,60 +628,25 @@ fun MomentHeroCard(
                             modifier = Modifier
                                 .clip(CircleShape)
                                 .background(colors.surface.copy(alpha = 0.65f))
+                                .border(1.dp, colors.border.copy(alpha = 0.42f), CircleShape)
                                 .clickable(onClick = onConfigureCity)
-                                .padding(horizontal = 8.dp, vertical = 2.dp),
+                                .padding(horizontal = 10.dp, vertical = 5.dp),
                         )
                     }
                 }
-                Text(
-                    phrase,
-                    color = colors.ink,
-                    fontSize = 17.sp,
-                    lineHeight = 23.sp,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Button(
-                        enabled = !busy,
-                        onClick = onPlayMoment,
-                        shape = CircleShape,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = colors.accent,
-                            contentColor = colors.accentInk,
-                        ),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                    ) {
-                        if (busy) {
-                            CircularProgressIndicator(
-                                color = colors.accentInk,
-                                strokeWidth = 2.dp,
-                                modifier = Modifier.size(15.dp),
-                            )
-                        } else {
-                            Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(17.dp))
-                        }
-                        Spacer(Modifier.width(5.dp))
-                        Text(stringResource(R.string.moment_play), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(colors.surfaceElevated.copy(alpha = 0.8f))
-                            .border(1.dp, colors.border.copy(alpha = 0.45f), CircleShape)
-                            .bounceClickable(pressedScale = 0.90f, onClick = onReroll),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            Icons.Default.Refresh,
-                            contentDescription = stringResource(R.string.action_reroll),
-                            tint = colors.inkMuted,
-                            modifier = Modifier.size(16.dp),
-                        )
-                    }
+
+                AnimatedContent(
+                    targetState = phrase,
+                    transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(120)) },
+                    label = "momentPhraseCompact",
+                ) { text ->
+                    Text(
+                        text,
+                        color = colors.ink.copy(alpha = 0.92f),
+                        fontSize = 15.sp,
+                        lineHeight = 21.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
                 }
             }
         }
