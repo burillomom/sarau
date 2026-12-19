@@ -37,6 +37,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -44,12 +46,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
@@ -63,12 +67,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Album
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
@@ -78,6 +84,7 @@ import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.Search
@@ -89,6 +96,7 @@ import androidx.compose.material.icons.filled.Smartphone
 import androidx.compose.material.icons.filled.Speaker
 import androidx.compose.material.icons.filled.Style
 import androidx.compose.material.icons.filled.Tv
+import androidx.compose.material.icons.filled.ViewModule
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -234,119 +242,173 @@ fun PhoneApp(container: SarauAppContainer) {
         screen is PhoneScreen.ArtistView ||
         screen is PhoneScreen.GenreView
 
-    Scaffold(
-        containerColor = colors.bg,
-        topBar = {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(colors.bg)
-                    .statusBarsPadding()
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (isDetailScreen) {
-                        IconButton(onClick = popScreen) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Voltar", tint = colors.ink)
-                        }
+    val topHeaderPadding = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 62.dp
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colors.bg),
+    ) {
+        AnimatedContent(
+            targetState = screen,
+            transitionSpec = {
+                val targetIsDetail = targetState is PhoneScreen.AlbumView ||
+                    targetState is PhoneScreen.ArtistView ||
+                    targetState is PhoneScreen.GenreView
+                val initialIsDetail = initialState is PhoneScreen.AlbumView ||
+                    initialState is PhoneScreen.ArtistView ||
+                    initialState is PhoneScreen.GenreView
+
+                if (targetIsDetail || initialIsDetail) {
+                    if (isForwardNav) {
+                        (slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) { it / 20 } + fadeIn(tween(200))) togetherWith
+                            fadeOut(tween(150))
+                    } else {
+                        (slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) { -it / 20 } + fadeIn(tween(200))) togetherWith
+                            (slideOutHorizontally(tween(190, easing = FastOutSlowInEasing)) { it / 20 } + fadeOut(tween(160)))
                     }
+                } else {
+                    (slideInVertically(tween(180, easing = FastOutSlowInEasing)) { 18 } + fadeIn(tween(180))) togetherWith
+                        fadeOut(tween(120))
+                }
+            },
+            label = "phoneScreen",
+        ) { currentScreen ->
+            when (currentScreen) {
+                PhoneScreen.Home -> HomeTab(
+                    container = container,
+                    config = config,
+                    topInset = topHeaderPadding,
+                    onOpenAlbum = { pushScreen(PhoneScreen.AlbumView(it)) },
+                    onOpenArtist = { pushScreen(PhoneScreen.ArtistView(it)) },
+                    onOpenGenre = { pushScreen(PhoneScreen.GenreView(it)) },
+                )
+                PhoneScreen.Albums -> AlbumsTab(
+                    container = container,
+                    config = config,
+                    topInset = topHeaderPadding,
+                    onOpenAlbum = { pushScreen(PhoneScreen.AlbumView(it)) },
+                )
+                PhoneScreen.Artists -> ArtistsTab(
+                    container = container,
+                    config = config,
+                    topInset = topHeaderPadding,
+                    onOpenArtist = { pushScreen(PhoneScreen.ArtistView(it)) },
+                )
+                PhoneScreen.Genres -> GenresTab(
+                    container = container,
+                    config = config,
+                    topInset = topHeaderPadding,
+                    onOpenGenre = { pushScreen(PhoneScreen.GenreView(it)) },
+                )
+                PhoneScreen.Search -> SearchTab(
+                    container = container,
+                    config = config,
+                    topInset = topHeaderPadding,
+                    onOpenAlbum = { pushScreen(PhoneScreen.AlbumView(it)) },
+                    onOpenArtist = { pushScreen(PhoneScreen.ArtistView(it)) },
+                )
+                is PhoneScreen.AlbumView -> AlbumDetailScreen(
+                    container = container,
+                    config = config,
+                    id = currentScreen.id,
+                    topInset = topHeaderPadding,
+                    onOpenArtist = { pushScreen(PhoneScreen.ArtistView(it)) },
+                )
+                is PhoneScreen.ArtistView -> ArtistDetailScreen(
+                    container = container,
+                    config = config,
+                    id = currentScreen.id,
+                    topInset = topHeaderPadding,
+                    onOpenAlbum = { pushScreen(PhoneScreen.AlbumView(it)) },
+                )
+                is PhoneScreen.GenreView -> GenreDetailScreen(
+                    container = container,
+                    config = config,
+                    genreName = currentScreen.name,
+                    topInset = topHeaderPadding,
+                    onOpenAlbum = { pushScreen(PhoneScreen.AlbumView(it)) },
+                )
+            }
+        }
+
+        // Seamless floating translucent gradient top header
+        Row(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .background(
+                    Brush.verticalGradient(
+                        colorStops = arrayOf(
+                            0f to colors.bg.copy(alpha = if (isDetailScreen) 0.56f else 0.90f),
+                            0.62f to colors.bg.copy(alpha = if (isDetailScreen) 0.22f else 0.58f),
+                            1f to Color.Transparent,
+                        ),
+                    ),
+                )
+                .statusBarsPadding()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            if (isDetailScreen) {
+                TopHeaderGlassButton(onClick = popScreen) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = stringResource(R.string.action_back),
+                        tint = colors.ink,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            } else {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(colors.surfaceElevated.copy(alpha = 0.68f))
+                        .border(1.dp, colors.border.copy(alpha = 0.36f), CircleShape)
+                        .padding(start = 10.dp, end = 12.dp, top = 7.dp, bottom = 7.dp),
+                ) {
                     SarauBrandLockup(
-                        iconSize = 26.dp,
-                        wordmarkHeight = 16.dp,
-                        spacing = 9.dp,
+                        iconSize = 22.dp,
+                        wordmarkHeight = 14.dp,
+                        spacing = 7.dp,
                         inkColor = colors.ink,
                         accentColor = colors.accent,
-                        tileColor = colors.surfaceElevated,
+                        tileColor = colors.surface,
                     )
-                    Text(
-                        when (connection) {
-                            ConnectionState.CONNECTED -> stringResource(R.string.status_online)
-                            ConnectionState.RECONNECTING -> stringResource(R.string.status_reconnecting)
-                            ConnectionState.CONNECTING -> stringResource(R.string.status_connecting)
-                            ConnectionState.DISCONNECTED -> stringResource(R.string.status_offline)
-                        },
-                        color = if (connection == ConnectionState.CONNECTED) colors.ok else colors.inkSubtle,
-                        fontSize = 11.sp,
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(if (connection == ConnectionState.CONNECTED) colors.ok else colors.inkSubtle),
                     )
-                }
-                Row {
-                    IconButton(onClick = { showDevices = true }) {
-                        Icon(
-                            Icons.Default.Cast,
-                            contentDescription = "Dispositivos",
-                            tint = if (isPlayingElsewhere) colors.accent else colors.inkMuted,
-                        )
-                    }
-                    IconButton(onClick = { showSettings = true }) {
-                        Icon(Icons.Default.Settings, contentDescription = "Configurações", tint = colors.inkMuted)
-                    }
                 }
             }
-        },
-    ) { padding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(top = padding.calculateTopPadding()),
-        ) {
-            AnimatedContent(
-                targetState = screen,
-                transitionSpec = {
-                    val targetIsDetail = targetState is PhoneScreen.AlbumView ||
-                        targetState is PhoneScreen.ArtistView ||
-                        targetState is PhoneScreen.GenreView
-                    val initialIsDetail = initialState is PhoneScreen.AlbumView ||
-                        initialState is PhoneScreen.ArtistView ||
-                        initialState is PhoneScreen.GenreView
 
-                    if (targetIsDetail || initialIsDetail) {
-                        if (isForwardNav) {
-                            (slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) { it / 20 } + fadeIn(tween(200))) togetherWith
-                                fadeOut(tween(150))
-                        } else {
-                            (slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) { -it / 20 } + fadeIn(tween(200))) togetherWith
-                                (slideOutHorizontally(tween(190, easing = FastOutSlowInEasing)) { it / 20 } + fadeOut(tween(160)))
-                        }
-                    } else {
-                        (slideInVertically(tween(180, easing = FastOutSlowInEasing)) { 18 } + fadeIn(tween(180))) togetherWith
-                            fadeOut(tween(120))
-                    }
-                },
-                label = "phoneScreen",
-            ) { currentScreen ->
-                when (currentScreen) {
-                    PhoneScreen.Home -> HomeTab(container, config) { pushScreen(PhoneScreen.AlbumView(it)) }
-                    PhoneScreen.Albums -> AlbumsTab(container, config) { pushScreen(PhoneScreen.AlbumView(it)) }
-                    PhoneScreen.Artists -> ArtistsTab(container, config) { pushScreen(PhoneScreen.ArtistView(it)) }
-                    PhoneScreen.Genres -> GenresTab(container, config) { pushScreen(PhoneScreen.GenreView(it)) }
-                    PhoneScreen.Search -> SearchTab(
-                        container = container,
-                        config = config,
-                        onOpenAlbum = { pushScreen(PhoneScreen.AlbumView(it)) },
-                        onOpenArtist = { pushScreen(PhoneScreen.ArtistView(it)) },
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TopHeaderGlassButton(
+                    highlighted = isPlayingElsewhere,
+                    onClick = { showDevices = true },
+                ) {
+                    Icon(
+                        Icons.Default.Cast,
+                        contentDescription = stringResource(R.string.action_devices),
+                        tint = if (isPlayingElsewhere) colors.accentStrong else colors.ink,
+                        modifier = Modifier.size(19.dp),
                     )
-                    is PhoneScreen.AlbumView -> AlbumDetailScreen(
-                        container = container,
-                        config = config,
-                        id = currentScreen.id,
-                        onOpenArtist = { pushScreen(PhoneScreen.ArtistView(it)) },
-                    )
-                    is PhoneScreen.ArtistView -> ArtistDetailScreen(
-                        container = container,
-                        config = config,
-                        id = currentScreen.id,
-                        onOpenAlbum = { pushScreen(PhoneScreen.AlbumView(it)) },
-                    )
-                    is PhoneScreen.GenreView -> GenreDetailScreen(
-                        container = container,
-                        config = config,
-                        genreName = currentScreen.name,
-                        onOpenAlbum = { pushScreen(PhoneScreen.AlbumView(it)) },
+                }
+                TopHeaderGlassButton(onClick = { showSettings = true }) {
+                    Icon(
+                        Icons.Default.Settings,
+                        contentDescription = stringResource(R.string.nav_settings),
+                        tint = colors.ink,
+                        modifier = Modifier.size(19.dp),
                     )
                 }
             }
+        }
 
             // Floating mini Now Playing pill + Floating navigation dock
             Column(
@@ -525,9 +587,10 @@ fun PhoneApp(container: SarauAppContainer) {
                 Surface(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
-                        .padding(12.dp),
+                        .statusBarsPadding()
+                        .padding(top = 60.dp, start = 14.dp, end = 14.dp),
                     color = colors.surfaceElevated,
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(12.dp),
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
@@ -541,7 +604,6 @@ fun PhoneApp(container: SarauAppContainer) {
                 }
             }
         }
-    }
 
     AnimatedVisibility(
         visible = showNowPlaying && currentTrack != null,
@@ -686,35 +748,523 @@ fun PhoneApp(container: SarauAppContainer) {
 }
 
 @Composable
-private fun HomeTab(container: SarauAppContainer, config: SarauConfig, onOpenAlbum: (String) -> Unit) {
+private fun TopHeaderGlassButton(
+    highlighted: Boolean = false,
+    onClick: () -> Unit,
+    content: @Composable () -> Unit,
+) {
     val colors = LocalSarauColors.current
+    Box(
+        modifier = Modifier
+            .size(40.dp)
+            .clip(CircleShape)
+            .background(
+                if (highlighted) lerp(colors.surfaceElevated, colors.accent, 0.24f).copy(alpha = 0.85f)
+                else colors.surfaceElevated.copy(alpha = 0.72f),
+            )
+            .border(
+                1.dp,
+                if (highlighted) colors.accent.copy(alpha = 0.55f) else colors.border.copy(alpha = 0.40f),
+                CircleShape,
+            )
+            .bounceClickable(pressedScale = 0.90f, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        content()
+    }
+}
+
+private data class HomeMixCardSpec(
+    val key: String,
+    val title: String,
+    val subtitle: String,
+    val tintFactor: Float,
+    val coverArtId: String? = null,
+    val kind: String,
+    val id: String? = null,
+    val genre: String? = null,
+)
+
+@Composable
+private fun MixHeroCard(
+    spec: HomeMixCardSpec,
+    container: SarauAppContainer,
+    config: SarauConfig,
+    busy: Boolean,
+    onClick: () -> Unit,
+) {
+    val colors = LocalSarauColors.current
+    val shape = RoundedCornerShape(16.dp)
+    val startColor = lerp(colors.surfaceElevated, colors.accent, spec.tintFactor)
+    val endColor = lerp(colors.surface, colors.accentStrong, (spec.tintFactor * 0.65f).coerceAtMost(0.45f))
+
+    Box(
+        modifier = Modifier
+            .width(172.dp)
+            .height(108.dp)
+            .clip(shape)
+            .background(Brush.linearGradient(listOf(startColor, endColor)))
+            .border(1.dp, colors.accent.copy(alpha = 0.28f), shape)
+            .bounceClickable(pressedScale = 0.95f) { if (!busy) onClick() },
+    ) {
+        val coverUrl = container.api.coverUrl(config, spec.coverArtId, 280)
+        if (coverUrl != null) {
+            AsyncImage(
+                model = rememberCoverRequest(coverUrl),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(92.dp)
+                    .align(Alignment.BottomEnd)
+                    .graphicsLayer {
+                        translationX = 18f
+                        translationY = 18f
+                        rotationZ = 10f
+                        alpha = 0.42f
+                    }
+                    .clip(RoundedCornerShape(12.dp)),
+            )
+        } else {
+            Icon(
+                Icons.Default.AutoAwesome,
+                contentDescription = null,
+                tint = colors.accent.copy(alpha = 0.22f),
+                modifier = Modifier
+                    .size(64.dp)
+                    .align(Alignment.BottomEnd)
+                    .graphicsLayer {
+                        translationX = 10f
+                        translationY = 10f
+                    },
+            )
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    stringResource(R.string.action_mix).uppercase(),
+                    color = colors.accentStrong,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.9.sp,
+                )
+                Box(
+                    modifier = Modifier
+                        .size(26.dp)
+                        .clip(CircleShape)
+                        .background(colors.accent.copy(alpha = 0.92f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (busy) {
+                        CircularProgressIndicator(
+                            color = colors.accentInk,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(13.dp),
+                        )
+                    } else {
+                        Icon(
+                            Icons.Default.PlayArrow,
+                            contentDescription = stringResource(R.string.action_play),
+                            tint = colors.accentInk,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    spec.title,
+                    color = colors.ink,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    spec.subtitle,
+                    color = colors.inkMuted,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TopArtistsCarousel(
+    title: String,
+    artists: List<Artist>,
+    container: SarauAppContainer,
+    config: SarauConfig,
+    onOpenArtist: (String) -> Unit,
+) {
+    val colors = LocalSarauColors.current
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(
+            title,
+            color = colors.ink,
+            fontSize = 20.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(horizontal = 16.dp),
+        )
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            items(artists, key = { it.id }) { artist ->
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .width(118.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .bounceClickable(pressedScale = 0.95f) { onOpenArtist(artist.id) }
+                        .padding(vertical = 2.dp),
+                ) {
+                    val coverUrl = container.api.coverUrl(config, artist.coverArtId, 400)
+                    if (coverUrl != null) {
+                        AsyncImage(
+                            model = rememberCoverRequest(coverUrl),
+                            contentDescription = artist.name,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(118.dp)
+                                .clip(CircleShape)
+                                .background(colors.surfaceElevated)
+                                .border(1.dp, colors.border.copy(alpha = 0.35f), CircleShape),
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(118.dp)
+                                .clip(CircleShape)
+                                .background(lerp(colors.surfaceElevated, colors.accent, 0.16f))
+                                .border(1.dp, colors.border.copy(alpha = 0.35f), CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                artist.name.firstOrNull()?.uppercaseChar()?.toString() ?: "?",
+                                color = colors.accentStrong,
+                                fontSize = 32.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        artist.name,
+                        color = colors.ink,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeTab(
+    container: SarauAppContainer,
+    config: SarauConfig,
+    topInset: androidx.compose.ui.unit.Dp,
+    onOpenAlbum: (String) -> Unit,
+    onOpenArtist: (String) -> Unit,
+    onOpenGenre: (String) -> Unit,
+) {
+    val colors = LocalSarauColors.current
+    val scope = rememberCoroutineScope()
     var shelf by remember { mutableStateOf<HomeShelf?>(null) }
+    var randomAlbums by remember { mutableStateOf<List<Album>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
+    var rerolling by remember { mutableStateOf(false) }
+    var busyMixKey by remember { mutableStateOf<String?>(null) }
     var err by remember { mutableStateOf<String?>(null) }
+    val emptyLibMsg = stringResource(R.string.empty_library)
 
     LaunchedEffect(config.hubUrl, config.authToken) {
         loading = true
         err = null
         runCatching { container.api.getHome(config) }
-            .onSuccess { shelf = it }
-            .onFailure { err = it.message ?: "Falha ao carregar biblioteca" }
+            .onSuccess {
+                shelf = it
+                randomAlbums = it.random
+            }
+            .onFailure { err = it.message ?: emptyLibMsg }
         loading = false
     }
 
-    when {
-        loading -> LoadingBox()
-        err != null -> MessageBox(err.orEmpty())
-        shelf != null -> {
-            val s = shelf!!
-            LazyColumn(
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 180.dp),
-                verticalArrangement = Arrangement.spacedBy(24.dp),
-            ) {
-                if (s.recent.isNotEmpty()) item { AlbumCarousel("Tocados recentemente", s.recent, container, config, onOpenAlbum) }
-                if (s.newest.isNotEmpty()) item { AlbumCarousel("Adicionados por último", s.newest, container, config, onOpenAlbum) }
-                if (s.frequent.isNotEmpty()) item { AlbumCarousel("Mais ouvidos", s.frequent, container, config, onOpenAlbum) }
-                if (s.random.isNotEmpty()) item { AlbumCarousel("Para redescobrir", s.random, container, config, onOpenAlbum) }
-                if (s.recent.isEmpty() && s.newest.isEmpty()) item { Text("Biblioteca vazia", color = colors.inkMuted) }
+    val playMix: (HomeMixCardSpec) -> Unit = { spec ->
+        busyMixKey = spec.key
+        scope.launch {
+            runCatching {
+                container.api.getMix(
+                    config = config,
+                    kind = spec.kind,
+                    id = spec.id,
+                    genre = spec.genre,
+                    size = 40,
+                )
+            }.onSuccess { mix ->
+                if (mix.tracks.isNotEmpty()) {
+                    container.playTracks(mix.tracks, 0)
+                }
+            }
+            busyMixKey = null
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    colorStops = arrayOf(
+                        0f to lerp(colors.bg, colors.accent, 0.16f),
+                        0.30f to colors.bg,
+                        1f to colors.bg,
+                    ),
+                ),
+            ),
+    ) {
+        when {
+            loading -> LoadingBox()
+            err != null -> MessageBox(err.orEmpty())
+            shelf != null -> {
+                val s = shelf!!
+                val discoveryTitle = stringResource(R.string.mix_discovery)
+                val discoverySub = stringResource(R.string.mix_discovery_sub)
+                val albumMixTitle = stringResource(R.string.mix_albums)
+                val albumMixSub = stringResource(R.string.mix_albums_sub)
+                val genreMixSub = stringResource(R.string.mix_genre_sub)
+                val artistMixSub = stringResource(R.string.mix_artist_sub)
+
+                val mixCards = remember(s, discoveryTitle, discoverySub, albumMixTitle, albumMixSub, genreMixSub, artistMixSub) {
+                    buildList {
+                        add(
+                            HomeMixCardSpec(
+                                key = "random",
+                                title = discoveryTitle,
+                                subtitle = discoverySub,
+                                tintFactor = 0.28f,
+                                coverArtId = s.random.firstOrNull()?.coverArtId,
+                                kind = "random",
+                            ),
+                        )
+                        add(
+                            HomeMixCardSpec(
+                                key = "albums",
+                                title = albumMixTitle,
+                                subtitle = albumMixSub,
+                                tintFactor = 0.20f,
+                                coverArtId = s.random.getOrNull(1)?.coverArtId ?: s.newest.firstOrNull()?.coverArtId,
+                                kind = "albums",
+                            ),
+                        )
+                        s.topGenres.take(2).forEachIndexed { idx, genre ->
+                            add(
+                                HomeMixCardSpec(
+                                    key = "genre-${genre.name}",
+                                    title = genre.name,
+                                    subtitle = genreMixSub,
+                                    tintFactor = if (idx == 0) 0.24f else 0.16f,
+                                    kind = "genre",
+                                    genre = genre.name,
+                                ),
+                            )
+                        }
+                        s.topArtists.take(2).forEachIndexed { idx, artist ->
+                            add(
+                                HomeMixCardSpec(
+                                    key = "artist-${artist.id}",
+                                    title = artist.name,
+                                    subtitle = artistMixSub,
+                                    tintFactor = if (idx == 0) 0.22f else 0.15f,
+                                    coverArtId = artist.coverArtId,
+                                    kind = "artist",
+                                    id = artist.id,
+                                ),
+                            )
+                        }
+                    }
+                }
+
+                LazyColumn(
+                    contentPadding = PaddingValues(top = topInset + 8.dp, bottom = 186.dp),
+                    verticalArrangement = Arrangement.spacedBy(26.dp),
+                ) {
+                    item {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text(
+                                stringResource(R.string.section_mixes),
+                                color = colors.ink,
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                            )
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                items(mixCards, key = { it.key }) { spec ->
+                                    MixHeroCard(
+                                        spec = spec,
+                                        container = container,
+                                        config = config,
+                                        busy = busyMixKey == spec.key,
+                                        onClick = { playMix(spec) },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    if (s.topArtists.isNotEmpty()) {
+                        item {
+                            TopArtistsCarousel(
+                                title = stringResource(R.string.section_top_artists),
+                                artists = s.topArtists,
+                                container = container,
+                                config = config,
+                                onOpenArtist = onOpenArtist,
+                            )
+                        }
+                    }
+                    if (s.recent.isNotEmpty()) {
+                        item {
+                            AlbumCarousel(
+                                title = stringResource(R.string.section_recently_played),
+                                albums = s.recent,
+                                container = container,
+                                config = config,
+                                onOpenAlbum = onOpenAlbum,
+                                edgeToEdge = true,
+                            )
+                        }
+                    }
+                    if (randomAlbums.isNotEmpty()) {
+                        item {
+                            AlbumCarousel(
+                                title = stringResource(R.string.section_random_albums),
+                                albums = randomAlbums,
+                                container = container,
+                                config = config,
+                                onOpenAlbum = onOpenAlbum,
+                                edgeToEdge = true,
+                                trailingAction = {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(colors.surfaceElevated.copy(alpha = 0.85f))
+                                            .border(1.dp, colors.border.copy(alpha = 0.45f), CircleShape)
+                                            .bounceClickable(pressedScale = 0.92f) {
+                                                if (!rerolling) {
+                                                    rerolling = true
+                                                    scope.launch {
+                                                        runCatching { container.api.getAlbums(config, kind = "random", size = 14) }
+                                                            .onSuccess { if (it.isNotEmpty()) randomAlbums = it }
+                                                        rerolling = false
+                                                    }
+                                                }
+                                            }
+                                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                                    ) {
+                                        if (rerolling) {
+                                            CircularProgressIndicator(
+                                                color = colors.accentStrong,
+                                                strokeWidth = 2.dp,
+                                                modifier = Modifier.size(13.dp),
+                                            )
+                                        } else {
+                                            Icon(
+                                                Icons.Default.Refresh,
+                                                contentDescription = stringResource(R.string.action_reroll),
+                                                tint = colors.accentStrong,
+                                                modifier = Modifier.size(14.dp),
+                                            )
+                                        }
+                                        Text(
+                                            stringResource(R.string.action_reroll),
+                                            color = colors.inkMuted,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Medium,
+                                        )
+                                    }
+                                },
+                            )
+                        }
+                    }
+                    if (s.newest.isNotEmpty()) {
+                        item {
+                            AlbumCarousel(
+                                title = stringResource(R.string.section_recently_added),
+                                albums = s.newest,
+                                container = container,
+                                config = config,
+                                onOpenAlbum = onOpenAlbum,
+                                edgeToEdge = true,
+                            )
+                        }
+                    }
+                    if (s.frequent.isNotEmpty()) {
+                        item {
+                            AlbumCarousel(
+                                title = stringResource(R.string.section_most_played),
+                                albums = s.frequent,
+                                container = container,
+                                config = config,
+                                onOpenAlbum = onOpenAlbum,
+                                edgeToEdge = true,
+                            )
+                        }
+                    }
+                    if (s.topGenres.isNotEmpty()) {
+                        item {
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                items(s.topGenres, key = { it.name }) { genre ->
+                                    Text(
+                                        genre.name,
+                                        color = colors.inkMuted,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(colors.surfaceElevated.copy(alpha = 0.72f))
+                                            .border(1.dp, colors.border.copy(alpha = 0.42f), CircleShape)
+                                            .bounceClickable(pressedScale = 0.94f) { onOpenGenre(genre.name) }
+                                            .padding(horizontal = 14.dp, vertical = 7.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    if (s.recent.isEmpty() && s.newest.isEmpty() && randomAlbums.isEmpty()) {
+                        item {
+                            Text(
+                                emptyLibMsg,
+                                color = colors.inkMuted,
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -727,31 +1277,48 @@ private fun AlbumCarousel(
     container: SarauAppContainer,
     config: SarauConfig,
     onOpenAlbum: (String) -> Unit,
+    edgeToEdge: Boolean = false,
+    trailingAction: (@Composable () -> Unit)? = null,
 ) {
     val colors = LocalSarauColors.current
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(title, color = colors.ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    val horizontalPad = if (edgeToEdge) 16.dp else 0.dp
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = horizontalPad),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(title, color = colors.ink, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+            trailingAction?.invoke()
+        }
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = horizontalPad),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
             items(albums, key = { it.id }) { album ->
+                val shape = RoundedCornerShape(14.dp)
                 Column(
                     modifier = Modifier
-                        .width(142.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .width(174.dp)
+                        .clip(shape)
                         .bounceClickable(pressedScale = 0.96f) { onOpenAlbum(album.id) },
                 ) {
                     AsyncImage(
-                        model = rememberCoverRequest(container.api.coverUrl(config, album.coverArtId, 320)),
+                        model = rememberCoverRequest(container.api.coverUrl(config, album.coverArtId, 480)),
                         contentDescription = album.name,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .fillMaxWidth()
                             .aspectRatio(1f)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(colors.surfaceElevated),
+                            .clip(shape)
+                            .background(colors.surfaceElevated)
+                            .border(1.dp, colors.border.copy(alpha = 0.28f), shape),
                     )
-                    Spacer(Modifier.height(6.dp))
-                    Text(album.name, color = colors.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(album.artist, color = colors.inkMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Spacer(Modifier.height(8.dp))
+                    Text(album.name, color = colors.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(album.artist, color = colors.inkMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -774,37 +1341,47 @@ private fun AlbumCatalogGrid(
     albums: List<Album>,
     container: SarauAppContainer,
     config: SarauConfig,
+    columns: Int = 2,
+    topPadding: androidx.compose.ui.unit.Dp = 6.dp,
+    headerContent: (@Composable () -> Unit)? = null,
     onOpenAlbum: (String) -> Unit,
 ) {
     val colors = LocalSarauColors.current
+    val coverSize = if (columns <= 2) 600 else 400
+    val shape = RoundedCornerShape(14.dp)
     LazyVerticalGrid(
-        columns = GridCells.Fixed(3),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 180.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp),
+        columns = GridCells.Fixed(columns),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = topPadding, bottom = 186.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (columns <= 2) 14.dp else 12.dp),
+        verticalArrangement = Arrangement.spacedBy(if (columns <= 2) 20.dp else 18.dp),
     ) {
+        if (headerContent != null) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                headerContent()
+            }
+        }
         items(albums, key = { it.id }) { album ->
             Column(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(shape)
                     .bounceClickable(pressedScale = 0.96f) { onOpenAlbum(album.id) },
             ) {
                 AsyncImage(
-                    model = rememberCoverRequest(container.api.coverUrl(config, album.coverArtId, 360)),
+                    model = rememberCoverRequest(container.api.coverUrl(config, album.coverArtId, coverSize)),
                     contentDescription = album.name,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
                         .fillMaxWidth()
                         .aspectRatio(1f)
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(shape)
                         .background(colors.surfaceElevated)
-                        .border(1.dp, colors.border.copy(alpha = 0.35f), RoundedCornerShape(10.dp)),
+                        .border(1.dp, colors.border.copy(alpha = 0.30f), shape),
                 )
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(7.dp))
                 Text(
                     album.name,
                     color = colors.ink,
-                    fontSize = 12.sp,
+                    fontSize = if (columns <= 2) 14.sp else 12.sp,
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -812,7 +1389,7 @@ private fun AlbumCatalogGrid(
                 Text(
                     album.artist,
                     color = colors.inkMuted,
-                    fontSize = 11.sp,
+                    fontSize = if (columns <= 2) 12.sp else 11.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -820,7 +1397,7 @@ private fun AlbumCatalogGrid(
                     Text(
                         album.year.toString(),
                         color = colors.inkSubtle,
-                        fontSize = 10.sp,
+                        fontSize = if (columns <= 2) 11.sp else 10.sp,
                         fontFamily = FontFamily.Monospace,
                         maxLines = 1,
                     )
@@ -831,11 +1408,19 @@ private fun AlbumCatalogGrid(
 }
 
 @Composable
-private fun AlbumsTab(container: SarauAppContainer, config: SarauConfig, onOpenAlbum: (String) -> Unit) {
+private fun AlbumsTab(
+    container: SarauAppContainer,
+    config: SarauConfig,
+    topInset: androidx.compose.ui.unit.Dp,
+    onOpenAlbum: (String) -> Unit,
+) {
     val colors = LocalSarauColors.current
+    val scope = rememberCoroutineScope()
     var sortKind by remember { mutableStateOf("by_year_desc") }
+    var gridColumns by remember { mutableStateOf(2) }
     var albums by remember { mutableStateOf<List<Album>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
+    var mixing by remember { mutableStateOf(false) }
 
     LaunchedEffect(config.hubUrl, config.authToken, sortKind) {
         loading = true
@@ -844,11 +1429,77 @@ private fun AlbumsTab(container: SarauAppContainer, config: SarauConfig, onOpenA
         loading = false
     }
 
-    Column(modifier = Modifier.fillMaxSize()) {
+    val controlsHeader: @Composable () -> Unit = {
         LazyRow(
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
+            item {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(lerp(colors.surfaceElevated, colors.accent, 0.24f))
+                        .border(1.dp, colors.accent.copy(alpha = 0.55f), CircleShape)
+                        .bounceClickable(pressedScale = 0.94f) {
+                            if (!mixing) {
+                                mixing = true
+                                scope.launch {
+                                    runCatching { container.api.getMix(config, kind = "albums", size = 40) }
+                                        .onSuccess { if (it.tracks.isNotEmpty()) container.playTracks(it.tracks, 0) }
+                                    mixing = false
+                                }
+                            }
+                        }
+                        .padding(horizontal = 13.dp, vertical = 7.dp),
+                ) {
+                    if (mixing) {
+                        CircularProgressIndicator(color = colors.accentStrong, strokeWidth = 2.dp, modifier = Modifier.size(13.dp))
+                    } else {
+                        Icon(
+                            Icons.Default.AutoAwesome,
+                            contentDescription = null,
+                            tint = colors.accentStrong,
+                            modifier = Modifier.size(14.dp),
+                        )
+                    }
+                    Text(
+                        stringResource(R.string.action_mix),
+                        color = colors.accentStrong,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+            item {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(colors.surfaceElevated.copy(alpha = 0.85f))
+                        .border(1.dp, colors.border.copy(alpha = 0.45f), CircleShape)
+                        .bounceClickable(pressedScale = 0.94f) { gridColumns = if (gridColumns == 2) 3 else 2 }
+                        .padding(horizontal = 11.dp, vertical = 7.dp),
+                ) {
+                    Icon(
+                        if (gridColumns == 2) Icons.Default.GridView else Icons.Default.ViewModule,
+                        contentDescription = stringResource(R.string.action_grid_density),
+                        tint = colors.inkMuted,
+                        modifier = Modifier.size(14.dp),
+                    )
+                    Text(
+                        "${gridColumns}×",
+                        color = colors.inkMuted,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
+            }
             items(ALBUM_SORT_OPTIONS, key = { it.first }) { (kind, label) ->
                 val selected = sortKind == kind
                 Text(
@@ -869,19 +1520,52 @@ private fun AlbumsTab(container: SarauAppContainer, config: SarauConfig, onOpenA
                 )
             }
         }
+    }
 
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    colorStops = arrayOf(
+                        0f to lerp(colors.bg, colors.accent, 0.12f),
+                        0.26f to colors.bg,
+                        1f to colors.bg,
+                    ),
+                ),
+            ),
+    ) {
         if (loading) {
-            LoadingBox()
+            Column(modifier = Modifier.fillMaxSize().padding(top = topInset + 4.dp, start = 16.dp, end = 16.dp)) {
+                controlsHeader()
+                LoadingBox()
+            }
         } else if (albums.isEmpty()) {
-            MessageBox("Nenhum álbum encontrado.")
+            Column(modifier = Modifier.fillMaxSize().padding(top = topInset + 4.dp, start = 16.dp, end = 16.dp)) {
+                controlsHeader()
+                MessageBox("Nenhum álbum encontrado.")
+            }
         } else {
-            AlbumCatalogGrid(albums = albums, container = container, config = config, onOpenAlbum = onOpenAlbum)
+            AlbumCatalogGrid(
+                albums = albums,
+                container = container,
+                config = config,
+                columns = gridColumns,
+                topPadding = topInset + 4.dp,
+                headerContent = controlsHeader,
+                onOpenAlbum = onOpenAlbum,
+            )
         }
     }
 }
 
 @Composable
-private fun ArtistsTab(container: SarauAppContainer, config: SarauConfig, onOpenArtist: (String) -> Unit) {
+private fun ArtistsTab(
+    container: SarauAppContainer,
+    config: SarauConfig,
+    topInset: androidx.compose.ui.unit.Dp,
+    onOpenArtist: (String) -> Unit,
+) {
     val colors = LocalSarauColors.current
     var artists by remember { mutableStateOf<List<Artist>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
@@ -899,7 +1583,7 @@ private fun ArtistsTab(container: SarauAppContainer, config: SarauConfig, onOpen
         else -> {
             LazyVerticalGrid(
                 columns = GridCells.Fixed(3),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 180.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = topInset + 8.dp, bottom = 186.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(18.dp),
             ) {
@@ -918,7 +1602,7 @@ private fun ArtistsTab(container: SarauAppContainer, config: SarauConfig, onOpen
                                 contentDescription = artist.name,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
-                                    .fillMaxWidth(0.9f)
+                                    .fillMaxWidth(0.94f)
                                     .aspectRatio(1f)
                                     .clip(CircleShape)
                                     .background(colors.surfaceElevated)
@@ -927,7 +1611,7 @@ private fun ArtistsTab(container: SarauAppContainer, config: SarauConfig, onOpen
                         } else {
                             Box(
                                 modifier = Modifier
-                                    .fillMaxWidth(0.9f)
+                                    .fillMaxWidth(0.94f)
                                     .aspectRatio(1f)
                                     .clip(CircleShape)
                                     .background(lerp(colors.surfaceElevated, colors.accent, 0.14f))
@@ -966,10 +1650,17 @@ private fun ArtistsTab(container: SarauAppContainer, config: SarauConfig, onOpen
 }
 
 @Composable
-private fun GenresTab(container: SarauAppContainer, config: SarauConfig, onOpenGenre: (String) -> Unit) {
+private fun GenresTab(
+    container: SarauAppContainer,
+    config: SarauConfig,
+    topInset: androidx.compose.ui.unit.Dp,
+    onOpenGenre: (String) -> Unit,
+) {
     val colors = LocalSarauColors.current
+    val scope = rememberCoroutineScope()
     var genres by remember { mutableStateOf<List<Genre>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
+    var busyGenre by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(config.hubUrl, config.authToken) {
         loading = true
@@ -984,35 +1675,91 @@ private fun GenresTab(container: SarauAppContainer, config: SarauConfig, onOpenG
         else -> {
             LazyVerticalGrid(
                 columns = GridCells.Fixed(2),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 180.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = topInset + 8.dp, bottom = 186.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 items(genres, key = { it.name }) { genre ->
+                    val isBusy = busyGenre == genre.name
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(lerp(colors.surfaceElevated, colors.accent, 0.08f))
-                            .border(1.dp, colors.border.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(
+                                        lerp(colors.surfaceElevated, colors.accent, 0.14f),
+                                        lerp(colors.surface, colors.accent, 0.05f),
+                                    ),
+                                ),
+                            )
+                            .border(1.dp, colors.border.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
                             .bounceClickable(pressedScale = 0.96f) { onOpenGenre(genre.name) }
-                            .padding(horizontal = 16.dp, vertical = 18.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                            .padding(horizontal = 14.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Text(
-                            genre.name,
-                            color = colors.ink,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            "${genre.albumCount} álbuns · ${genre.songCount} faixas",
-                            color = colors.inkMuted,
-                            fontSize = 11.sp,
-                            maxLines = 1,
-                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(
+                                genre.name,
+                                color = colors.ink,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                "${genre.albumCount} álbuns · ${genre.songCount} faixas",
+                                color = colors.inkMuted,
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End,
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(colors.accent.copy(alpha = 0.20f))
+                                    .border(1.dp, colors.accent.copy(alpha = 0.42f), CircleShape)
+                                    .clickable {
+                                        if (!isBusy) {
+                                            busyGenre = genre.name
+                                            scope.launch {
+                                                runCatching {
+                                                    container.api.getMix(config, kind = "genre", genre = genre.name, size = 40)
+                                                }.onSuccess { if (it.tracks.isNotEmpty()) container.playTracks(it.tracks, 0) }
+                                                busyGenre = null
+                                            }
+                                        }
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                            ) {
+                                if (isBusy) {
+                                    CircularProgressIndicator(
+                                        color = colors.accentStrong,
+                                        strokeWidth = 2.dp,
+                                        modifier = Modifier.size(11.dp),
+                                    )
+                                } else {
+                                    Icon(
+                                        Icons.Default.AutoAwesome,
+                                        contentDescription = null,
+                                        tint = colors.accentStrong,
+                                        modifier = Modifier.size(12.dp),
+                                    )
+                                }
+                                Text(
+                                    stringResource(R.string.action_mix),
+                                    color = colors.accentStrong,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -1025,11 +1772,14 @@ private fun GenreDetailScreen(
     container: SarauAppContainer,
     config: SarauConfig,
     genreName: String,
+    topInset: androidx.compose.ui.unit.Dp,
     onOpenAlbum: (String) -> Unit,
 ) {
     val colors = LocalSarauColors.current
+    val scope = rememberCoroutineScope()
     var albums by remember(genreName) { mutableStateOf<List<Album>>(emptyList()) }
     var loading by remember(genreName) { mutableStateOf(true) }
+    var mixing by remember(genreName) { mutableStateOf(false) }
 
     LaunchedEffect(genreName, config.hubUrl) {
         loading = true
@@ -1038,17 +1788,66 @@ private fun GenreDetailScreen(
         loading = false
     }
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
-            Text(genreName, color = colors.ink, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
-            if (!loading) {
-                Text("${albums.size} álbuns", color = colors.inkMuted, fontSize = 12.sp)
-            }
-        }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    colorStops = arrayOf(
+                        0f to lerp(colors.bg, colors.accent, 0.22f),
+                        0.28f to colors.bg,
+                        1f to colors.bg,
+                    ),
+                ),
+            ),
+    ) {
         when {
             loading -> LoadingBox()
             albums.isEmpty() -> MessageBox("Nenhum álbum neste gênero.")
-            else -> AlbumCatalogGrid(albums = albums, container = container, config = config, onOpenAlbum = onOpenAlbum)
+            else -> AlbumCatalogGrid(
+                albums = albums,
+                container = container,
+                config = config,
+                columns = 2,
+                topPadding = topInset + 4.dp,
+                headerContent = {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(genreName, color = colors.ink, fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
+                            Text("${albums.size} álbuns", color = colors.inkMuted, fontSize = 13.sp)
+                        }
+                        Button(
+                            enabled = !mixing,
+                            onClick = {
+                                mixing = true
+                                scope.launch {
+                                    runCatching {
+                                        container.api.getMix(config, kind = "genre", genre = genreName, size = 40)
+                                    }.onSuccess { if (it.tracks.isNotEmpty()) container.playTracks(it.tracks, 0) }
+                                    mixing = false
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.accentInk),
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                        ) {
+                            if (mixing) {
+                                CircularProgressIndicator(color = colors.accentInk, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+                            } else {
+                                Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                            }
+                            Spacer(Modifier.width(6.dp))
+                            Text(stringResource(R.string.action_mix))
+                        }
+                    }
+                },
+                onOpenAlbum = onOpenAlbum,
+            )
         }
     }
 }
@@ -1057,6 +1856,7 @@ private fun GenreDetailScreen(
 private fun SearchTab(
     container: SarauAppContainer,
     config: SarauConfig,
+    topInset: androidx.compose.ui.unit.Dp,
     onOpenAlbum: (String) -> Unit,
     onOpenArtist: (String) -> Unit,
 ) {
@@ -1073,12 +1873,17 @@ private fun SearchTab(
         runCatching { container.api.search(config, q) }.onSuccess { results = it }
     }
 
-    Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(top = topInset + 8.dp, start = 16.dp, end = 16.dp),
+    ) {
         OutlinedTextField(
             value = query,
             onValueChange = { query = it },
             placeholder = { Text("Artistas, álbuns ou faixas...", color = colors.inkSubtle) },
             singleLine = true,
+            shape = RoundedCornerShape(14.dp),
             colors = OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = colors.accent,
                 focusedLabelColor = colors.accentStrong,
@@ -1093,7 +1898,7 @@ private fun SearchTab(
         val data = results
         if (data != null) {
             LazyColumn(
-                contentPadding = PaddingValues(bottom = 180.dp),
+                contentPadding = PaddingValues(bottom = 186.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 if (data.artists.isNotEmpty()) {
@@ -1134,11 +1939,16 @@ private fun ArtistDetailScreen(
     container: SarauAppContainer,
     config: SarauConfig,
     id: String,
+    topInset: androidx.compose.ui.unit.Dp,
     onOpenAlbum: (String) -> Unit,
 ) {
     val colors = LocalSarauColors.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var detail by remember { mutableStateOf<ArtistDetail?>(null) }
     var loading by remember { mutableStateOf(true) }
+    var mixing by remember(id) { mutableStateOf(false) }
+    var targetGlow by remember(id) { mutableStateOf(colors.accent) }
 
     LaunchedEffect(id) {
         loading = true
@@ -1146,32 +1956,83 @@ private fun ArtistDetailScreen(
         loading = false
     }
 
+    LaunchedEffect(detail?.artist?.coverArtId) {
+        val coverId = detail?.artist?.coverArtId ?: return@LaunchedEffect
+        val coverUrl = container.api.coverUrl(config, coverId, 160) ?: return@LaunchedEffect
+        DynamicTintExtractor.extractAccent(context, coverUrl)?.let { targetGlow = it }
+    }
+
+    val animatedGlow by animateColorAsState(
+        targetValue = targetGlow,
+        animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
+        label = "artistGlow",
+    )
+
     if (loading) {
         LoadingBox()
     } else {
         val d = detail ?: return MessageBox("Artista não encontrado.")
         LazyColumn(
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 180.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp),
+            contentPadding = PaddingValues(bottom = 186.dp),
+            verticalArrangement = Arrangement.spacedBy(22.dp),
         ) {
             item {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(lerp(colors.bg, animatedGlow, 0.30f), colors.bg),
+                            ),
+                        )
+                        .padding(top = topInset + 8.dp, start = 16.dp, end = 16.dp, bottom = 8.dp),
+                ) {
                     AsyncImage(
-                        model = container.api.coverUrl(config, d.artist.coverArtId, 400),
+                        model = rememberCoverRequest(container.api.coverUrl(config, d.artist.coverArtId, 520)),
                         contentDescription = d.artist.name,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
-                            .size(140.dp)
+                            .size(172.dp)
+                            .shadow(
+                                elevation = 20.dp,
+                                shape = CircleShape,
+                                ambientColor = animatedGlow.copy(alpha = 0.42f),
+                                spotColor = animatedGlow.copy(alpha = 0.42f),
+                            )
                             .clip(CircleShape)
                             .background(colors.surfaceElevated),
                     )
-                    Spacer(Modifier.height(12.dp))
-                    Text(d.artist.name, color = colors.ink, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(14.dp))
+                    Text(d.artist.name, color = colors.ink, fontSize = 26.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
                     Text("${d.albums.size} álbuns", color = colors.inkMuted, fontSize = 13.sp)
+                    Spacer(Modifier.height(14.dp))
+                    Button(
+                        enabled = !mixing,
+                        onClick = {
+                            mixing = true
+                            scope.launch {
+                                runCatching {
+                                    container.api.getMix(config, kind = "artist", id = d.artist.id, size = 40)
+                                }.onSuccess { if (it.tracks.isNotEmpty()) container.playTracks(it.tracks, 0) }
+                                mixing = false
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.accentInk),
+                        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
+                    ) {
+                        if (mixing) {
+                            CircularProgressIndicator(color = colors.accentInk, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+                        } else {
+                            Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(17.dp))
+                        }
+                        Spacer(Modifier.width(7.dp))
+                        Text(stringResource(R.string.action_mix))
+                    }
                 }
             }
             item {
-                AlbumCarousel("Discografia", d.albums, container, config, onOpenAlbum)
+                AlbumCarousel("Discografia", d.albums, container, config, onOpenAlbum, edgeToEdge = true)
             }
         }
     }
@@ -1182,6 +2043,7 @@ private fun AlbumDetailScreen(
     container: SarauAppContainer,
     config: SarauConfig,
     id: String,
+    topInset: androidx.compose.ui.unit.Dp,
     onOpenArtist: (String) -> Unit,
 ) {
     val colors = LocalSarauColors.current
@@ -1190,6 +2052,7 @@ private fun AlbumDetailScreen(
     var detail by remember { mutableStateOf<AlbumDetail?>(null) }
     var starred by remember(id) { mutableStateOf(false) }
     var loading by remember { mutableStateOf(true) }
+    var mixing by remember(id) { mutableStateOf(false) }
     var targetGlow by remember(id) { mutableStateOf(colors.accent) }
 
     LaunchedEffect(id) {
@@ -1219,7 +2082,7 @@ private fun AlbumDetailScreen(
     } else {
         val d = detail ?: return MessageBox("Álbum não encontrado.")
         LazyColumn(
-            contentPadding = PaddingValues(bottom = 180.dp),
+            contentPadding = PaddingValues(bottom = 186.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             item {
@@ -1229,30 +2092,30 @@ private fun AlbumDetailScreen(
                         .fillMaxWidth()
                         .background(
                             Brush.verticalGradient(
-                                listOf(lerp(colors.bg, animatedGlow, 0.28f), colors.bg)
-                            )
+                                listOf(lerp(colors.bg, animatedGlow, 0.34f), colors.bg),
+                            ),
                         )
-                        .padding(horizontal = 16.dp, vertical = 16.dp),
+                        .padding(top = topInset + 4.dp, start = 16.dp, end = 16.dp, bottom = 14.dp),
                 ) {
                     AsyncImage(
                         model = rememberCoverRequest(container.api.coverUrl(config, d.album.coverArtId, 1000)),
                         contentDescription = d.album.name,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
-                            .fillMaxWidth(0.84f)
-                            .widthIn(max = 360.dp)
+                            .fillMaxWidth(0.90f)
+                            .widthIn(max = 390.dp)
                             .aspectRatio(1f)
                             .shadow(
-                                elevation = 20.dp,
-                                shape = RoundedCornerShape(18.dp),
-                                ambientColor = animatedGlow.copy(alpha = 0.45f),
-                                spotColor = animatedGlow.copy(alpha = 0.45f),
+                                elevation = 24.dp,
+                                shape = RoundedCornerShape(20.dp),
+                                ambientColor = animatedGlow.copy(alpha = 0.48f),
+                                spotColor = animatedGlow.copy(alpha = 0.48f),
                             )
-                            .clip(RoundedCornerShape(18.dp))
+                            .clip(RoundedCornerShape(20.dp))
                             .background(colors.surfaceElevated),
                     )
                     Spacer(Modifier.height(18.dp))
-                    Text(d.album.name, color = colors.ink, fontSize = 23.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+                    Text(d.album.name, color = colors.ink, fontSize = 24.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
                     Text(
                         d.album.artist,
                         color = colors.inkMuted,
@@ -1262,33 +2125,61 @@ private fun AlbumDetailScreen(
                         },
                     )
                     Spacer(Modifier.height(14.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Button(
                             onClick = { container.playTracks(d.tracks, 0) },
                             colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.accentInk),
+                            contentPadding = PaddingValues(horizontal = 15.dp, vertical = 10.dp),
                         ) {
-                            Icon(Icons.Default.PlayArrow, contentDescription = null)
-                            Spacer(Modifier.width(6.dp))
-                            Text("Tocar")
+                            Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text(stringResource(R.string.action_play), maxLines = 1)
                         }
-                        OutlinedButton(onClick = {
-                            if (d.tracks.isNotEmpty()) {
-                                container.sendCommand(ClientCommand.SetShuffle(true))
-                                container.playTracks(d.tracks, d.tracks.indices.random())
-                            }
-                        }) {
-                            Icon(Icons.Default.Shuffle, contentDescription = null)
-                            Spacer(Modifier.width(6.dp))
-                            Text("Aleatório")
+                        OutlinedButton(
+                            onClick = {
+                                if (d.tracks.isNotEmpty()) {
+                                    container.sendCommand(ClientCommand.SetShuffle(true))
+                                    container.playTracks(d.tracks, d.tracks.indices.random())
+                                }
+                            },
+                            contentPadding = PaddingValues(horizontal = 13.dp, vertical = 10.dp),
+                        ) {
+                            Icon(Icons.Default.Shuffle, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text(stringResource(R.string.action_shuffle), maxLines = 1)
                         }
-                        IconButton(onClick = {
-                            val next = !starred
-                            starred = next
-                            scope.launch {
-                                runCatching { container.api.setStarred(config, d.album.id, next) }
-                                    .onFailure { starred = !next }
+                        OutlinedButton(
+                            enabled = !mixing,
+                            onClick = {
+                                mixing = true
+                                scope.launch {
+                                    runCatching {
+                                        container.api.getMix(config, kind = "album", id = d.album.id, size = 40)
+                                    }.onSuccess { if (it.tracks.isNotEmpty()) container.playTracks(it.tracks, 0) }
+                                    mixing = false
+                                }
+                            },
+                            contentPadding = PaddingValues(horizontal = 13.dp, vertical = 10.dp),
+                        ) {
+                            if (mixing) {
+                                CircularProgressIndicator(color = colors.accentStrong, strokeWidth = 2.dp, modifier = Modifier.size(15.dp))
+                            } else {
+                                Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(15.dp))
                             }
-                        }) {
+                            Spacer(Modifier.width(5.dp))
+                            Text(stringResource(R.string.action_mix), maxLines = 1)
+                        }
+                        IconButton(
+                            onClick = {
+                                val next = !starred
+                                starred = next
+                                scope.launch {
+                                    runCatching { container.api.setStarred(config, d.album.id, next) }
+                                        .onFailure { starred = !next }
+                                }
+                            },
+                            modifier = Modifier.size(40.dp),
+                        ) {
                             Icon(
                                 if (starred) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                                 contentDescription = "Favoritar álbum",
@@ -1296,7 +2187,7 @@ private fun AlbumDetailScreen(
                             )
                         }
                     }
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(6.dp))
                 }
             }
             itemsIndexed(d.tracks, key = { idx, t -> "${t.id}-$idx" }) { idx, track ->
@@ -1711,7 +2602,7 @@ private fun NowPlayingFullScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 14.dp, vertical = 6.dp),
+                .padding(horizontal = 12.dp, vertical = 6.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
@@ -1835,6 +2726,12 @@ private fun NowPlayingFullScreen(
                                         rotationZ = (coverDragX.value / 48f).coerceIn(-5f, 5f)
                                         alpha = (1f - kotlin.math.abs(coverDragX.value) / 950f).coerceIn(0.68f, 1f)
                                     }
+                                    .shadow(
+                                        elevation = 24.dp,
+                                        shape = RoundedCornerShape(22.dp),
+                                        ambientColor = colors.accent.copy(alpha = 0.40f),
+                                        spotColor = colors.accent.copy(alpha = 0.40f),
+                                    )
                                     .clip(RoundedCornerShape(22.dp))
                                     .background(colors.surfaceElevated),
                             )

@@ -10,6 +10,7 @@ import app.sarau.model.Genre
 import app.sarau.model.HealthResponse
 import app.sarau.model.HomeShelf
 import app.sarau.model.Lyrics
+import app.sarau.model.MixPlaylist
 import app.sarau.model.Playlist
 import app.sarau.model.PlaylistDetail
 import app.sarau.model.SearchResults
@@ -73,6 +74,26 @@ class SarauApi(
     }
 
     suspend fun getHome(config: SarauConfig): HomeShelf = getJson(config, "/api/library/home")
+
+    suspend fun getMix(
+        config: SarauConfig,
+        kind: String = "random",
+        id: String? = null,
+        genre: String? = null,
+        fromYear: Int? = null,
+        toYear: Int? = null,
+        size: Int = 40,
+    ): MixPlaylist {
+        val params = buildList {
+            add("kind=${enc(kind)}")
+            add("size=$size")
+            if (!id.isNullOrBlank()) add("id=${enc(id)}")
+            if (!genre.isNullOrBlank()) add("genre=${enc(genre)}")
+            if (fromYear != null) add("from_year=$fromYear")
+            if (toYear != null) add("to_year=$toYear")
+        }.joinToString("&")
+        return getJson(config, "/api/library/mix?$params")
+    }
 
     suspend fun getAlbums(
         config: SarauConfig,

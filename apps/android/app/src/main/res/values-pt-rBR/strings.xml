@@ -47,4 +47,22 @@
     <string name="settings_alexa_title">Alexa Direta</string>
     <string name="settings_alexa_signin">Entrar com Amazon</string>
     <string name="settings_alexa_sync">Sincronizar Echos</string>
+
+    <!-- Home & Mixes -->
+    <string name="section_mixes">Mixes para você</string>
+    <string name="mix_discovery">Descoberta</string>
+    <string name="mix_discovery_sub">Faixas sortidas da biblioteca</string>
+    <string name="mix_albums">Mix de álbuns</string>
+    <string name="mix_albums_sub">8 álbuns aleatórios</string>
+    <string name="mix_genre_sub">Mix de gênero</string>
+    <string name="mix_artist_sub">Artista e similares</string>
+    <string name="section_top_artists">Artistas mais ouvidos</string>
+    <string name="section_recently_played">Tocados recentemente</string>
+    <string name="section_random_albums">Álbuns aleatórios</string>
+    <string name="section_recently_added">Adicionados por último</string>
+    <string name="section_most_played">Mais ouvidos</string>
+    <string name="action_mix">Mix</string>
+    <string name="action_reroll">Sortear</string>
+    <string name="action_grid_density">Colunas da grade</string>
+    <string name="empty_library">Não foi possível carregar sua biblioteca agora.</string>
 </resources>

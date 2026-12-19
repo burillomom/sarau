@@ -253,12 +253,62 @@ impl OpenSubsonicClient {
     }
 
     pub async fn get_random_songs(&self, size: u32) -> Result<Vec<Track>, SubsonicError> {
+        self.get_random_songs_filtered(size, None, None, None).await
+    }
+
+    pub async fn get_random_songs_filtered(
+        &self,
+        size: u32,
+        genre: Option<&str>,
+        from_year: Option<u32>,
+        to_year: Option<u32>,
+    ) -> Result<Vec<Track>, SubsonicError> {
         let size_s = size.to_string();
-        let resp: RandomSongsEnvelope = self
-            .get_json("getRandomSongs", &[("size", &size_s)])
-            .await?;
+        let from_s = from_year.map(|y| y.to_string());
+        let to_s = to_year.map(|y| y.to_string());
+        let mut params = vec![("size", size_s.as_str())];
+        if let Some(g) = genre.map(str::trim).filter(|g| !g.is_empty()) {
+            params.push(("genre", g));
+        }
+        if let Some(ref f) = from_s {
+            params.push(("fromYear", f.as_str()));
+        }
+        if let Some(ref t) = to_s {
+            params.push(("toYear", t.as_str()));
+        }
+        let resp: RandomSongsEnvelope = self.get_json("getRandomSongs", &params).await?;
         Ok(resp
             .random_songs
+            .map(|r| r.song.into_iter().map(Into::into).collect())
+            .unwrap_or_default())
+    }
+
+    pub async fn get_similar_songs2(
+        &self,
+        id: &str,
+        count: u32,
+    ) -> Result<Vec<Track>, SubsonicError> {
+        let count_s = count.to_string();
+        let resp: SimilarSongs2Envelope = self
+            .get_json("getSimilarSongs2", &[("id", id), ("count", &count_s)])
+            .await?;
+        Ok(resp
+            .similar_songs2
+            .map(|r| r.song.into_iter().map(Into::into).collect())
+            .unwrap_or_default())
+    }
+
+    pub async fn get_top_songs(
+        &self,
+        artist: &str,
+        count: u32,
+    ) -> Result<Vec<Track>, SubsonicError> {
+        let count_s = count.to_string();
+        let resp: TopSongsEnvelope = self
+            .get_json("getTopSongs", &[("artist", artist), ("count", &count_s)])
+            .await?;
+        Ok(resp
+            .top_songs
             .map(|r| r.song.into_iter().map(Into::into).collect())
             .unwrap_or_default())
     }
@@ -685,6 +735,18 @@ struct RandomSongsEnvelope {
 }
 
 #[derive(Debug, Deserialize)]
+struct SimilarSongs2Envelope {
+    #[serde(rename = "similarSongs2")]
+    similar_songs2: Option<RawRandomSongs>,
+}
+
+#[derive(Debug, Deserialize)]
+struct TopSongsEnvelope {
+    #[serde(rename = "topSongs")]
+    top_songs: Option<RawRandomSongs>,
+}
+
+#[derive(Debug, Deserialize)]
 struct RawRandomSongs {
     #[serde(default)]
     song: Vec<RawSong>,
@@ -1005,5 +1067,63 @@ mod tests {
         assert_eq!(genres[0].name, "Alternative");
         assert_eq!(genres[1].name, "Rock");
         assert_eq!(genres[2].name, "Jazz");
+    }
+
+    #[test]
+    fn builds_filtered_random_songs_url() {
+        let client =
+            OpenSubsonicClient::new("http://navidrome.example.local:4533", "demo", "secret")
+                .unwrap();
+        let url = client
+            .build_url(
+                "getRandomSongs",
+                &[
+                    ("size", "40"),
+                    ("genre", "Rock"),
+                    ("fromYear", "1990"),
+                    ("toYear", "1999"),
+                ],
+            )
+            .unwrap();
+        let query: std::collections::HashMap<_, _> = url.query_pairs().into_owned().collect();
+        assert_eq!(url.path(), "/rest/getRandomSongs.view");
+        assert_eq!(query.get("size").map(String::as_str), Some("40"));
+        assert_eq!(query.get("genre").map(String::as_str), Some("Rock"));
+        assert_eq!(query.get("fromYear").map(String::as_str), Some("1990"));
+        assert_eq!(query.get("toYear").map(String::as_str), Some("1999"));
+    }
+
+    #[test]
+    fn parses_similar_and_top_songs_fixtures() {
+        let similar_json = r#"{
+            "subsonic-response": {
+                "status": "ok",
+                "version": "1.16.1",
+                "similarSongs2": {
+                    "song": [{ "id": "t-1", "title": "Song A", "artist": "Artist X", "duration": 200 }]
+                }
+            }
+        }"#;
+        let top_json = r#"{
+            "subsonic-response": {
+                "status": "ok",
+                "version": "1.16.1",
+                "topSongs": {
+                    "song": [{ "id": "t-2", "title": "Song B", "artist": "Artist Y", "duration": 180 }]
+                }
+            }
+        }"#;
+        let sim: SimilarSongs2Envelope = parse_envelope(similar_json.as_bytes()).unwrap();
+        assert_eq!(sim.similar_songs2.unwrap().song[0].id, "t-1");
+        let top: TopSongsEnvelope = parse_envelope(top_json.as_bytes()).unwrap();
+        assert_eq!(top.top_songs.unwrap().song[0].id, "t-2");
+    }
+
+    #[test]
+    fn home_shelf_defaults_new_fields_when_absent() {
+        let json = r#"{"recent":[],"newest":[],"frequent":[],"random":[]}"#;
+        let shelf: crate::domain::HomeShelf = serde_json::from_str(json).unwrap();
+        assert!(shelf.top_artists.is_empty());
+        assert!(shelf.top_genres.is_empty());
     }
 }

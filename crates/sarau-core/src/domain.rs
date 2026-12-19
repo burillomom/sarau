@@ -139,6 +139,17 @@ pub struct HomeShelf {
     pub newest: Vec<Album>,
     pub frequent: Vec<Album>,
     pub random: Vec<Album>,
+    #[serde(default)]
+    pub top_artists: Vec<Artist>,
+    #[serde(default)]
+    pub top_genres: Vec<Genre>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MixPlaylist {
+    pub title: String,
+    pub subtitle: Option<String>,
+    pub tracks: Vec<Track>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

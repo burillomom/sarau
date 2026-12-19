@@ -116,6 +116,15 @@ data class HomeShelf(
     val newest: List<Album> = emptyList(),
     val frequent: List<Album> = emptyList(),
     val random: List<Album> = emptyList(),
+    @SerialName("top_artists") val topArtists: List<Artist> = emptyList(),
+    @SerialName("top_genres") val topGenres: List<Genre> = emptyList(),
+)
+
+@Serializable
+data class MixPlaylist(
+    val title: String,
+    val subtitle: String? = null,
+    val tracks: List<Track> = emptyList(),
 )
 
 @Serializable

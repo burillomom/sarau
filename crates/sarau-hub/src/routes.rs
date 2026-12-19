@@ -1,3 +1,5 @@
+use std::collections::{HashMap, HashSet};
+
 use axum::body::{to_bytes, Body};
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Path, Query, State};
@@ -8,10 +10,12 @@ use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, get, post};
 use axum::{Json, Router};
+use futures_util::future::join_all;
 use futures_util::{SinkExt, StreamExt};
+use rand::seq::SliceRandom;
 use sarau_core::{
-    AlbumListKind, ClientMessage, DeviceInfo, HomeShelf, Lyrics, ServerMessage, SubsonicError,
-    PROTOCOL_VERSION,
+    Album, AlbumListKind, Artist, ClientMessage, DeviceInfo, HomeShelf, Lyrics, MixPlaylist,
+    ServerMessage, SubsonicError, Track, PROTOCOL_VERSION,
 };
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
@@ -36,6 +40,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/ws", get(ws_handler))
         .route("/api/session", get(get_session))
         .route("/api/library/home", get(library_home))
+        .route("/api/library/mix", get(library_mix))
         .route("/api/library/albums", get(library_albums))
         .route("/api/library/albums/{id}", get(library_album_detail))
         .route("/api/library/artists", get(library_artists))
@@ -325,30 +330,368 @@ async fn library_home(
         return resp;
     }
 
-    let (recent, newest, frequent, random) = tokio::join!(
-        state.subsonic.get_album_list(AlbumListKind::Recent, 12, 0),
-        state.subsonic.get_album_list(AlbumListKind::Newest, 12, 0),
+    let (recent, newest, frequent, random, genres) = tokio::join!(
+        state.subsonic.get_album_list(AlbumListKind::Recent, 14, 0),
+        state.subsonic.get_album_list(AlbumListKind::Newest, 14, 0),
         state
             .subsonic
-            .get_album_list(AlbumListKind::Frequent, 12, 0),
-        state.subsonic.get_album_list(AlbumListKind::Random, 12, 0),
+            .get_album_list(AlbumListKind::Frequent, 30, 0),
+        state.subsonic.get_album_list(AlbumListKind::Random, 14, 0),
+        state.subsonic.get_genres(),
     );
 
-    let (recent, newest, frequent, random) = match (recent, newest, frequent, random) {
-        (Err(err), Err(_), Err(_), Err(_)) => return map_subsonic_error(err),
-        (r, n, f, rnd) => (
-            r.unwrap_or_default(),
-            n.unwrap_or_default(),
-            f.unwrap_or_default(),
-            rnd.unwrap_or_default(),
-        ),
-    };
+    let (recent, newest, mut frequent, random, genres) =
+        match (recent, newest, frequent, random, genres) {
+            (Err(err), Err(_), Err(_), Err(_), _) => return map_subsonic_error(err),
+            (r, n, f, rnd, g) => (
+                r.unwrap_or_default(),
+                n.unwrap_or_default(),
+                f.unwrap_or_default(),
+                rnd.unwrap_or_default(),
+                g.unwrap_or_default(),
+            ),
+        };
+
+    let top_artists = rank_top_artists(&frequent, &recent, 12);
+    frequent.truncate(14);
+    let top_genres = genres.into_iter().take(6).collect();
 
     Json(HomeShelf {
         recent,
         newest,
         frequent,
         random,
+        top_artists,
+        top_genres,
+    })
+    .into_response()
+}
+
+fn rank_top_artists(frequent: &[Album], recent: &[Album], limit: usize) -> Vec<Artist> {
+    struct Entry {
+        score: usize,
+        name: String,
+        cover_art_id: Option<String>,
+        album_count: u32,
+        starred: bool,
+    }
+
+    let mut scores: HashMap<String, Entry> = HashMap::new();
+    let mut record = |album: &Album, weight: usize| {
+        let Some(id) = album.artist_id.as_deref().filter(|s| !s.trim().is_empty()) else {
+            return;
+        };
+        let name = album.artist.trim();
+        if name.is_empty() || name.eq_ignore_ascii_case("unknown artist") {
+            return;
+        }
+        let entry = scores.entry(id.to_owned()).or_insert_with(|| Entry {
+            score: 0,
+            name: name.to_owned(),
+            cover_art_id: album.cover_art_id.clone(),
+            album_count: 0,
+            starred: false,
+        });
+        entry.score += weight;
+        entry.album_count = entry.album_count.saturating_add(1);
+        if entry.cover_art_id.is_none() {
+            entry.cover_art_id = album.cover_art_id.clone();
+        }
+    };
+
+    for (idx, album) in frequent.iter().enumerate() {
+        record(album, 30usize.saturating_sub(idx));
+    }
+    for (idx, album) in recent.iter().enumerate() {
+        record(album, 14usize.saturating_sub(idx));
+    }
+
+    let mut ranked: Vec<(String, Entry)> = scores.into_iter().collect();
+    ranked.sort_by(|a, b| {
+        b.1.score
+            .cmp(&a.1.score)
+            .then_with(|| a.1.name.to_lowercase().cmp(&b.1.name.to_lowercase()))
+    });
+
+    ranked
+        .into_iter()
+        .take(limit)
+        .map(|(id, e)| Artist {
+            id,
+            name: e.name,
+            album_count: e.album_count,
+            cover_art_id: e.cover_art_id,
+            starred: e.starred,
+        })
+        .collect()
+}
+
+fn dedup_and_shuffle(tracks: Vec<Track>, limit: usize) -> Vec<Track> {
+    let mut seen = HashSet::new();
+    let mut unique: Vec<Track> = tracks
+        .into_iter()
+        .filter(|t| seen.insert(t.id.clone()))
+        .collect();
+    unique.shuffle(&mut rand::thread_rng());
+    unique.truncate(limit);
+    unique
+}
+
+#[derive(Debug, Deserialize)]
+struct MixQuery {
+    kind: Option<String>,
+    id: Option<String>,
+    genre: Option<String>,
+    from_year: Option<u32>,
+    to_year: Option<u32>,
+    size: Option<u32>,
+    token: Option<String>,
+}
+
+async fn library_mix(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<MixQuery>,
+) -> Response {
+    if let Err(resp) = check_auth(&state, &headers, query.token.as_deref()) {
+        return resp;
+    }
+
+    let size = query.size.unwrap_or(40).clamp(5, 100);
+    let kind = query.kind.as_deref().unwrap_or("random").trim();
+
+    let (title, subtitle, tracks) = match kind {
+        "genre" => {
+            let Some(genre) = query
+                .genre
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            else {
+                return (
+                    StatusCode::BAD_REQUEST,
+                    Json(serde_json::json!({ "error": "genre is required" })),
+                )
+                    .into_response();
+            };
+            let mut pool = state
+                .subsonic
+                .get_random_songs_filtered(size, Some(genre), None, None)
+                .await
+                .unwrap_or_default();
+            if pool.len() < 5 {
+                if let Ok(albums) = state
+                    .subsonic
+                    .get_album_list_filtered(AlbumListKind::ByGenre, 8, 0, None, None, Some(genre))
+                    .await
+                {
+                    let details = join_all(
+                        albums
+                            .iter()
+                            .take(6)
+                            .map(|a| state.subsonic.get_album(&a.id)),
+                    )
+                    .await;
+                    for detail in details.into_iter().flatten() {
+                        pool.extend(detail.tracks);
+                    }
+                }
+            }
+            (
+                format!("{genre} Mix"),
+                Some("Genre mix".to_owned()),
+                dedup_and_shuffle(pool, size as usize),
+            )
+        }
+        "artist" => {
+            let Some(id) = query.id.as_deref().map(str::trim).filter(|s| !s.is_empty()) else {
+                return (
+                    StatusCode::BAD_REQUEST,
+                    Json(serde_json::json!({ "error": "id is required" })),
+                )
+                    .into_response();
+            };
+            let detail = match state.subsonic.get_artist(id).await {
+                Ok(d) => d,
+                Err(err) => return map_subsonic_error(err),
+            };
+            let (top, similar) = tokio::join!(
+                state.subsonic.get_top_songs(&detail.artist.name, 25),
+                state.subsonic.get_similar_songs2(id, size),
+            );
+            let mut pool = Vec::new();
+            pool.extend(top.unwrap_or_default());
+            pool.extend(similar.unwrap_or_default());
+            if pool.len() < size as usize {
+                let mut albums = detail.albums.clone();
+                albums.shuffle(&mut rand::thread_rng());
+                let details = join_all(
+                    albums
+                        .iter()
+                        .take(4)
+                        .map(|a| state.subsonic.get_album(&a.id)),
+                )
+                .await;
+                for album_detail in details.into_iter().flatten() {
+                    pool.extend(album_detail.tracks);
+                }
+            }
+            (
+                format!("{} Mix", detail.artist.name),
+                Some("Artist & related tracks".to_owned()),
+                dedup_and_shuffle(pool, size as usize),
+            )
+        }
+        "album" => {
+            let Some(id) = query.id.as_deref().map(str::trim).filter(|s| !s.is_empty()) else {
+                return (
+                    StatusCode::BAD_REQUEST,
+                    Json(serde_json::json!({ "error": "id is required" })),
+                )
+                    .into_response();
+            };
+            let detail = match state.subsonic.get_album(id).await {
+                Ok(d) => d,
+                Err(err) => return map_subsonic_error(err),
+            };
+            let first_track_id = detail.tracks.first().map(|t| t.id.as_str());
+            let mut similar = state
+                .subsonic
+                .get_similar_songs2(id, size)
+                .await
+                .unwrap_or_default();
+            if similar.is_empty() {
+                if let Some(tid) = first_track_id {
+                    similar = state
+                        .subsonic
+                        .get_similar_songs2(tid, size)
+                        .await
+                        .unwrap_or_default();
+                }
+            }
+            let mut pool = Vec::new();
+            let mut seed_tracks = detail.tracks.clone();
+            seed_tracks.shuffle(&mut rand::thread_rng());
+            seed_tracks.truncate(10);
+            pool.extend(seed_tracks);
+            pool.extend(similar);
+            if pool.len() < size as usize {
+                if let Some(genre) = detail
+                    .album
+                    .genre
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
+                    if let Ok(extra) = state
+                        .subsonic
+                        .get_random_songs_filtered(size, Some(genre), None, None)
+                        .await
+                    {
+                        pool.extend(extra);
+                    }
+                }
+            }
+            if pool.len() < 8 {
+                if let Ok(extra) = state.subsonic.get_random_songs(size).await {
+                    pool.extend(extra);
+                }
+            }
+            (
+                format!("{} Mix", detail.album.name),
+                Some(detail.album.artist),
+                dedup_and_shuffle(pool, size as usize),
+            )
+        }
+        "albums" => {
+            let albums = match state
+                .subsonic
+                .get_album_list(AlbumListKind::Random, 8, 0)
+                .await
+            {
+                Ok(list) => list,
+                Err(err) => return map_subsonic_error(err),
+            };
+            let details = join_all(albums.iter().map(|a| state.subsonic.get_album(&a.id))).await;
+            let mut pool = Vec::new();
+            let per_album = (size as usize / albums.len().max(1)).clamp(4, 10);
+            for detail in details.into_iter().flatten() {
+                let mut tracks = detail.tracks;
+                tracks.shuffle(&mut rand::thread_rng());
+                tracks.truncate(per_album);
+                pool.extend(tracks);
+            }
+            (
+                "Album Mix".to_owned(),
+                Some(format!("{} random albums", albums.len())),
+                dedup_and_shuffle(pool, size as usize),
+            )
+        }
+        "decade" => {
+            let Some(from_year) = query
+                .from_year
+                .or_else(|| query.to_year.map(|y| y.saturating_sub(9)))
+            else {
+                return (
+                    StatusCode::BAD_REQUEST,
+                    Json(serde_json::json!({ "error": "from_year or to_year is required" })),
+                )
+                    .into_response();
+            };
+            let to_year = query.to_year.unwrap_or(from_year.saturating_add(9));
+            let mut pool = state
+                .subsonic
+                .get_random_songs_filtered(size, None, Some(from_year), Some(to_year))
+                .await
+                .unwrap_or_default();
+            if pool.len() < 5 {
+                if let Ok(albums) = state
+                    .subsonic
+                    .get_album_list_filtered(
+                        AlbumListKind::ByYear,
+                        8,
+                        0,
+                        Some(from_year),
+                        Some(to_year),
+                        None,
+                    )
+                    .await
+                {
+                    let details = join_all(
+                        albums
+                            .iter()
+                            .take(6)
+                            .map(|a| state.subsonic.get_album(&a.id)),
+                    )
+                    .await;
+                    for detail in details.into_iter().flatten() {
+                        pool.extend(detail.tracks);
+                    }
+                }
+            }
+            (
+                format!("{from_year}–{to_year} Mix"),
+                Some("Era mix".to_owned()),
+                dedup_and_shuffle(pool, size as usize),
+            )
+        }
+        _ => {
+            let tracks = match state.subsonic.get_random_songs(size).await {
+                Ok(list) => list,
+                Err(err) => return map_subsonic_error(err),
+            };
+            (
+                "Discovery Mix".to_owned(),
+                Some("Random tracks from your library".to_owned()),
+                dedup_and_shuffle(tracks, size as usize),
+            )
+        }
+    };
+
+    Json(MixPlaylist {
+        title,
+        subtitle,
+        tracks,
     })
     .into_response()
 }
@@ -1125,5 +1468,82 @@ async fn alexa_remote_disconnect(
             Json(serde_json::json!({ "error": err.to_string() })),
         )
             .into_response(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_album(id: &str, artist_id: Option<&str>, artist: &str, cover: Option<&str>) -> Album {
+        Album {
+            id: id.to_owned(),
+            name: format!("Album {id}"),
+            artist: artist.to_owned(),
+            artist_id: artist_id.map(str::to_owned),
+            year: Some(2000),
+            song_count: 10,
+            duration_ms: 2_000_000,
+            cover_art_id: cover.map(str::to_owned),
+            genre: Some("Rock".to_owned()),
+            starred: false,
+        }
+    }
+
+    fn sample_track(id: &str) -> Track {
+        Track {
+            id: id.to_owned(),
+            title: format!("Track {id}"),
+            artist: "Artist".to_owned(),
+            artist_id: None,
+            album: "Album".to_owned(),
+            album_id: None,
+            duration_ms: 180_000,
+            track_number: None,
+            disc_number: None,
+            year: None,
+            cover_art_id: None,
+            content_type: None,
+            suffix: None,
+            bit_rate: None,
+            starred: false,
+        }
+    }
+
+    #[test]
+    fn ranks_top_artists_across_frequent_and_recent_albums() {
+        let frequent = vec![
+            sample_album("a1", Some("ar-1"), "Alpha", Some("c1")),
+            sample_album("a2", Some("ar-2"), "Beta", None),
+            sample_album("a3", None, "NoId", Some("c3")),
+            sample_album("a4", Some("ar-4"), "Unknown Artist", Some("c4")),
+        ];
+        let recent = vec![
+            sample_album("a5", Some("ar-2"), "Beta", Some("c5")),
+            sample_album("a6", Some("ar-3"), "Gamma", Some("c6")),
+        ];
+        let top = rank_top_artists(&frequent, &recent, 5);
+        assert_eq!(top.len(), 3);
+        // Beta: 29 (freq idx 1) + 14 (recent idx 0) = 43 > Alpha: 30 > Gamma: 13
+        assert_eq!(top[0].id, "ar-2");
+        assert_eq!(top[0].cover_art_id.as_deref(), Some("c5"));
+        assert_eq!(top[0].album_count, 2);
+        assert_eq!(top[1].id, "ar-1");
+        assert_eq!(top[2].id, "ar-3");
+    }
+
+    #[test]
+    fn dedups_and_truncates_mix_tracks() {
+        let pool = vec![
+            sample_track("t1"),
+            sample_track("t2"),
+            sample_track("t1"),
+            sample_track("t3"),
+            sample_track("t4"),
+        ];
+        let mixed = dedup_and_shuffle(pool, 3);
+        assert_eq!(mixed.len(), 3);
+        let ids: HashSet<&str> = mixed.iter().map(|t| t.id.as_str()).collect();
+        assert_eq!(ids.len(), 3);
     }
 }
