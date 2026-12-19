@@ -130,6 +130,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
+          pattern: sarau-*
           path: release-assets
           merge-multiple: true
       - uses: softprops/action-gh-release@v2
