@@ -1099,6 +1099,8 @@ mod tests {
             content_type: Some("audio/flac".into()),
             suffix: Some("flac".into()),
             bit_rate: Some(1000),
+            bit_depth: None,
+            sampling_rate: None,
             starred: false,
         }
     }

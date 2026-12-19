@@ -58,6 +58,10 @@ pub struct Track {
     pub content_type: Option<String>,
     pub suffix: Option<String>,
     pub bit_rate: Option<u32>,
+    #[serde(default)]
+    pub bit_depth: Option<u32>,
+    #[serde(default)]
+    pub sampling_rate: Option<u32>,
     pub starred: bool,
 }
 
@@ -68,10 +72,14 @@ pub struct Album {
     pub artist: String,
     pub artist_id: Option<ArtistId>,
     pub year: Option<u32>,
+    #[serde(default)]
+    pub release_date: Option<String>,
     pub song_count: u32,
     pub duration_ms: u64,
     pub cover_art_id: Option<String>,
     pub genre: Option<String>,
+    #[serde(default)]
+    pub genres: Vec<String>,
     pub starred: bool,
 }
 

@@ -49,6 +49,8 @@ data class Track(
     @SerialName("content_type") val contentType: String? = null,
     val suffix: String? = null,
     @SerialName("bit_rate") val bitRate: Int? = null,
+    @SerialName("bit_depth") val bitDepth: Int? = null,
+    @SerialName("sampling_rate") val samplingRate: Int? = null,
     val starred: Boolean = false,
 )
 
@@ -59,10 +61,12 @@ data class Album(
     val artist: String,
     @SerialName("artist_id") val artistId: String? = null,
     val year: Int? = null,
+    @SerialName("release_date") val releaseDate: String? = null,
     @SerialName("song_count") val songCount: Int = 0,
     @SerialName("duration_ms") val durationMs: Long = 0,
     @SerialName("cover_art_id") val coverArtId: String? = null,
     val genre: String? = null,
+    val genres: List<String> = emptyList(),
     val starred: Boolean = false,
 )
 

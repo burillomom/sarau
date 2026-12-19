@@ -34,6 +34,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -180,6 +182,10 @@ import app.sarau.ui.theme.formatDuration
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import kotlinx.coroutines.launch
+import java.text.DateFormat
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
 
 sealed class PhoneScreen {
     data object Home : PhoneScreen()
@@ -192,11 +198,104 @@ sealed class PhoneScreen {
     data class GenreView(val name: String) : PhoneScreen()
 }
 
+private fun formatSampleRate(hz: Int): String {
+    return if (hz % 1000 == 0) {
+        "${hz / 1000} kHz"
+    } else {
+        String.format(Locale.US, "%.1f kHz", hz / 1000.0)
+    }
+}
+
 private fun formatAudioBadge(track: Track): String {
     val parts = mutableListOf<String>()
-    track.suffix?.takeIf { it.isNotBlank() }?.let { parts.add(it.lowercase()) }
+    track.suffix?.takeIf { it.isNotBlank() }?.let { parts.add(it.uppercase(Locale.US)) }
+    val depth = track.bitDepth?.takeIf { it > 0 }
+    val rate = track.samplingRate?.takeIf { it > 0 }
+    when {
+        depth != null && rate != null -> parts.add("${depth}-bit / ${formatSampleRate(rate)}")
+        depth != null -> parts.add("${depth}-bit")
+        rate != null -> parts.add(formatSampleRate(rate))
+    }
     track.bitRate?.takeIf { it > 0 }?.let { parts.add("$it kbps") }
-    return parts.joinToString(" ")
+    return parts.joinToString(" · ")
+}
+
+private fun formatAlbumDuration(durationMs: Long): String {
+    if (durationMs <= 0L) return ""
+    val totalMinutes = (durationMs / 60_000L).toInt()
+    if (totalMinutes <= 0) return ""
+    val hours = totalMinutes / 60
+    val minutes = totalMinutes % 60
+    return if (hours > 0) {
+        String.format(Locale.US, "%dh %02dmin", hours, minutes)
+    } else {
+        "$minutes min"
+    }
+}
+
+private fun formatReleaseDate(releaseDate: String?, year: Int?): String? {
+    val trimmed = releaseDate?.trim().orEmpty()
+    val parts = trimmed.split("-")
+    val locale = Locale.getDefault()
+    if (parts.size == 3) {
+        val y = parts[0].toIntOrNull()
+        val m = parts[1].toIntOrNull()
+        val d = parts[2].toIntOrNull()
+        if (y != null && y > 0 && m != null && m in 1..12 && d != null && d in 1..31) {
+            val cal = Calendar.getInstance(locale).apply {
+                clear()
+                set(y, m - 1, d)
+            }
+            return DateFormat.getDateInstance(DateFormat.MEDIUM, locale).format(cal.time)
+        }
+    } else if (parts.size == 2) {
+        val y = parts[0].toIntOrNull()
+        val m = parts[1].toIntOrNull()
+        if (y != null && y > 0 && m != null && m in 1..12) {
+            val cal = Calendar.getInstance(locale).apply {
+                clear()
+                set(y, m - 1, 1)
+            }
+            return SimpleDateFormat("MMM yyyy", locale).format(cal.time)
+        }
+    } else if (trimmed.length == 4 && trimmed.all { it.isDigit() }) {
+        return trimmed
+    }
+    return year?.takeIf { it > 0 }?.toString()
+}
+
+private fun formatAlbumQuality(tracks: List<Track>): String {
+    if (tracks.isEmpty()) return ""
+    val codec = tracks
+        .mapNotNull { it.suffix?.trim()?.takeIf { s -> s.isNotEmpty() }?.uppercase(Locale.US) }
+        .groupingBy { it }
+        .eachCount()
+        .maxByOrNull { it.value }
+        ?.key
+    val depth = tracks
+        .mapNotNull { it.bitDepth?.takeIf { d -> d > 0 } }
+        .groupingBy { it }
+        .eachCount()
+        .maxByOrNull { it.value }
+        ?.key
+    val rate = tracks
+        .mapNotNull { it.samplingRate?.takeIf { r -> r > 0 } }
+        .groupingBy { it }
+        .eachCount()
+        .maxByOrNull { it.value }
+        ?.key
+    val bitRates = tracks.mapNotNull { it.bitRate?.takeIf { br -> br > 0 } }
+    val avgBitRate = if (bitRates.isNotEmpty()) bitRates.average().toInt() else null
+
+    val parts = mutableListOf<String>()
+    codec?.let { parts.add(it) }
+    when {
+        depth != null && rate != null -> parts.add("${depth}-bit / ${formatSampleRate(rate)}")
+        depth != null -> parts.add("${depth}-bit")
+        rate != null -> parts.add(formatSampleRate(rate))
+    }
+    avgBitRate?.let { parts.add("$it kbps") }
+    return parts.joinToString(" · ")
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -314,6 +413,7 @@ fun PhoneApp(container: SarauAppContainer) {
                     id = currentScreen.id,
                     topInset = topHeaderPadding,
                     onOpenArtist = { pushScreen(PhoneScreen.ArtistView(it)) },
+                    onOpenGenre = { pushScreen(PhoneScreen.GenreView(it)) },
                 )
                 is PhoneScreen.ArtistView -> ArtistDetailScreen(
                     container = container,
@@ -1020,6 +1120,9 @@ private fun HomeTab(
                 )
             }.onSuccess { mix ->
                 if (mix.tracks.isNotEmpty()) {
+                    if (spec.kind == "albums" || spec.kind == "artist") {
+                        container.sendCommand(ClientCommand.SetShuffle(false))
+                    }
                     container.playTracks(mix.tracks, 0)
                 }
             }
@@ -1450,7 +1553,12 @@ private fun AlbumsTab(
                                 mixing = true
                                 scope.launch {
                                     runCatching { container.api.getMix(config, kind = "albums", size = 40) }
-                                        .onSuccess { if (it.tracks.isNotEmpty()) container.playTracks(it.tracks, 0) }
+                                        .onSuccess {
+                                            if (it.tracks.isNotEmpty()) {
+                                                container.sendCommand(ClientCommand.SetShuffle(false))
+                                                container.playTracks(it.tracks, 0)
+                                            }
+                                        }
                                     mixing = false
                                 }
                             }
@@ -2014,7 +2122,12 @@ private fun ArtistDetailScreen(
                             scope.launch {
                                 runCatching {
                                     container.api.getMix(config, kind = "artist", id = d.artist.id, size = 40)
-                                }.onSuccess { if (it.tracks.isNotEmpty()) container.playTracks(it.tracks, 0) }
+                                }.onSuccess {
+                                    if (it.tracks.isNotEmpty()) {
+                                        container.sendCommand(ClientCommand.SetShuffle(false))
+                                        container.playTracks(it.tracks, 0)
+                                    }
+                                }
                                 mixing = false
                             }
                         },
@@ -2038,6 +2151,7 @@ private fun ArtistDetailScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AlbumDetailScreen(
     container: SarauAppContainer,
@@ -2045,6 +2159,7 @@ private fun AlbumDetailScreen(
     id: String,
     topInset: androidx.compose.ui.unit.Dp,
     onOpenArtist: (String) -> Unit,
+    onOpenGenre: (String) -> Unit,
 ) {
     val colors = LocalSarauColors.current
     val context = LocalContext.current
@@ -2052,7 +2167,6 @@ private fun AlbumDetailScreen(
     var detail by remember { mutableStateOf<AlbumDetail?>(null) }
     var starred by remember(id) { mutableStateOf(false) }
     var loading by remember { mutableStateOf(true) }
-    var mixing by remember(id) { mutableStateOf(false) }
     var targetGlow by remember(id) { mutableStateOf(colors.accent) }
 
     LaunchedEffect(id) {
@@ -2081,6 +2195,31 @@ private fun AlbumDetailScreen(
         LoadingBox()
     } else {
         val d = detail ?: return MessageBox("Álbum não encontrado.")
+        val trackCount = if (d.tracks.isNotEmpty()) d.tracks.size else d.album.songCount
+        val totalDurationMs = if (d.album.durationMs > 0L) {
+            d.album.durationMs
+        } else {
+            d.tracks.sumOf { it.durationMs }
+        }
+        val releaseLabel = remember(d.album.releaseDate, d.album.year) {
+            formatReleaseDate(d.album.releaseDate, d.album.year)
+        }
+        val durationLabel = remember(totalDurationMs) { formatAlbumDuration(totalDurationMs) }
+        val trackCountLabel = when {
+            trackCount == 1 -> stringResource(R.string.album_tracks_one)
+            trackCount > 1 -> stringResource(R.string.album_tracks_many, trackCount)
+            else -> ""
+        }
+        val metaLine = listOfNotNull(
+            releaseLabel?.takeIf { it.isNotBlank() },
+            trackCountLabel.takeIf { it.isNotBlank() },
+            durationLabel.takeIf { it.isNotBlank() },
+        ).joinToString(" · ")
+        val qualityBadge = remember(d.tracks) { formatAlbumQuality(d.tracks) }
+        val genreList = remember(d.album.genres, d.album.genre) {
+            d.album.genres.ifEmpty { listOfNotNull(d.album.genre?.takeIf { it.isNotBlank() }) }
+        }
+
         LazyColumn(
             contentPadding = PaddingValues(bottom = 186.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -2120,70 +2259,114 @@ private fun AlbumDetailScreen(
                         d.album.artist,
                         color = colors.inkMuted,
                         fontSize = 15.sp,
-                        modifier = Modifier.clickable(enabled = d.album.artistId != null) {
-                            d.album.artistId?.let(onOpenArtist)
-                        },
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(enabled = d.album.artistId != null) {
+                                d.album.artistId?.let(onOpenArtist)
+                            }
+                            .padding(horizontal = 8.dp, vertical = 2.dp),
                     )
-                    Spacer(Modifier.height(14.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Button(
-                            onClick = { container.playTracks(d.tracks, 0) },
-                            colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.accentInk),
-                            contentPadding = PaddingValues(horizontal = 15.dp, vertical = 10.dp),
+                    if (metaLine.isNotEmpty()) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            metaLine,
+                            color = colors.inkSubtle,
+                            fontSize = 12.sp,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                    if (qualityBadge.isNotEmpty()) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            qualityBadge,
+                            color = colors.inkMuted,
+                            fontSize = 11.sp,
+                            fontFamily = FontFamily.Monospace,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(colors.surfaceElevated.copy(alpha = 0.78f))
+                                .border(1.dp, colors.border.copy(alpha = 0.42f), CircleShape)
+                                .padding(horizontal = 12.dp, vertical = 5.dp),
+                        )
+                    }
+                    if (genreList.isNotEmpty()) {
+                        Spacer(Modifier.height(10.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(5.dp))
-                            Text(stringResource(R.string.action_play), maxLines = 1)
+                            genreList.forEach { genre ->
+                                Text(
+                                    genre,
+                                    color = colors.accentStrong,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(colors.accent.copy(alpha = 0.14f))
+                                        .border(1.dp, colors.accent.copy(alpha = 0.34f), CircleShape)
+                                        .bounceClickable(pressedScale = 0.94f) { onOpenGenre(genre) }
+                                        .padding(horizontal = 12.dp, vertical = 5.dp),
+                                )
+                            }
                         }
-                        OutlinedButton(
+                    }
+                    Spacer(Modifier.height(16.dp))
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Button(
                             onClick = {
                                 if (d.tracks.isNotEmpty()) {
-                                    container.sendCommand(ClientCommand.SetShuffle(true))
-                                    container.playTracks(d.tracks, d.tracks.indices.random())
+                                    container.sendCommand(ClientCommand.SetShuffle(false))
+                                    container.playTracks(d.tracks, 0)
                                 }
                             },
-                            contentPadding = PaddingValues(horizontal = 13.dp, vertical = 10.dp),
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.accentInk),
+                            contentPadding = PaddingValues(horizontal = 28.dp, vertical = 12.dp),
                         ) {
-                            Icon(Icons.Default.Shuffle, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(5.dp))
-                            Text(stringResource(R.string.action_shuffle), maxLines = 1)
+                            Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.width(7.dp))
+                            Text(
+                                stringResource(R.string.action_play),
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                            )
                         }
-                        OutlinedButton(
-                            enabled = !mixing,
-                            onClick = {
-                                mixing = true
-                                scope.launch {
-                                    runCatching {
-                                        container.api.getMix(config, kind = "album", id = d.album.id, size = 40)
-                                    }.onSuccess { if (it.tracks.isNotEmpty()) container.playTracks(it.tracks, 0) }
-                                    mixing = false
-                                }
-                            },
-                            contentPadding = PaddingValues(horizontal = 13.dp, vertical = 10.dp),
-                        ) {
-                            if (mixing) {
-                                CircularProgressIndicator(color = colors.accentStrong, strokeWidth = 2.dp, modifier = Modifier.size(15.dp))
-                            } else {
-                                Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(15.dp))
-                            }
-                            Spacer(Modifier.width(5.dp))
-                            Text(stringResource(R.string.action_mix), maxLines = 1)
-                        }
-                        IconButton(
-                            onClick = {
-                                val next = !starred
-                                starred = next
-                                scope.launch {
-                                    runCatching { container.api.setStarred(config, d.album.id, next) }
-                                        .onFailure { starred = !next }
-                                }
-                            },
-                            modifier = Modifier.size(40.dp),
+                        Box(
+                            modifier = Modifier
+                                .size(46.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (starred) colors.accent.copy(alpha = 0.18f)
+                                    else colors.surfaceElevated.copy(alpha = 0.78f),
+                                )
+                                .border(
+                                    1.dp,
+                                    if (starred) colors.accent.copy(alpha = 0.50f)
+                                    else colors.border.copy(alpha = 0.45f),
+                                    CircleShape,
+                                )
+                                .bounceClickable(pressedScale = 0.90f) {
+                                    val next = !starred
+                                    starred = next
+                                    scope.launch {
+                                        runCatching { container.api.setStarred(config, d.album.id, next) }
+                                            .onFailure { starred = !next }
+                                    }
+                                },
+                            contentAlignment = Alignment.Center,
                         ) {
                             Icon(
                                 if (starred) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                                contentDescription = "Favoritar álbum",
+                                contentDescription = stringResource(R.string.action_favorite_album),
                                 tint = if (starred) colors.accent else colors.inkMuted,
+                                modifier = Modifier.size(22.dp),
                             )
                         }
                     }

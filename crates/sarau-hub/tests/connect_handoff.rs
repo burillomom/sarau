@@ -26,6 +26,8 @@ fn sample_track(id: &str) -> Track {
         content_type: Some("audio/flac".into()),
         suffix: Some("flac".into()),
         bit_rate: Some(920),
+        bit_depth: None,
+        sampling_rate: None,
         starred: false,
     }
 }

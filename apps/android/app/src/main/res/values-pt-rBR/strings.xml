@@ -53,9 +53,9 @@
     <string name="mix_discovery">Descoberta</string>
     <string name="mix_discovery_sub">Faixas sortidas da biblioteca</string>
     <string name="mix_albums">Mix de álbuns</string>
-    <string name="mix_albums_sub">8 álbuns aleatórios</string>
+    <string name="mix_albums_sub">Álbuns inteiros em ordem</string>
     <string name="mix_genre_sub">Mix de gênero</string>
-    <string name="mix_artist_sub">Artista e similares</string>
+    <string name="mix_artist_sub">Álbuns do artista em ordem</string>
     <string name="section_top_artists">Artistas mais ouvidos</string>
     <string name="section_recently_played">Tocados recentemente</string>
     <string name="section_random_albums">Álbuns aleatórios</string>
@@ -65,4 +65,7 @@
     <string name="action_reroll">Sortear</string>
     <string name="action_grid_density">Colunas da grade</string>
     <string name="empty_library">Não foi possível carregar sua biblioteca agora.</string>
+    <string name="album_tracks_one">1 faixa</string>
+    <string name="album_tracks_many">%1$d faixas</string>
+    <string name="action_favorite_album">Favoritar álbum</string>
 </resources>

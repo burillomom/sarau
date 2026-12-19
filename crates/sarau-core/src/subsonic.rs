@@ -143,16 +143,24 @@ impl OpenSubsonicClient {
             .album
             .ok_or_else(|| SubsonicError::InvalidPayload("missing album object".into()))?;
         let tracks = raw.song.into_iter().map(Into::into).collect();
+        let release_date = pick_release_date(
+            raw.original_release_date.as_ref(),
+            raw.release_date.as_ref(),
+            raw.year,
+        );
+        let genres = collect_genres(raw.genres, raw.genre.as_deref());
         let album = Album {
             id: raw.id,
             name: raw.name,
             artist: raw.artist.unwrap_or_else(|| "Unknown Artist".into()),
             artist_id: raw.artist_id,
             year: raw.year,
+            release_date,
             song_count: raw.song_count.unwrap_or(0),
             duration_ms: raw.duration.unwrap_or(0).saturating_mul(1000),
             cover_art_id: raw.cover_art,
             genre: raw.genre,
+            genres,
             starred: raw.starred.is_some(),
         };
         Ok(AlbumDetail { album, tracks })
@@ -498,6 +506,68 @@ struct AlbumEnvelope {
 }
 
 #[derive(Debug, Deserialize)]
+struct RawItemDate {
+    year: Option<u32>,
+    month: Option<u32>,
+    day: Option<u32>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawNamedGenre {
+    #[serde(default)]
+    name: String,
+}
+
+fn format_item_date(date: &RawItemDate) -> Option<String> {
+    let year = date.year.filter(|&y| y > 0)?;
+    match date.month.filter(|&m| (1..=12).contains(&m)) {
+        Some(month) => match date.day.filter(|&d| (1..=31).contains(&d)) {
+            Some(day) => Some(format!("{year:04}-{month:02}-{day:02}")),
+            None => Some(format!("{year:04}-{month:02}")),
+        },
+        None => Some(format!("{year:04}")),
+    }
+}
+
+fn pick_release_date(
+    original: Option<&RawItemDate>,
+    release: Option<&RawItemDate>,
+    year: Option<u32>,
+) -> Option<String> {
+    let orig_s = original.and_then(format_item_date);
+    let rel_s = release.and_then(format_item_date);
+    match (orig_s, rel_s) {
+        (Some(o), Some(r)) => {
+            if r.len() > o.len() {
+                Some(r)
+            } else {
+                Some(o)
+            }
+        }
+        (Some(o), None) => Some(o),
+        (None, Some(r)) => Some(r),
+        (None, None) => year.filter(|&y| y > 0).map(|y| format!("{y:04}")),
+    }
+}
+
+fn collect_genres(raw: Vec<RawNamedGenre>, primary: Option<&str>) -> Vec<String> {
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    for g in raw {
+        let name = g.name.trim();
+        if !name.is_empty() && seen.insert(name.to_lowercase()) {
+            out.push(name.to_owned());
+        }
+    }
+    if out.is_empty() {
+        if let Some(p) = primary.map(str::trim).filter(|s| !s.is_empty()) {
+            out.push(p.to_owned());
+        }
+    }
+    out
+}
+
+#[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct RawAlbum {
     id: String,
@@ -505,25 +575,37 @@ struct RawAlbum {
     artist: Option<String>,
     artist_id: Option<String>,
     year: Option<u32>,
+    release_date: Option<RawItemDate>,
+    original_release_date: Option<RawItemDate>,
     song_count: Option<u32>,
     duration: Option<u64>,
     cover_art: Option<String>,
     genre: Option<String>,
+    #[serde(default)]
+    genres: Vec<RawNamedGenre>,
     starred: Option<String>,
 }
 
 impl From<RawAlbum> for Album {
     fn from(raw: RawAlbum) -> Self {
+        let release_date = pick_release_date(
+            raw.original_release_date.as_ref(),
+            raw.release_date.as_ref(),
+            raw.year,
+        );
+        let genres = collect_genres(raw.genres, raw.genre.as_deref());
         Self {
             id: raw.id,
             name: raw.name,
             artist: raw.artist.unwrap_or_else(|| "Unknown Artist".into()),
             artist_id: raw.artist_id,
             year: raw.year,
+            release_date,
             song_count: raw.song_count.unwrap_or(0),
             duration_ms: raw.duration.unwrap_or(0).saturating_mul(1000),
             cover_art_id: raw.cover_art,
             genre: raw.genre,
+            genres,
             starred: raw.starred.is_some(),
         }
     }
@@ -537,10 +619,14 @@ struct RawAlbumWithSongs {
     artist: Option<String>,
     artist_id: Option<String>,
     year: Option<u32>,
+    release_date: Option<RawItemDate>,
+    original_release_date: Option<RawItemDate>,
     song_count: Option<u32>,
     duration: Option<u64>,
     cover_art: Option<String>,
     genre: Option<String>,
+    #[serde(default)]
+    genres: Vec<RawNamedGenre>,
     starred: Option<String>,
     #[serde(default)]
     song: Vec<RawSong>,
@@ -563,6 +649,8 @@ struct RawSong {
     content_type: Option<String>,
     suffix: Option<String>,
     bit_rate: Option<u32>,
+    bit_depth: Option<u32>,
+    sampling_rate: Option<u32>,
     starred: Option<String>,
 }
 
@@ -583,6 +671,8 @@ impl From<RawSong> for Track {
             content_type: raw.content_type,
             suffix: raw.suffix,
             bit_rate: raw.bit_rate,
+            bit_depth: raw.bit_depth,
+            sampling_rate: raw.sampling_rate,
             starred: raw.starred.is_some(),
         }
     }
@@ -1125,5 +1215,56 @@ mod tests {
         let shelf: crate::domain::HomeShelf = serde_json::from_str(json).unwrap();
         assert!(shelf.top_artists.is_empty());
         assert!(shelf.top_genres.is_empty());
+    }
+
+    #[test]
+    fn parses_album_detail_with_release_date_genres_and_audio_specs() {
+        let json = r#"{
+            "subsonic-response": {
+                "status": "ok",
+                "version": "1.16.1",
+                "album": {
+                    "id": "al-99",
+                    "name": "Introduction to Mayhem",
+                    "artist": "Primer 55",
+                    "year": 2000,
+                    "releaseDate": { "year": 2000 },
+                    "originalReleaseDate": { "year": 2000, "month": 1, "day": 25 },
+                    "songCount": 1,
+                    "duration": 200,
+                    "genre": "Alternative Metal",
+                    "genres": [
+                        { "name": "Alternative Metal" },
+                        { "name": "Metal" },
+                        { "name": "alternative metal" },
+                        { "name": "Nu Metal" }
+                    ],
+                    "song": [
+                        {
+                            "id": "t-1",
+                            "title": "Loose",
+                            "duration": 200,
+                            "suffix": "flac",
+                            "bitRate": 1019,
+                            "bitDepth": 16,
+                            "samplingRate": 44100
+                        }
+                    ]
+                }
+            }
+        }"#;
+        let env: AlbumEnvelope = parse_envelope(json.as_bytes()).unwrap();
+        let raw = env.album.unwrap();
+        let release_date = pick_release_date(
+            raw.original_release_date.as_ref(),
+            raw.release_date.as_ref(),
+            raw.year,
+        );
+        let genres = collect_genres(raw.genres, raw.genre.as_deref());
+        let track: Track = raw.song.into_iter().next().unwrap().into();
+        assert_eq!(release_date.as_deref(), Some("2000-01-25"));
+        assert_eq!(genres, vec!["Alternative Metal", "Metal", "Nu Metal"]);
+        assert_eq!(track.bit_depth, Some(16));
+        assert_eq!(track.sampling_rate, Some(44_100));
     }
 }

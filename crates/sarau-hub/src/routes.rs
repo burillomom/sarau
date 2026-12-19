@@ -14,8 +14,8 @@ use futures_util::future::join_all;
 use futures_util::{SinkExt, StreamExt};
 use rand::seq::SliceRandom;
 use sarau_core::{
-    Album, AlbumListKind, Artist, ClientMessage, DeviceInfo, HomeShelf, Lyrics, MixPlaylist,
-    ServerMessage, SubsonicError, Track, PROTOCOL_VERSION,
+    Album, AlbumDetail, AlbumListKind, Artist, ClientMessage, DeviceInfo, HomeShelf, Lyrics,
+    MixPlaylist, ServerMessage, SubsonicError, Track, PROTOCOL_VERSION,
 };
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
@@ -426,6 +426,43 @@ fn rank_top_artists(frequent: &[Album], recent: &[Album], limit: usize) -> Vec<A
         .collect()
 }
 
+fn sort_album_tracks(tracks: &mut [Track]) {
+    tracks.sort_by_key(|t| {
+        (
+            t.disc_number.unwrap_or(1),
+            t.track_number.unwrap_or(u32::MAX),
+        )
+    });
+}
+
+fn collect_ordered_albums(
+    mut details: Vec<AlbumDetail>,
+    max_albums: usize,
+    soft_track_limit: usize,
+) -> Vec<Track> {
+    details.retain(|d| !d.tracks.is_empty());
+    details.shuffle(&mut rand::thread_rng());
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    let mut albums_added = 0usize;
+    for mut detail in details {
+        if albums_added >= max_albums || (albums_added >= 2 && out.len() >= soft_track_limit) {
+            break;
+        }
+        sort_album_tracks(&mut detail.tracks);
+        let before = out.len();
+        for track in detail.tracks {
+            if seen.insert(track.id.clone()) {
+                out.push(track);
+            }
+        }
+        if out.len() > before {
+            albums_added += 1;
+        }
+    }
+    out
+}
+
 fn dedup_and_shuffle(tracks: Vec<Track>, limit: usize) -> Vec<Track> {
     let mut seen = HashSet::new();
     let mut unique: Vec<Track> = tracks
@@ -515,92 +552,30 @@ async fn library_mix(
                 Ok(d) => d,
                 Err(err) => return map_subsonic_error(err),
             };
-            let (top, similar) = tokio::join!(
-                state.subsonic.get_top_songs(&detail.artist.name, 25),
-                state.subsonic.get_similar_songs2(id, size),
-            );
-            let mut pool = Vec::new();
-            pool.extend(top.unwrap_or_default());
-            pool.extend(similar.unwrap_or_default());
-            if pool.len() < size as usize {
-                let mut albums = detail.albums.clone();
-                albums.shuffle(&mut rand::thread_rng());
-                let details = join_all(
-                    albums
-                        .iter()
-                        .take(4)
-                        .map(|a| state.subsonic.get_album(&a.id)),
-                )
-                .await;
-                for album_detail in details.into_iter().flatten() {
-                    pool.extend(album_detail.tracks);
-                }
+            let mut albums = detail.albums.clone();
+            albums.shuffle(&mut rand::thread_rng());
+            let details: Vec<AlbumDetail> = join_all(
+                albums
+                    .iter()
+                    .take(8)
+                    .map(|a| state.subsonic.get_album(&a.id)),
+            )
+            .await
+            .into_iter()
+            .flatten()
+            .collect();
+            let mut tracks = collect_ordered_albums(details, 8, 90);
+            if tracks.is_empty() {
+                tracks = state
+                    .subsonic
+                    .get_top_songs(&detail.artist.name, size)
+                    .await
+                    .unwrap_or_default();
             }
             (
                 format!("{} Mix", detail.artist.name),
-                Some("Artist & related tracks".to_owned()),
-                dedup_and_shuffle(pool, size as usize),
-            )
-        }
-        "album" => {
-            let Some(id) = query.id.as_deref().map(str::trim).filter(|s| !s.is_empty()) else {
-                return (
-                    StatusCode::BAD_REQUEST,
-                    Json(serde_json::json!({ "error": "id is required" })),
-                )
-                    .into_response();
-            };
-            let detail = match state.subsonic.get_album(id).await {
-                Ok(d) => d,
-                Err(err) => return map_subsonic_error(err),
-            };
-            let first_track_id = detail.tracks.first().map(|t| t.id.as_str());
-            let mut similar = state
-                .subsonic
-                .get_similar_songs2(id, size)
-                .await
-                .unwrap_or_default();
-            if similar.is_empty() {
-                if let Some(tid) = first_track_id {
-                    similar = state
-                        .subsonic
-                        .get_similar_songs2(tid, size)
-                        .await
-                        .unwrap_or_default();
-                }
-            }
-            let mut pool = Vec::new();
-            let mut seed_tracks = detail.tracks.clone();
-            seed_tracks.shuffle(&mut rand::thread_rng());
-            seed_tracks.truncate(10);
-            pool.extend(seed_tracks);
-            pool.extend(similar);
-            if pool.len() < size as usize {
-                if let Some(genre) = detail
-                    .album
-                    .genre
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-                {
-                    if let Ok(extra) = state
-                        .subsonic
-                        .get_random_songs_filtered(size, Some(genre), None, None)
-                        .await
-                    {
-                        pool.extend(extra);
-                    }
-                }
-            }
-            if pool.len() < 8 {
-                if let Ok(extra) = state.subsonic.get_random_songs(size).await {
-                    pool.extend(extra);
-                }
-            }
-            (
-                format!("{} Mix", detail.album.name),
-                Some(detail.album.artist),
-                dedup_and_shuffle(pool, size as usize),
+                Some("Artist albums in track order".to_owned()),
+                tracks,
             )
         }
         "albums" => {
@@ -612,19 +587,16 @@ async fn library_mix(
                 Ok(list) => list,
                 Err(err) => return map_subsonic_error(err),
             };
-            let details = join_all(albums.iter().map(|a| state.subsonic.get_album(&a.id))).await;
-            let mut pool = Vec::new();
-            let per_album = (size as usize / albums.len().max(1)).clamp(4, 10);
-            for detail in details.into_iter().flatten() {
-                let mut tracks = detail.tracks;
-                tracks.shuffle(&mut rand::thread_rng());
-                tracks.truncate(per_album);
-                pool.extend(tracks);
-            }
+            let details: Vec<AlbumDetail> =
+                join_all(albums.iter().map(|a| state.subsonic.get_album(&a.id)))
+                    .await
+                    .into_iter()
+                    .flatten()
+                    .collect();
             (
                 "Album Mix".to_owned(),
-                Some(format!("{} random albums", albums.len())),
-                dedup_and_shuffle(pool, size as usize),
+                Some("Full albums in track order".to_owned()),
+                collect_ordered_albums(details, 5, 70),
             )
         }
         "decade" => {
@@ -1482,10 +1454,12 @@ mod tests {
             artist: artist.to_owned(),
             artist_id: artist_id.map(str::to_owned),
             year: Some(2000),
+            release_date: None,
             song_count: 10,
             duration_ms: 2_000_000,
             cover_art_id: cover.map(str::to_owned),
             genre: Some("Rock".to_owned()),
+            genres: Vec::new(),
             starred: false,
         }
     }
@@ -1506,8 +1480,18 @@ mod tests {
             content_type: None,
             suffix: None,
             bit_rate: None,
+            bit_depth: None,
+            sampling_rate: None,
             starred: false,
         }
+    }
+
+    fn sample_album_track(id: &str, album_id: &str, disc: u32, num: u32) -> Track {
+        let mut t = sample_track(id);
+        t.album_id = Some(album_id.to_owned());
+        t.disc_number = Some(disc);
+        t.track_number = Some(num);
+        t
     }
 
     #[test]
@@ -1545,5 +1529,52 @@ mod tests {
         assert_eq!(mixed.len(), 3);
         let ids: HashSet<&str> = mixed.iter().map(|t| t.id.as_str()).collect();
         assert_eq!(ids.len(), 3);
+    }
+
+    #[test]
+    fn collect_ordered_albums_preserves_disc_and_track_order_per_album() {
+        let details = vec![
+            AlbumDetail {
+                album: sample_album("a1", Some("ar-1"), "Alpha", None),
+                tracks: vec![
+                    sample_album_track("a1-d2t1", "a1", 2, 1),
+                    sample_album_track("a1-d1t2", "a1", 1, 2),
+                    sample_album_track("a1-d1t1", "a1", 1, 1),
+                ],
+            },
+            AlbumDetail {
+                album: sample_album("a2", Some("ar-1"), "Alpha", None),
+                tracks: vec![
+                    sample_album_track("a2-d1t2", "a2", 1, 2),
+                    sample_album_track("a2-d1t1", "a2", 1, 1),
+                ],
+            },
+        ];
+
+        let queue = collect_ordered_albums(details, 5, 70);
+        assert_eq!(queue.len(), 5);
+
+        let a1_seq: Vec<&str> = queue
+            .iter()
+            .filter(|t| t.album_id.as_deref() == Some("a1"))
+            .map(|t| t.id.as_str())
+            .collect();
+        assert_eq!(a1_seq, vec!["a1-d1t1", "a1-d1t2", "a1-d2t1"]);
+
+        let a2_seq: Vec<&str> = queue
+            .iter()
+            .filter(|t| t.album_id.as_deref() == Some("a2"))
+            .map(|t| t.id.as_str())
+            .collect();
+        assert_eq!(a2_seq, vec!["a2-d1t1", "a2-d1t2"]);
+
+        // Ensure albums appear in contiguous blocks (not interleaved).
+        let first_album = queue[0].album_id.as_deref();
+        let transitions = queue
+            .windows(2)
+            .filter(|w| w[0].album_id != w[1].album_id)
+            .count();
+        assert_eq!(transitions, 1);
+        assert!(first_album == Some("a1") || first_album == Some("a2"));
     }
 }

@@ -53,9 +53,9 @@
     <string name="mix_discovery">Discovery</string>
     <string name="mix_discovery_sub">Fresh picks from your library</string>
     <string name="mix_albums">Album Mix</string>
-    <string name="mix_albums_sub">8 random albums blended</string>
+    <string name="mix_albums_sub">Full albums in order</string>
     <string name="mix_genre_sub">Genre mix</string>
-    <string name="mix_artist_sub">Artist &amp; related</string>
+    <string name="mix_artist_sub">Artist albums in order</string>
     <string name="section_top_artists">Most played artists</string>
     <string name="section_recently_played">Recently played</string>
     <string name="section_random_albums">Random albums</string>
@@ -65,4 +65,7 @@
     <string name="action_reroll">Shuffle</string>
     <string name="action_grid_density">Grid columns</string>
     <string name="empty_library">Could not load your library right now.</string>
+    <string name="album_tracks_one">1 track</string>
+    <string name="album_tracks_many">%1$d tracks</string>
+    <string name="action_favorite_album">Favorite album</string>
 </resources>
