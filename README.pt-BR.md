@@ -52,6 +52,8 @@ docker compose up -d --build
 
 Abra `http://<ip-do-seu-servidor>:4545` em dois dispositivos (ex.: PC e celular), dê play e teste trocar a saída no seletor de dispositivos.
 
+> Downloads prontos (**Windows `.exe`/`.msi`**, **macOS Universal `.dmg`**, **Linux Desktop**, **APK Android / Tablet / Fire TV** e **`sarau-daemon`**) em [**Releases**](https://github.com/burillomom/sarau/releases/latest), além da imagem Docker `ghcr.io/burillomom/sarau:latest`.
+
 ## Guias Completos
 
 - **[`docs/SETUP.pt-BR.md`](./docs/SETUP.pt-BR.md)** — Tutorial passo a passo com ilustrações: Docker, variáveis `.env`, Web/PWA, Desktop nativo (Linux/Win/Mac), Android & Fire TV via ADB, daemon headless e FAQ.

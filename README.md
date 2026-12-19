@@ -56,7 +56,7 @@ docker compose up -d --build
 
 Open `http://<your-server-ip>:4545` on two devices (e.g. PC and phone), press play, and switch playback between them from the Device Picker.
 
-> Prebuilt **Android / Fire TV APK**, **Linux Desktop binary**, and **headless `sarau-daemon`** downloads are published on the [**Releases page**](https://github.com/burillomom/sarau/releases/latest), alongside the Docker image `ghcr.io/burillomom/sarau:latest`.
+> Prebuilt **Windows (`.exe`/`.msi`)**, **macOS Universal (`.dmg`)**, **Linux Desktop**, **Android / Tablet / Fire TV APK**, and **headless `sarau-daemon`** downloads are published on the [**Releases page**](https://github.com/burillomom/sarau/releases/latest), alongside the Docker image `ghcr.io/burillomom/sarau:latest`.
 
 ## Guides & Docs
 

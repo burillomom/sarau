@@ -53,7 +53,7 @@ docker compose up -d --build
 
 Abre `http://<ip-del-servidor>:4545` en dos dispositivos, reproduce una canción y cambia de salida desde el selector de dispositivos.
 
-> Descargas listas (APK **Android/Fire TV**, binario **Linux Desktop** y **`sarau-daemon`**) en [**Releases**](https://github.com/burillomom/sarau/releases/latest) e imagen Docker `ghcr.io/burillomom/sarau:latest`.
+> Descargas listas (**Windows `.exe`/`.msi`**, **macOS Universal `.dmg`**, **Linux Desktop**, APK **Android / Tablet / Fire TV** y **`sarau-daemon`**) en [**Releases**](https://github.com/burillomom/sarau/releases/latest) e imagen Docker `ghcr.io/burillomom/sarau:latest`.
 
 ## Guías completas
 

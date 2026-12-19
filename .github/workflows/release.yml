@@ -122,9 +122,91 @@ jobs:
           name: sarau-desktop-linux
           path: sarau-desktop-linux-x86_64-*.tar.gz
 
+  desktop-windows:
+    name: Desktop App (Windows x64)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - name: Install frontend dependencies
+        working-directory: apps/desktop
+        run: npm ci
+      - name: Build Windows installers (NSIS & MSI)
+        working-directory: apps/desktop
+        run: npx --yes @tauri-apps/cli@2 build --bundles nsis,msi
+      - name: Package Windows installers
+        shell: pwsh
+        run: |
+          $tag = if ($env:GITHUB_REF_NAME) { $env:GITHUB_REF_NAME } else { "dev" }
+          New-Item -ItemType Directory -Force -Path dist-win | Out-Null
+          $nsis = Get-ChildItem -Path "apps/desktop/src-tauri/target/release/bundle/nsis/*.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+          $msi = Get-ChildItem -Path "apps/desktop/src-tauri/target/release/bundle/msi/*.msi" -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($nsis) {
+            Copy-Item $nsis.FullName "dist-win/sarau-desktop-windows-x64-setup-$tag.exe"
+          }
+          if ($msi) {
+            Copy-Item $msi.FullName "dist-win/sarau-desktop-windows-x64-$tag.msi"
+          }
+          if (-not $nsis -and -not $msi) {
+            Write-Error "No Windows installers were generated."
+            exit 1
+          }
+          Get-ChildItem dist-win
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sarau-desktop-windows
+          path: dist-win/*
+
+  desktop-macos:
+    name: Desktop App (macOS Universal)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - name: Install frontend dependencies
+        working-directory: apps/desktop
+        run: npm ci
+      - name: Build Universal macOS DMG
+        working-directory: apps/desktop
+        run: npx --yes @tauri-apps/cli@2 build --target universal-apple-darwin --bundles dmg
+      - name: Package macOS DMG
+        shell: bash
+        run: |
+          TAG="${GITHUB_REF_NAME:-dev}"
+          mkdir -p dist-macos
+          DMG="$(find apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle/dmg -maxdepth 1 -name '*.dmg' | head -n 1)"
+          if [ -z "$DMG" ]; then
+            echo "No macOS DMG was generated." >&2
+            exit 1
+          fi
+          cp "$DMG" "dist-macos/sarau-desktop-macos-universal-${TAG}.dmg"
+          ls -lh dist-macos
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sarau-desktop-macos
+          path: dist-macos/*
+
   publish:
     name: Publish GitHub Release
-    needs: [docker, android, daemon-linux, desktop-linux]
+    needs: [docker, android, daemon-linux, desktop-linux, desktop-windows, desktop-macos]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
@@ -148,9 +230,13 @@ jobs:
             ```
 
             ### Attached Binaries
-            - **`sarau-android-firetv-${{ github.ref_name }}.apk`** — Single APK for Android phones (120Hz) & Fire TV Stick (10-foot UI)
-            - **`sarau-desktop-linux-x86_64-${{ github.ref_name }}.tar.gz`** — Native Tauri v2 desktop binary + vector icon
+            - **`sarau-desktop-windows-x64-setup-${{ github.ref_name }}.exe`** / **`.msi`** — Native Tauri v2 desktop installers for Windows (x64)
+            - **`sarau-desktop-macos-universal-${{ github.ref_name }}.dmg`** — Universal macOS app (Apple Silicon + Intel)
+            - **`sarau-desktop-linux-x86_64-${{ github.ref_name }}.tar.gz`** — Native Tauri v2 desktop binary + vector icon (Linux x86_64)
+            - **`sarau-android-firetv-${{ github.ref_name }}.apk`** — Single APK for Android phones, tablets & Fire TV Stick (10-foot UI)
             - **`sarau-daemon-linux-x86_64-${{ github.ref_name }}.tar.gz`** — Lightweight headless Rust speaker daemon + systemd user unit
+
+            > **Unsigned desktop builds:** On **macOS**, if Gatekeeper blocks the first launch, run `xattr -cr /Applications/Sarau.app`. On **Windows**, click **More info → Run anyway** on the SmartScreen prompt.
 
             ### Guides
             - [Setup Guide (EN)](https://github.com/${{ github.repository }}/blob/main/docs/SETUP.md) · [PT-BR](https://github.com/${{ github.repository }}/blob/main/docs/SETUP.pt-BR.md) · [ES](https://github.com/${{ github.repository }}/blob/main/docs/SETUP.es.md)

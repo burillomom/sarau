@@ -461,7 +461,7 @@ fun MomentHeroCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(
-                    modifier = Modifier.weight(1f).padding(end = 24.dp),
+                    modifier = Modifier.weight(1f).padding(end = 18.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Row(
@@ -498,11 +498,9 @@ fun MomentHeroCard(
                         Text(
                             text,
                             color = colors.ink,
-                            fontSize = 20.sp,
-                            lineHeight = 26.sp,
+                            fontSize = 19.sp,
+                            lineHeight = 25.sp,
                             fontWeight = FontWeight.SemiBold,
-                            maxLines = 3,
-                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
@@ -549,7 +547,7 @@ fun MomentHeroCard(
                     Text(
                         clock.timeText,
                         color = colors.ink,
-                        fontSize = 38.sp,
+                        fontSize = 36.sp,
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.SemiBold,
                     )
@@ -705,8 +703,9 @@ fun MomentAmbientCorner(
                 phrase,
                 color = Color(0xCCFFFFFF).copy(alpha = 0.68f),
                 fontSize = 12.sp,
+                lineHeight = 16.sp,
                 textAlign = TextAlign.End,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
         }
