@@ -1,0 +1,30 @@
+# Rust build artifacts
+target/
+**/*.rs.bk
+
+# Node / Web
+node_modules/
+apps/desktop/dist/
+apps/desktop/src-tauri/target/
+*.tsbuildinfo
+
+# Android / Gradle
+apps/android/local.properties
+apps/android/.gradle/
+apps/android/build/
+apps/android/app/build/
+
+# Environment / local data
+.env
+.env.local
+/data/
+*.db
+*.db-shm
+*.db-wal
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.log

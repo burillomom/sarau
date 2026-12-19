@@ -1,0 +1,185 @@
+package app.sarau.data
+
+import app.sarau.model.Album
+import app.sarau.model.AlbumDetail
+import app.sarau.model.AlexaAuthStartResponse
+import app.sarau.model.AlexaRemoteStatusResponse
+import app.sarau.model.Artist
+import app.sarau.model.ArtistDetail
+import app.sarau.model.Genre
+import app.sarau.model.HealthResponse
+import app.sarau.model.HomeShelf
+import app.sarau.model.Lyrics
+import app.sarau.model.Playlist
+import app.sarau.model.PlaylistDetail
+import app.sarau.model.SearchResults
+import app.sarau.model.StarredItems
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.net.URLEncoder
+import java.util.concurrent.TimeUnit
+
+class SarauApi(
+    private val http: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
+        .build(),
+) {
+    val json = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+        explicitNulls = false
+    }
+
+    private fun enc(value: String): String = URLEncoder.encode(value, "UTF-8")
+
+    private fun Request.Builder.withAuth(config: SarauConfig): Request.Builder {
+        if (config.authToken.isNotEmpty()) {
+            header("Authorization", "Bearer ${config.authToken}")
+        }
+        return this
+    }
+
+    private suspend inline fun <reified T> getJson(config: SarauConfig, path: String): T =
+        withContext(Dispatchers.IO) {
+            val req = Request.Builder()
+                .url("${config.hubUrl}$path")
+                .withAuth(config)
+                .get()
+                .build()
+            http.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    throw IllegalStateException("Hub retornou ${resp.code}")
+                }
+                val body = resp.body?.string().orEmpty()
+                json.decodeFromString<T>(body)
+            }
+        }
+
+    suspend fun checkHealth(hubUrl: String): HealthResponse = withContext(Dispatchers.IO) {
+        val clean = hubUrl.trim().trimEnd('/')
+        val req = Request.Builder().url("$clean/api/health").get().build()
+        http.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) {
+                throw IllegalStateException("Hub retornou ${resp.code}")
+            }
+            json.decodeFromString(resp.body?.string().orEmpty())
+        }
+    }
+
+    suspend fun getHome(config: SarauConfig): HomeShelf = getJson(config, "/api/library/home")
+
+    suspend fun getAlbums(
+        config: SarauConfig,
+        kind: String = "by_year_desc",
+        size: Int = 180,
+        genre: String? = null,
+    ): List<Album> {
+        val genreParam = if (!genre.isNullOrBlank()) "&genre=${enc(genre)}" else ""
+        return getJson(config, "/api/library/albums?kind=${enc(kind)}&size=$size$genreParam")
+    }
+
+    suspend fun getGenres(config: SarauConfig): List<Genre> =
+        getJson(config, "/api/library/genres")
+
+    suspend fun getAlbumDetail(config: SarauConfig, id: String): AlbumDetail =
+        getJson(config, "/api/library/albums/${enc(id)}")
+
+    suspend fun getArtists(config: SarauConfig): List<Artist> =
+        getJson(config, "/api/library/artists")
+
+    suspend fun getArtistDetail(config: SarauConfig, id: String): ArtistDetail =
+        getJson(config, "/api/library/artists/${enc(id)}")
+
+    suspend fun getPlaylists(config: SarauConfig): List<Playlist> =
+        getJson(config, "/api/library/playlists")
+
+    suspend fun getPlaylistDetail(config: SarauConfig, id: String): PlaylistDetail =
+        getJson(config, "/api/library/playlists/${enc(id)}")
+
+    suspend fun getStarred(config: SarauConfig): StarredItems =
+        getJson(config, "/api/library/starred")
+
+    suspend fun search(config: SarauConfig, query: String): SearchResults =
+        getJson(config, "/api/library/search?q=${enc(query)}")
+
+    suspend fun getLyrics(config: SarauConfig, trackId: String, artist: String, title: String): Lyrics =
+        getJson(config, "/api/library/lyrics/${enc(trackId)}?artist=${enc(artist)}&title=${enc(title)}")
+
+    suspend fun getAlexaRemoteStatus(config: SarauConfig): AlexaRemoteStatusResponse =
+        getJson(config, "/api/alexa/remote/status")
+
+    suspend fun startAlexaAuth(
+        config: SarauConfig,
+        domain: String = "amazon.com.br",
+        locale: String = "pt-BR",
+        invocation: String = "sarau",
+    ): AlexaAuthStartResponse = withContext(Dispatchers.IO) {
+        val payload = """{"domain":"$domain","locale":"$locale","invocation":"$invocation"}"""
+            .toRequestBody("application/json".toMediaType())
+        val req = Request.Builder()
+            .url("${config.hubUrl}/api/alexa/auth/start")
+            .withAuth(config)
+            .post(payload)
+            .build()
+        http.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) {
+                throw IllegalStateException("Hub retornou ${resp.code}")
+            }
+            json.decodeFromString(resp.body?.string().orEmpty())
+        }
+    }
+
+    suspend fun setStarred(config: SarauConfig, id: String, starred: Boolean) = withContext(Dispatchers.IO) {
+        val builder = Request.Builder()
+            .url("${config.hubUrl}/api/library/star/${enc(id)}")
+            .withAuth(config)
+        val req = if (starred) {
+            builder.post("".toRequestBody(null)).build()
+        } else {
+            builder.delete().build()
+        }
+        http.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) throw IllegalStateException("Erro ao favoritar (${resp.code})")
+        }
+    }
+
+    suspend fun scrobble(config: SarauConfig, trackId: String, submission: Boolean) = withContext(Dispatchers.IO) {
+        runCatching {
+            val payload = """{"submission":$submission}"""
+                .toRequestBody("application/json".toMediaType())
+            val req = Request.Builder()
+                .url("${config.hubUrl}/api/library/scrobble/${enc(trackId)}")
+                .withAuth(config)
+                .post(payload)
+                .build()
+            http.newCall(req).execute().close()
+        }
+    }
+
+    fun coverUrl(config: SarauConfig, coverId: String?, size: Int = 400): String? {
+        if (coverId.isNullOrBlank()) return null
+        val token = if (config.authToken.isNotEmpty()) "&token=${enc(config.authToken)}" else ""
+        return "${config.hubUrl}/api/media/cover/${enc(coverId)}?size=$size$token"
+    }
+
+    fun streamUrl(config: SarauConfig, trackId: String): String {
+        val token = if (config.authToken.isNotEmpty()) "?token=${enc(config.authToken)}" else ""
+        return "${config.hubUrl}/api/media/stream/${enc(trackId)}$token"
+    }
+
+    fun wsUrl(config: SarauConfig): String {
+        val base = when {
+            config.hubUrl.startsWith("https://") -> "wss://" + config.hubUrl.removePrefix("https://")
+            config.hubUrl.startsWith("http://") -> "ws://" + config.hubUrl.removePrefix("http://")
+            else -> "ws://${config.hubUrl}"
+        }
+        val token = if (config.authToken.isNotEmpty()) "?token=${enc(config.authToken)}" else ""
+        return "$base/api/ws$token"
+    }
+}

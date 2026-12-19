@@ -1,0 +1,334 @@
+import { useEffect, useState } from "react";
+import {
+  Cpu,
+  Globe,
+  Heart,
+  Laptop,
+  ListMusic,
+  Maximize2,
+  MonitorSpeaker,
+  Pause,
+  Play,
+  Repeat,
+  Repeat1,
+  Shuffle,
+  SkipBack,
+  SkipForward,
+  Smartphone,
+  Speaker,
+  Tv,
+  Volume2,
+  VolumeX,
+} from "lucide-react";
+import type { DeviceKind } from "../types/protocol";
+import { formatDuration } from "../lib/format";
+import { useSarauStore } from "../store/useSarauStore";
+import { Artwork } from "./Artwork";
+import { ScrubSlider } from "./ScrubSlider";
+
+function ActiveDeviceIcon({ kind }: { kind: DeviceKind | undefined }) {
+  switch (kind) {
+    case "desktop":
+      return <Laptop className="h-4 w-4 shrink-0" />;
+    case "web":
+      return <Globe className="h-4 w-4 shrink-0" />;
+    case "android":
+      return <Smartphone className="h-4 w-4 shrink-0" />;
+    case "fire_tv":
+      return <Tv className="h-4 w-4 shrink-0" />;
+    case "alexa":
+      return <Speaker className="h-4 w-4 shrink-0" />;
+    case "daemon":
+      return <Cpu className="h-4 w-4 shrink-0" />;
+    default:
+      return <MonitorSpeaker className="h-4 w-4 shrink-0" />;
+  }
+}
+
+export function PlayerBar() {
+  const snapshot = useSarauStore((s) => s.snapshot);
+  const config = useSarauStore((s) => s.config);
+  const positionMs = useSarauStore((s) => s.positionMs);
+  const queueOpen = useSarauStore((s) => s.queueOpen);
+  const devicePickerOpen = useSarauStore((s) => s.devicePickerOpen);
+  const setQueueOpen = useSarauStore((s) => s.setQueueOpen);
+  const setDevicePickerOpen = useSarauStore((s) => s.setDevicePickerOpen);
+  const setNowPlayingOpen = useSarauStore((s) => s.setNowPlayingOpen);
+  const togglePlayPause = useSarauStore((s) => s.togglePlayPause);
+  const nextTrack = useSarauStore((s) => s.nextTrack);
+  const previousTrack = useSarauStore((s) => s.previousTrack);
+  const seekTo = useSarauStore((s) => s.seekTo);
+  const setVolume = useSarauStore((s) => s.setVolume);
+  const cycleRepeat = useSarauStore((s) => s.cycleRepeat);
+  const toggleShuffle = useSarauStore((s) => s.toggleShuffle);
+  const handoffTo = useSarauStore((s) => s.handoffTo);
+  const toggleStar = useSarauStore((s) => s.toggleStar);
+  const navigate = useSarauStore((s) => s.navigate);
+
+  const track =
+    snapshot && snapshot.current_index !== null
+      ? snapshot.queue[snapshot.current_index]
+      : undefined;
+  const isPlaying = snapshot?.status === "playing";
+  const durationMs = track?.duration_ms ?? 0;
+  const volume = snapshot?.volume ?? 80;
+  const activeDevice = snapshot?.devices.find((d) => d.id === snapshot.active_device_id);
+  const isPlayingElsewhere =
+    Boolean(snapshot?.active_device_id) && snapshot?.active_device_id !== config.deviceId;
+
+  const [dragPosMs, setDragPosMs] = useState<number | null>(null);
+  const [dragVolume, setDragVolume] = useState<number | null>(null);
+  const [starred, setStarred] = useState(track?.starred ?? false);
+
+  useEffect(() => {
+    setStarred(track?.starred ?? false);
+  }, [track?.id, track?.starred]);
+
+  const displayedPosMs = dragPosMs !== null ? dragPosMs : positionMs;
+  const displayedVolume = dragVolume !== null ? dragVolume : volume;
+  const progressRatio = durationMs > 0 ? Math.min(1, Math.max(0, displayedPosMs / durationMs)) : 0;
+
+  const handleToggleStar = async () => {
+    if (!track) return;
+    const prev = starred;
+    setStarred(!prev);
+    const result = await toggleStar(track.id, prev);
+    setStarred(result);
+  };
+
+  return (
+    <footer className="relative z-20 shrink-0 border-t border-border bg-surface">
+      {track && (
+        <div
+          className="mobile-progress-hairline md:hidden"
+          style={{ ["--ratio" as string]: progressRatio }}
+          aria-hidden="true"
+        >
+          <div className="mobile-progress-hairline-fill" />
+        </div>
+      )}
+
+      {isPlayingElsewhere && activeDevice && (
+        <div className="flex items-center justify-between bg-accent-soft px-4 py-1 text-xs text-accent-strong md:px-6">
+          <span className="flex items-center gap-2 truncate">
+            <ActiveDeviceIcon kind={activeDevice.kind} />
+            <span className="truncate">
+              Reproduzindo em <strong>{activeDevice.name}</strong>
+            </span>
+          </span>
+          <button
+            type="button"
+            onClick={() => handoffTo(config.deviceId)}
+            className="btn-press shrink-0 font-medium underline underline-offset-2 hover:text-ink"
+          >
+            Ouvir aqui
+          </button>
+        </div>
+      )}
+
+      <div className="grid h-20 grid-cols-[minmax(0,1fr)_auto] items-center gap-4 px-4 md:grid-cols-[minmax(0,1.1fr)_minmax(0,1.6fr)_minmax(0,1.1fr)] md:px-6">
+        {/* Track info */}
+        <div className="flex min-w-0 items-center gap-3">
+          {track ? (
+            <>
+              <button
+                type="button"
+                onClick={() => setNowPlayingOpen(true)}
+                aria-label="Expandir tocando agora"
+                className="group relative h-12 w-12 shrink-0 overflow-hidden rounded-md bg-surface-elevated"
+              >
+                <Artwork
+                  coverId={track.cover_art_id}
+                  alt={track.album}
+                  size={160}
+                  className="h-full w-full"
+                />
+                <span className="absolute inset-0 flex items-center justify-center bg-scrim opacity-0 transition-opacity duration-150 group-hover:opacity-100">
+                  <Maximize2 className="h-4 w-4 text-ink" />
+                </span>
+              </button>
+              <div className="min-w-0 flex-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (track.album_id) navigate({ name: "album", id: track.album_id });
+                  }}
+                  className="block max-w-full truncate text-left text-sm font-medium text-ink hover:underline"
+                >
+                  {track.title}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (track.artist_id) navigate({ name: "artist", id: track.artist_id });
+                  }}
+                  className="block max-w-full truncate text-left text-xs text-ink-muted hover:text-ink"
+                >
+                  {track.artist}
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={handleToggleStar}
+                aria-label={starred ? "Remover dos favoritos" : "Favoritar faixa"}
+                className={`btn-press hidden shrink-0 rounded-full p-1.5 hover:bg-surface-hover sm:inline-flex ${
+                  starred ? "text-accent" : "text-ink-subtle hover:text-ink"
+                }`}
+              >
+                <Heart className={`h-4 w-4 ${starred ? "fill-current" : ""}`} />
+              </button>
+            </>
+          ) : (
+            <span className="text-xs text-ink-subtle">Nada em reprodução</span>
+          )}
+        </div>
+
+        {/* Center transport */}
+        <div className="flex flex-col items-center gap-1.5">
+          <div className="flex items-center gap-3 md:gap-4">
+            <button
+              type="button"
+              onClick={toggleShuffle}
+              aria-label="Ordem aleatória"
+              className={`btn-press hidden rounded-full p-1.5 sm:inline-flex ${
+                snapshot?.shuffle ? "text-accent" : "text-ink-muted hover:text-ink"
+              }`}
+            >
+              <Shuffle className="h-4 w-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={previousTrack}
+              disabled={!track}
+              aria-label="Faixa anterior"
+              className="btn-press rounded-full p-1.5 text-ink hover:bg-surface-hover"
+            >
+              <SkipBack className="h-4 w-4 fill-current" />
+            </button>
+
+            <button
+              type="button"
+              onClick={togglePlayPause}
+              disabled={!track}
+              aria-label={isPlaying ? "Pausar" : "Tocar"}
+              className="btn-press flex h-9 w-9 items-center justify-center rounded-full bg-accent text-accent-ink hover:bg-accent-strong"
+            >
+              {isPlaying ? (
+                <Pause className="h-4 w-4 fill-current" />
+              ) : (
+                <Play className="h-4 w-4 translate-x-0.5 fill-current" />
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={nextTrack}
+              disabled={!track}
+              aria-label="Próxima faixa"
+              className="btn-press rounded-full p-1.5 text-ink hover:bg-surface-hover"
+            >
+              <SkipForward className="h-4 w-4 fill-current" />
+            </button>
+
+            <button
+              type="button"
+              onClick={cycleRepeat}
+              aria-label="Modo de repetição"
+              className={`btn-press hidden rounded-full p-1.5 sm:inline-flex ${
+                snapshot?.repeat !== "off" ? "text-accent" : "text-ink-muted hover:text-ink"
+              }`}
+            >
+              {snapshot?.repeat === "one" ? (
+                <Repeat1 className="h-4 w-4" />
+              ) : (
+                <Repeat className="h-4 w-4" />
+              )}
+            </button>
+          </div>
+
+          <div className="hidden w-full max-w-md items-center gap-2.5 md:flex">
+            <span className="w-10 text-right font-mono text-[11px] tabular-nums text-ink-muted">
+              {formatDuration(displayedPosMs)}
+            </span>
+            <ScrubSlider
+              value={displayedPosMs}
+              max={Math.max(durationMs, 1)}
+              disabled={!track}
+              ariaLabel="Posição da reprodução"
+              onChange={(val) => setDragPosMs(val)}
+              onCommit={(val) => {
+                setDragPosMs(null);
+                seekTo(val);
+              }}
+              className="flex-1"
+            />
+            <span className="w-10 font-mono text-[11px] tabular-nums text-ink-muted">
+              {formatDuration(durationMs)}
+            </span>
+          </div>
+        </div>
+
+        {/* Right controls */}
+        <div className="hidden items-center justify-end gap-2 md:flex">
+          <button
+            type="button"
+            onClick={() => setQueueOpen(!queueOpen)}
+            aria-label="Abrir fila"
+            title="Fila"
+            className={`btn-press rounded-lg p-2 ${
+              queueOpen
+                ? "bg-surface-active text-accent"
+                : "text-ink-muted hover:bg-surface-hover hover:text-ink"
+            }`}
+          >
+            <ListMusic className="h-4 w-4" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setDevicePickerOpen(!devicePickerOpen)}
+            aria-label="Dispositivos conectados"
+            title="Dispositivos"
+            className={`btn-press flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium ${
+              devicePickerOpen || isPlayingElsewhere
+                ? "bg-accent-soft text-accent-strong"
+                : "text-ink-muted hover:bg-surface-hover hover:text-ink"
+            }`}
+          >
+            <ActiveDeviceIcon kind={activeDevice?.kind} />
+            <span className="max-w-28 truncate">
+              {activeDevice?.name ?? "Dispositivos"}
+            </span>
+          </button>
+
+          <div className="ml-1 flex w-28 items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setVolume(volume > 0 ? 0 : 80)}
+              aria-label={volume > 0 ? "Silenciar" : "Restaurar volume"}
+              className="btn-press rounded p-1 text-ink-muted hover:text-ink"
+            >
+              {volume === 0 ? (
+                <VolumeX className="h-4 w-4" />
+              ) : (
+                <Volume2 className="h-4 w-4" />
+              )}
+            </button>
+            <ScrubSlider
+              value={displayedVolume}
+              max={100}
+              ariaLabel="Volume"
+              onChange={(val) => setDragVolume(val)}
+              onCommit={(val) => {
+                setDragVolume(null);
+                setVolume(val);
+              }}
+              className="flex-1"
+            />
+          </div>
+        </div>
+      </div>
+    </footer>
+  );
+}

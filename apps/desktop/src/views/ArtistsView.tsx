@@ -1,0 +1,105 @@
+import { useEffect, useState } from "react";
+import { Mic2 } from "lucide-react";
+import type { Artist } from "../types/protocol";
+import { getArtists } from "../lib/api";
+import { useSarauStore } from "../store/useSarauStore";
+import { Artwork } from "../components/Artwork";
+import { StateNotice } from "../components/StateNotice";
+
+export function ArtistsView() {
+  const config = useSarauStore((s) => s.config);
+  const navigate = useSarauStore((s) => s.navigate);
+  const [artists, setArtists] = useState<Artist[]>([]);
+  const [filter, setFilter] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    getArtists(config)
+      .then((list) => {
+        if (!cancelled) {
+          setArtists(list);
+          setLoading(false);
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : "Erro ao carregar artistas.");
+          setLoading(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [config]);
+
+  const filtered = filter.trim()
+    ? artists.filter((a) => a.name.toLowerCase().includes(filter.trim().toLowerCase()))
+    : artists;
+
+  return (
+    <div className="flex flex-col gap-6">
+      <header className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+        <div>
+          <h1 className="text-3xl font-semibold tracking-tight text-ink">Artistas</h1>
+          <p className="mt-1 text-sm text-ink-muted tabular-nums">
+            {loading ? "Carregando..." : `${filtered.length} artistas`}
+          </p>
+        </div>
+
+        <input
+          type="search"
+          value={filter}
+          onChange={(e) => setFilter(e.target.value)}
+          placeholder="Filtrar artistas..."
+          className="w-full rounded-lg border border-border bg-surface px-3.5 py-2 text-sm text-ink placeholder:text-ink-subtle sm:w-64"
+        />
+      </header>
+
+      {loading ? (
+        <StateNotice kind="loading" message="Carregando artistas..." />
+      ) : error ? (
+        <StateNotice kind="error" title="Falha ao listar artistas" message={error} showConfigure />
+      ) : filtered.length === 0 ? (
+        <StateNotice kind="empty" message="Nenhum artista encontrado." />
+      ) : (
+        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+          {filtered.map((artist) => (
+            <button
+              key={artist.id}
+              type="button"
+              onClick={() => navigate({ name: "artist", id: artist.id })}
+              className="group flex min-w-0 flex-col items-center gap-2.5 rounded-xl p-2 text-center hover:bg-surface-hover"
+            >
+              <div className="aspect-square w-full overflow-hidden rounded-full bg-surface-elevated">
+                {artist.cover_art_id ? (
+                  <Artwork
+                    coverId={artist.cover_art_id}
+                    alt={artist.name}
+                    size={300}
+                    className="artwork-zoom h-full w-full"
+                  />
+                ) : (
+                  <div className="flex h-full w-full items-center justify-center text-ink-subtle">
+                    <Mic2 className="h-8 w-8" />
+                  </div>
+                )}
+              </div>
+              <div className="min-w-0 w-full">
+                <div className="truncate text-sm font-medium text-ink group-hover:text-accent-strong">
+                  {artist.name}
+                </div>
+                <div className="text-xs text-ink-muted tabular-nums">
+                  {artist.album_count} {artist.album_count === 1 ? "álbum" : "álbuns"}
+                </div>
+              </div>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

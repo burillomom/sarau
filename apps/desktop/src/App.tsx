@@ -1,0 +1,223 @@
+import { useEffect } from "react";
+import { AnimatePresence, MotionConfig, motion } from "motion/react";
+import { AlertCircle, Disc3, Heart, Home, MonitorSpeaker, Search, Settings, X } from "lucide-react";
+import { useSarauStore } from "./store/useSarauStore";
+import { BrandMark, BrandWordmark } from "./components/BrandMark";
+import { DevicePicker } from "./components/DevicePicker";
+import { NowPlayingOverlay } from "./components/NowPlayingOverlay";
+import { PlayerBar } from "./components/PlayerBar";
+import { QueueDrawer } from "./components/QueueDrawer";
+import { SetupModal } from "./components/SetupModal";
+import { Sidebar } from "./components/Sidebar";
+import { AlbumDetailView } from "./views/AlbumDetailView";
+import { AlbumsView } from "./views/AlbumsView";
+import { ArtistDetailView } from "./views/ArtistDetailView";
+import { ArtistsView } from "./views/ArtistsView";
+import { FavoritesView } from "./views/FavoritesView";
+import { HomeView } from "./views/HomeView";
+import { PlaylistDetailView } from "./views/PlaylistDetailView";
+import { PlaylistsView } from "./views/PlaylistsView";
+import { SearchView } from "./views/SearchView";
+
+export function App() {
+  const init = useSarauStore((s) => s.init);
+  const destroy = useSarauStore((s) => s.destroy);
+  const view = useSarauStore((s) => s.view);
+  const navigate = useSarauStore((s) => s.navigate);
+  const togglePlayPause = useSarauStore((s) => s.togglePlayPause);
+  const seekTo = useSarauStore((s) => s.seekTo);
+  const positionMs = useSarauStore((s) => s.positionMs);
+  const snapshot = useSarauStore((s) => s.snapshot);
+  const setQueueOpen = useSarauStore((s) => s.setQueueOpen);
+  const setDevicePickerOpen = useSarauStore((s) => s.setDevicePickerOpen);
+  const setNowPlayingOpen = useSarauStore((s) => s.setNowPlayingOpen);
+  const setSetupOpen = useSarauStore((s) => s.setSetupOpen);
+  const devicePickerOpen = useSarauStore((s) => s.devicePickerOpen);
+  const errorToast = useSarauStore((s) => s.errorToast);
+  const dismissToast = useSarauStore((s) => s.dismissToast);
+
+  useEffect(() => {
+    init();
+    return () => destroy();
+  }, [init, destroy]);
+
+  // Keyboard shortcuts: instant, never animated.
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isTyping =
+        target?.tagName === "INPUT" ||
+        target?.tagName === "TEXTAREA" ||
+        target?.tagName === "SELECT" ||
+        target?.isContentEditable;
+
+      if (e.key === "Escape") {
+        setDevicePickerOpen(false);
+        setQueueOpen(false);
+        setNowPlayingOpen(false);
+        setSetupOpen(false);
+        return;
+      }
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        navigate({ name: "search" });
+        return;
+      }
+
+      if (isTyping) return;
+
+      if (e.key === "/") {
+        e.preventDefault();
+        navigate({ name: "search" });
+      } else if (e.key === " ") {
+        if (snapshot?.current_index !== null && snapshot?.current_index !== undefined) {
+          e.preventDefault();
+          togglePlayPause();
+        }
+      } else if (e.key === "ArrowLeft" && snapshot?.current_index !== null) {
+        seekTo(Math.max(0, positionMs - 10_000));
+      } else if (e.key === "ArrowRight" && snapshot?.current_index !== null) {
+        seekTo(positionMs + 10_000);
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [
+    navigate,
+    positionMs,
+    seekTo,
+    setDevicePickerOpen,
+    setNowPlayingOpen,
+    setQueueOpen,
+    setSetupOpen,
+    snapshot,
+    togglePlayPause,
+  ]);
+
+  const renderView = () => {
+    switch (view.name) {
+      case "home":
+        return <HomeView />;
+      case "albums":
+        return <AlbumsView />;
+      case "album":
+        return <AlbumDetailView id={view.id} />;
+      case "artists":
+        return <ArtistsView />;
+      case "artist":
+        return <ArtistDetailView id={view.id} />;
+      case "playlists":
+        return <PlaylistsView />;
+      case "playlist":
+        return <PlaylistDetailView id={view.id} />;
+      case "favorites":
+        return <FavoritesView />;
+      case "search":
+        return <SearchView initialQuery={view.query} />;
+    }
+  };
+
+  return (
+    <MotionConfig reducedMotion="user">
+      <div className="flex h-dvh w-full flex-col overflow-hidden bg-bg text-ink">
+        <div className="flex min-h-0 flex-1">
+          <Sidebar />
+
+          <div className="ambient-backdrop relative flex min-w-0 flex-1 flex-col">
+            {/* Mobile compact top bar */}
+            <header className="flex items-center justify-between border-b border-border-subtle bg-surface/80 px-4 py-3 md:hidden">
+              <div className="flex items-center gap-2.5">
+                <BrandMark size={26} />
+                <BrandWordmark height={16} />
+              </div>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => setDevicePickerOpen(!devicePickerOpen)}
+                  aria-label="Dispositivos conectados"
+                  className="btn-press rounded-lg p-2 text-ink-muted hover:bg-surface-hover hover:text-ink"
+                >
+                  <MonitorSpeaker className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSetupOpen(true)}
+                  aria-label="Configurar Hub"
+                  className="btn-press rounded-lg p-2 text-ink-muted hover:bg-surface-hover hover:text-ink"
+                >
+                  <Settings className="h-4 w-4" />
+                </button>
+              </div>
+            </header>
+
+            <main className="flex-1 overflow-y-auto px-5 py-6 md:px-10 md:py-8">
+              <div className="mx-auto w-full max-w-6xl">{renderView()}</div>
+            </main>
+
+            {/* Mobile bottom tab bar */}
+            <nav
+              aria-label="Navegação móvel"
+              className="grid grid-cols-4 border-t border-border-subtle bg-surface py-1.5 md:hidden"
+            >
+              {[
+                { name: "home" as const, label: "Início", icon: Home },
+                { name: "search" as const, label: "Buscar", icon: Search },
+                { name: "albums" as const, label: "Álbuns", icon: Disc3 },
+                { name: "favorites" as const, label: "Favoritos", icon: Heart },
+              ].map(({ name, label, icon: Icon }) => {
+                const active = view.name === name;
+                return (
+                  <button
+                    key={name}
+                    type="button"
+                    onClick={() => navigate({ name })}
+                    className={`flex flex-col items-center gap-1 py-1 text-[11px] font-medium ${
+                      active ? "text-accent" : "text-ink-muted"
+                    }`}
+                  >
+                    <Icon className="h-4 w-4" />
+                    <span>{label}</span>
+                  </button>
+                );
+              })}
+            </nav>
+          </div>
+        </div>
+
+        <PlayerBar />
+        <QueueDrawer />
+        <DevicePicker />
+        <NowPlayingOverlay />
+        <SetupModal />
+
+        <AnimatePresence>
+          {errorToast && (
+            <motion.div
+              initial={{ opacity: 0, y: 12, scale: 0.97 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 8, scale: 0.98 }}
+              transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+              role="status"
+              className="fixed top-4 right-4 z-50 flex max-w-sm items-center gap-2.5 rounded-xl border border-border bg-surface-elevated px-4 py-3 text-xs text-ink"
+              style={{ boxShadow: "var(--shadow-popover)" }}
+            >
+              <AlertCircle className="h-4 w-4 shrink-0 text-danger" />
+              <span className="flex-1">{errorToast}</span>
+              <button
+                type="button"
+                onClick={dismissToast}
+                aria-label="Fechar aviso"
+                className="rounded p-0.5 text-ink-muted hover:text-ink"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
+    </MotionConfig>
+  );
+}
+export default App;

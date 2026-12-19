@@ -1,0 +1,1129 @@
+use axum::body::{to_bytes, Body};
+use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
+use axum::extract::{Path, Query, State};
+use axum::http::header::{
+    ACCEPT_RANGES, AUTHORIZATION, CACHE_CONTROL, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, RANGE,
+};
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, Uri};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{any, get, post};
+use axum::{Json, Router};
+use futures_util::{SinkExt, StreamExt};
+use sarau_core::{
+    AlbumListKind, ClientMessage, DeviceInfo, HomeShelf, Lyrics, ServerMessage, SubsonicError,
+    PROTOCOL_VERSION,
+};
+use serde::{Deserialize, Serialize};
+use tokio::sync::mpsc;
+use tower_http::cors::{Any, CorsLayer};
+use tower_http::services::{ServeDir, ServeFile};
+use tower_http::trace::TraceLayer;
+use tracing::{debug, info, warn};
+
+use crate::coordinator::now_ms;
+use crate::AppState;
+
+pub fn build_router(state: AppState) -> Router {
+    let cors = CorsLayer::new()
+        .allow_origin(Any)
+        .allow_methods(Any)
+        .allow_headers(Any);
+
+    let web_dir = state.web_dir.clone();
+
+    let router = Router::new()
+        .route("/api/health", get(health))
+        .route("/api/ws", get(ws_handler))
+        .route("/api/session", get(get_session))
+        .route("/api/library/home", get(library_home))
+        .route("/api/library/albums", get(library_albums))
+        .route("/api/library/albums/{id}", get(library_album_detail))
+        .route("/api/library/artists", get(library_artists))
+        .route("/api/library/artists/{id}", get(library_artist_detail))
+        .route("/api/library/genres", get(library_genres))
+        .route("/api/library/playlists", get(library_playlists))
+        .route("/api/library/playlists/{id}", get(library_playlist_detail))
+        .route("/api/library/starred", get(library_starred))
+        .route(
+            "/api/library/star/{id}",
+            post(library_star).delete(library_unstar),
+        )
+        .route("/api/library/search", get(library_search))
+        .route("/api/library/lyrics/{id}", get(library_lyrics))
+        .route("/api/library/scrobble/{id}", post(library_scrobble))
+        .route("/api/media/stream/{track_id}", get(media_stream))
+        .route("/api/media/cover/{cover_id}", get(media_cover))
+        .route("/api/alexa/health", get(alexa_health))
+        .route("/api/alexa/skill", post(alexa_skill))
+        .route("/api/alexa/stream/{track_id}", get(alexa_stream))
+        .route("/api/alexa/live/{gen}", get(alexa_live_stream))
+        .route("/api/alexa/cover/{cover_id}", get(alexa_cover))
+        .route("/api/alexa/remote/status", get(alexa_remote_status))
+        .route(
+            "/api/alexa/remote/connect",
+            post(alexa_remote_connect).delete(alexa_remote_disconnect),
+        )
+        .route("/api/alexa/remote/sync", post(alexa_remote_sync))
+        .route("/api/alexa/auth/start", post(alexa_auth_start))
+        .route("/api/alexa/auth/status/{sid}", get(alexa_auth_status))
+        .route("/api/alexa/auth/proxy/{sid}", get(alexa_auth_begin_proxy))
+        .route("/api/alexa/auth/done/{sid}", get(alexa_auth_done))
+        .route("/api/alexa/auth/h/{host}", any(alexa_auth_proxy_host_root))
+        .route(
+            "/api/alexa/auth/h/{host}/{*rest}",
+            any(alexa_auth_proxy_host),
+        )
+        .route("/ap/{*rest}", any(alexa_auth_proxy_relative))
+        .route("/gp/{*rest}", any(alexa_auth_proxy_relative))
+        .route("/ax/{*rest}", any(alexa_auth_proxy_relative))
+        .route("/a/{*rest}", any(alexa_auth_proxy_relative))
+        .layer(cors)
+        .layer(TraceLayer::new_for_http())
+        .with_state(state);
+
+    if let Some(dir) = web_dir {
+        let index = dir.join("index.html");
+        info!(dir = %dir.display(), "serving web client static assets");
+        router.fallback_service(ServeDir::new(dir).fallback(ServeFile::new(index)))
+    } else {
+        router
+    }
+}
+
+#[derive(Debug, Deserialize, Default)]
+struct AuthQuery {
+    token: Option<String>,
+}
+
+fn check_auth(
+    state: &AppState,
+    headers: &HeaderMap,
+    query_token: Option<&str>,
+) -> Result<(), Response> {
+    let Some(expected) = state.auth_token.as_deref() else {
+        return Ok(());
+    };
+
+    if let Some(auth_val) = headers.get(AUTHORIZATION).and_then(|v| v.to_str().ok()) {
+        if let Some(bearer) = auth_val.strip_prefix("Bearer ") {
+            if bearer.trim() == expected {
+                return Ok(());
+            }
+        }
+    }
+
+    if let Some(tok) = query_token {
+        if tok == expected {
+            return Ok(());
+        }
+    }
+
+    Err((
+        StatusCode::UNAUTHORIZED,
+        Json(serde_json::json!({ "error": "unauthorized" })),
+    )
+        .into_response())
+}
+
+fn map_subsonic_error(err: SubsonicError) -> Response {
+    warn!(error = %err, "music source request failed");
+    let status = match err {
+        SubsonicError::Api { code: 40, .. } => StatusCode::UNAUTHORIZED,
+        SubsonicError::Api { code: 70, .. } => StatusCode::NOT_FOUND,
+        _ => StatusCode::BAD_GATEWAY,
+    };
+    (
+        status,
+        Json(serde_json::json!({ "error": err.to_string() })),
+    )
+        .into_response()
+}
+
+#[derive(Serialize)]
+struct HealthResponse {
+    status: &'static str,
+    version: &'static str,
+    protocol_version: u32,
+    navidrome_connected: bool,
+    online_devices: usize,
+    auth_required: bool,
+    alexa_enabled: bool,
+}
+
+async fn health(State(state): State<AppState>) -> Json<HealthResponse> {
+    let navidrome_connected = state.subsonic.ping().await.is_ok();
+    Json(HealthResponse {
+        status: "ok",
+        version: env!("CARGO_PKG_VERSION"),
+        protocol_version: PROTOCOL_VERSION,
+        navidrome_connected,
+        online_devices: state.coordinator.online_device_count(),
+        auth_required: state.auth_token.is_some(),
+        alexa_enabled: state.alexa.enabled,
+    })
+}
+
+async fn get_session(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(auth): Query<AuthQuery>,
+) -> Response {
+    if let Err(resp) = check_auth(&state, &headers, auth.token.as_deref()) {
+        return resp;
+    }
+    Json(state.coordinator.snapshot()).into_response()
+}
+
+async fn ws_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(auth): Query<AuthQuery>,
+    ws: WebSocketUpgrade,
+) -> Response {
+    if let Err(resp) = check_auth(&state, &headers, auth.token.as_deref()) {
+        return resp;
+    }
+    ws.on_upgrade(move |socket| handle_socket(state, socket))
+}
+
+async fn handle_socket(state: AppState, socket: WebSocket) {
+    let (mut sink, mut stream) = socket.split();
+
+    // First message must be Hello.
+    let (device_id, device_info) = match stream.next().await {
+        Some(Ok(Message::Text(text))) => match serde_json::from_str::<ClientMessage>(&text) {
+            Ok(ClientMessage::Hello {
+                protocol_version,
+                device_id,
+                name,
+                kind,
+                capabilities,
+            }) => {
+                if protocol_version != PROTOCOL_VERSION {
+                    let err = ServerMessage::Error {
+                        code: "unsupported_protocol".into(),
+                        message: format!(
+                            "expected protocol version {PROTOCOL_VERSION}, got {protocol_version}"
+                        ),
+                    };
+                    if let Ok(json) = serde_json::to_string(&err) {
+                        let _ = sink.send(Message::Text(json.into())).await;
+                    }
+                    return;
+                }
+                let now = now_ms();
+                let info = DeviceInfo {
+                    id: device_id.clone(),
+                    name: if name.trim().is_empty() {
+                        device_id.clone()
+                    } else {
+                        name
+                    },
+                    kind,
+                    capabilities,
+                    connected_at_ms: now,
+                    last_seen_ms: now,
+                };
+                (device_id, info)
+            }
+            _ => {
+                let err = ServerMessage::Error {
+                    code: "expected_hello".into(),
+                    message: "first websocket message must be hello".into(),
+                };
+                if let Ok(json) = serde_json::to_string(&err) {
+                    let _ = sink.send(Message::Text(json.into())).await;
+                }
+                return;
+            }
+        },
+        _ => return,
+    };
+
+    let (tx, mut rx) = mpsc::unbounded_channel::<ServerMessage>();
+    let initial_snapshot = state.coordinator.connect_device(device_info, tx.clone());
+    info!(device_id = %device_id, "device connected");
+
+    let welcome = ServerMessage::Welcome {
+        protocol_version: PROTOCOL_VERSION,
+        device_id: device_id.clone(),
+        snapshot: initial_snapshot,
+    };
+    if let Ok(json) = serde_json::to_string(&welcome) {
+        if sink.send(Message::Text(json.into())).await.is_err() {
+            state.coordinator.disconnect_device(&device_id);
+            return;
+        }
+    }
+
+    let send_task = tokio::spawn(async move {
+        while let Some(msg) = rx.recv().await {
+            if let Ok(json) = serde_json::to_string(&msg) {
+                if sink.send(Message::Text(json.into())).await.is_err() {
+                    break;
+                }
+            }
+        }
+    });
+
+    while let Some(frame) = stream.next().await {
+        match frame {
+            Ok(Message::Text(text)) => match serde_json::from_str::<ClientMessage>(&text) {
+                Ok(ClientMessage::Command { command }) => {
+                    if let Err(err) = state.coordinator.apply_command(command) {
+                        let _ = tx.send(ServerMessage::Error {
+                            code: "command_rejected".into(),
+                            message: err.to_string(),
+                        });
+                    }
+                }
+                Ok(ClientMessage::Progress {
+                    track_id,
+                    position_ms,
+                }) => {
+                    state
+                        .coordinator
+                        .report_progress(device_id.clone(), track_id, position_ms);
+                }
+                Ok(ClientMessage::Ping { ts_ms }) => {
+                    state.coordinator.touch_device(&device_id);
+                    let _ = tx.send(ServerMessage::Pong {
+                        ts_ms,
+                        server_ts_ms: now_ms(),
+                    });
+                }
+                Ok(ClientMessage::Hello { .. }) => {
+                    debug!(device_id = %device_id, "ignoring duplicate hello frame");
+                }
+                Err(err) => {
+                    let _ = tx.send(ServerMessage::Error {
+                        code: "invalid_message".into(),
+                        message: err.to_string(),
+                    });
+                }
+            },
+            Ok(Message::Close(_)) => break,
+            Ok(Message::Ping(_) | Message::Pong(_) | Message::Binary(_)) => {}
+            Err(err) => {
+                debug!(device_id = %device_id, error = %err, "websocket read error");
+                break;
+            }
+        }
+    }
+
+    state.coordinator.disconnect_device(&device_id);
+    send_task.abort();
+    info!(device_id = %device_id, "device disconnected");
+}
+
+async fn library_home(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(auth): Query<AuthQuery>,
+) -> Response {
+    if let Err(resp) = check_auth(&state, &headers, auth.token.as_deref()) {
+        return resp;
+    }
+
+    let (recent, newest, frequent, random) = tokio::join!(
+        state.subsonic.get_album_list(AlbumListKind::Recent, 12, 0),
+        state.subsonic.get_album_list(AlbumListKind::Newest, 12, 0),
+        state
+            .subsonic
+            .get_album_list(AlbumListKind::Frequent, 12, 0),
+        state.subsonic.get_album_list(AlbumListKind::Random, 12, 0),
+    );
+
+    let (recent, newest, frequent, random) = match (recent, newest, frequent, random) {
+        (Err(err), Err(_), Err(_), Err(_)) => return map_subsonic_error(err),
+        (r, n, f, rnd) => (
+            r.unwrap_or_default(),
+            n.unwrap_or_default(),
+            f.unwrap_or_default(),
+            rnd.unwrap_or_default(),
+        ),
+    };
+
+    Json(HomeShelf {
+        recent,
+        newest,
+        frequent,
+        random,
+    })
+    .into_response()
+}
+
+#[derive(Debug, Deserialize)]
+struct AlbumsQuery {
+    kind: Option<String>,
+    size: Option<u32>,
+    offset: Option<u32>,
+    from_year: Option<u32>,
+    to_year: Option<u32>,
+    genre: Option<String>,
+    token: Option<String>,
+}
+
+async fn library_albums(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<AlbumsQuery>,
+) -> Response {
+    if let Err(resp) = check_auth(&state, &headers, query.token.as_deref()) {
+        return resp;
+    }
+
+    let (kind, from_year, to_year, genre) = match query.kind.as_deref() {
+        Some("recent") => (AlbumListKind::Recent, None, None, None),
+        Some("frequent") => (AlbumListKind::Frequent, None, None, None),
+        Some("random") => (AlbumListKind::Random, None, None, None),
+        Some("starred") => (AlbumListKind::Starred, None, None, None),
+        Some("alphabetical_name") | Some("alphabeticalByName") => {
+            (AlbumListKind::AlphabeticalByName, None, None, None)
+        }
+        Some("alphabetical_artist") | Some("alphabeticalByArtist") => {
+            (AlbumListKind::AlphabeticalByArtist, None, None, None)
+        }
+        Some("by_year_desc") => (AlbumListKind::ByYear, Some(2099), Some(1900), None),
+        Some("by_year_asc") => (AlbumListKind::ByYear, Some(1900), Some(2099), None),
+        Some("by_year") => (
+            AlbumListKind::ByYear,
+            query.from_year.or(Some(2099)),
+            query.to_year.or(Some(1900)),
+            None,
+        ),
+        Some("by_genre") => (AlbumListKind::ByGenre, None, None, query.genre.as_deref()),
+        _ => (AlbumListKind::Newest, None, None, None),
+    };
+    let size = query.size.unwrap_or(60).clamp(1, 500);
+    let offset = query.offset.unwrap_or(0);
+
+    match state
+        .subsonic
+        .get_album_list_filtered(kind, size, offset, from_year, to_year, genre)
+        .await
+    {
+        Ok(albums) => Json(albums).into_response(),
+        Err(err) => map_subsonic_error(err),
+    }
+}
+
+async fn library_genres(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(auth): Query<AuthQuery>,
+) -> Response {
+    if let Err(resp) = check_auth(&state, &headers, auth.token.as_deref()) {
+        return resp;
+    }
+    match state.subsonic.get_genres().await {
+        Ok(genres) => Json(genres).into_response(),
+        Err(err) => map_subsonic_error(err),
+    }
+}
+
+async fn library_album_detail(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Query(auth): Query<AuthQuery>,
+) -> Response {
+    if let Err(resp) = check_auth(&state, &headers, auth.token.as_deref()) {
+        return resp;
+    }
+    match state.subsonic.get_album(&id).await {
+        Ok(detail) => Json(detail).into_response(),
+        Err(err) => map_subsonic_error(err),
+    }
+}
+
+async fn library_artists(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(auth): Query<AuthQuery>,
+) -> Response {
+    if let Err(resp) = check_auth(&state, &headers, auth.token.as_deref()) {
+        return resp;
+    }
+    match state.subsonic.get_artists().await {
+        Ok(artists) => Json(artists).into_response(),
+        Err(err) => map_subsonic_error(err),
+    }
+}
+
+async fn library_artist_detail(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Query(auth): Query<AuthQuery>,
+) -> Response {
+    if let Err(resp) = check_auth(&state, &headers, auth.token.as_deref()) {
+        return resp;
+    }
+    match state.subsonic.get_artist(&id).await {
+        Ok(detail) => Json(detail).into_response(),
+        Err(err) => map_subsonic_error(err),
+    }
+}
+
+async fn library_playlists(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(auth): Query<AuthQuery>,
+) -> Response {
+    if let Err(resp) = check_auth(&state, &headers, auth.token.as_deref()) {
+        return resp;
+    }
+    match state.subsonic.get_playlists().await {
+        Ok(playlists) => Json(playlists).into_response(),
+        Err(err) => map_subsonic_error(err),
+    }
+}
+
+async fn library_playlist_detail(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Query(auth): Query<AuthQuery>,
+) -> Response {
+    if let Err(resp) = check_auth(&state, &headers, auth.token.as_deref()) {
+        return resp;
+    }
+    match state.subsonic.get_playlist(&id).await {
+        Ok(detail) => Json(detail).into_response(),
+        Err(err) => map_subsonic_error(err),
+    }
+}
+
+async fn library_starred(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(auth): Query<AuthQuery>,
+) -> Response {
+    if let Err(resp) = check_auth(&state, &headers, auth.token.as_deref()) {
+        return resp;
+    }
+    match state.subsonic.get_starred().await {
+        Ok(starred) => Json(starred).into_response(),
+        Err(err) => map_subsonic_error(err),
+    }
+}
+
+async fn library_star(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Query(auth): Query<AuthQuery>,
+) -> Response {
+    if let Err(resp) = check_auth(&state, &headers, auth.token.as_deref()) {
+        return resp;
+    }
+    match state.subsonic.star(&id).await {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(err) => map_subsonic_error(err),
+    }
+}
+
+async fn library_unstar(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Query(auth): Query<AuthQuery>,
+) -> Response {
+    if let Err(resp) = check_auth(&state, &headers, auth.token.as_deref()) {
+        return resp;
+    }
+    match state.subsonic.unstar(&id).await {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(err) => map_subsonic_error(err),
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct SearchQuery {
+    q: Option<String>,
+    token: Option<String>,
+}
+
+async fn library_search(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<SearchQuery>,
+) -> Response {
+    if let Err(resp) = check_auth(&state, &headers, query.token.as_deref()) {
+        return resp;
+    }
+    let q = query.q.unwrap_or_default();
+    if q.trim().is_empty() {
+        return Json(sarau_core::SearchResults::default()).into_response();
+    }
+    match state.subsonic.search(q.trim()).await {
+        Ok(results) => Json(results).into_response(),
+        Err(err) => map_subsonic_error(err),
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct LyricsQuery {
+    artist: Option<String>,
+    title: Option<String>,
+    token: Option<String>,
+}
+
+async fn library_lyrics(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Query(query): Query<LyricsQuery>,
+) -> Response {
+    if let Err(resp) = check_auth(&state, &headers, query.token.as_deref()) {
+        return resp;
+    }
+    match state
+        .subsonic
+        .get_lyrics(&id, query.artist.as_deref(), query.title.as_deref())
+        .await
+    {
+        Ok(Some(lyrics)) => Json(lyrics).into_response(),
+        Ok(None) => Json(Lyrics::default()).into_response(),
+        Err(err) => map_subsonic_error(err),
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct StreamQuery {
+    token: Option<String>,
+    format: Option<String>,
+    max_bit_rate: Option<u32>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ScrobbleBody {
+    #[serde(default = "default_true")]
+    submission: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+async fn library_scrobble(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Query(auth): Query<AuthQuery>,
+    body: Option<Json<ScrobbleBody>>,
+) -> Response {
+    if let Err(resp) = check_auth(&state, &headers, auth.token.as_deref()) {
+        return resp;
+    }
+    let submission = body.map(|b| b.submission).unwrap_or(true);
+    match state.subsonic.scrobble(&id, submission).await {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(err) => map_subsonic_error(err),
+    }
+}
+
+async fn media_stream(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(track_id): Path<String>,
+    Query(query): Query<StreamQuery>,
+) -> Response {
+    if let Err(resp) = check_auth(&state, &headers, query.token.as_deref()) {
+        return resp;
+    }
+    let range = headers.get(RANGE).and_then(|v| v.to_str().ok());
+    let upstream = match state
+        .subsonic
+        .stream_request(
+            &track_id,
+            range,
+            query.format.as_deref(),
+            query.max_bit_rate,
+            None,
+        )
+        .await
+    {
+        Ok(resp) => resp,
+        Err(err) => return map_subsonic_error(err),
+    };
+
+    let status =
+        StatusCode::from_u16(upstream.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
+    let mut resp_headers = HeaderMap::new();
+    for header_name in [CONTENT_TYPE, CONTENT_LENGTH, CONTENT_RANGE, ACCEPT_RANGES] {
+        if let Some(val) = upstream.headers().get(&header_name) {
+            resp_headers.insert(header_name, val.clone());
+        }
+    }
+    resp_headers
+        .entry(ACCEPT_RANGES)
+        .or_insert_with(|| HeaderValue::from_static("bytes"));
+
+    let byte_stream = upstream.bytes_stream();
+    let body = Body::from_stream(byte_stream);
+
+    (status, resp_headers, body).into_response()
+}
+
+#[derive(Debug, Deserialize)]
+struct CoverQuery {
+    size: Option<u32>,
+    token: Option<String>,
+}
+
+async fn media_cover(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(cover_id): Path<String>,
+    Query(query): Query<CoverQuery>,
+) -> Response {
+    if let Err(resp) = check_auth(&state, &headers, query.token.as_deref()) {
+        return resp;
+    }
+    let size = query.size.map(|s| s.clamp(64, 1200));
+    let upstream = match state.subsonic.cover_art_request(&cover_id, size).await {
+        Ok(resp) => resp,
+        Err(err) => return map_subsonic_error(err),
+    };
+
+    let status =
+        StatusCode::from_u16(upstream.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
+    let mut resp_headers = HeaderMap::new();
+    if let Some(ct) = upstream.headers().get(CONTENT_TYPE) {
+        resp_headers.insert(CONTENT_TYPE, ct.clone());
+    }
+    if let Some(cl) = upstream.headers().get(CONTENT_LENGTH) {
+        resp_headers.insert(CONTENT_LENGTH, cl.clone());
+    }
+    if status.is_success() {
+        resp_headers.insert(
+            CACHE_CONTROL,
+            HeaderValue::from_static("public, max-age=86400"),
+        );
+    }
+
+    let body = Body::from_stream(upstream.bytes_stream());
+    (status, resp_headers, body).into_response()
+}
+
+#[derive(Serialize)]
+struct AlexaHealthResponse {
+    alexa_enabled: bool,
+    device_name: String,
+    public_url: Option<String>,
+}
+
+async fn alexa_health(State(state): State<AppState>) -> Json<AlexaHealthResponse> {
+    Json(AlexaHealthResponse {
+        alexa_enabled: state.alexa.enabled,
+        device_name: state.alexa.device_name.clone(),
+        public_url: state.alexa.public_url.clone(),
+    })
+}
+
+async fn alexa_skill(
+    State(state): State<AppState>,
+    Json(payload): Json<serde_json::Value>,
+) -> Response {
+    if !state.alexa.enabled {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(serde_json::json!({ "error": "alexa adapter disabled" })),
+        )
+            .into_response();
+    }
+    let reply = state
+        .alexa
+        .handle_skill_request(&state.coordinator, &payload);
+    Json(reply).into_response()
+}
+
+#[derive(Debug, Deserialize)]
+struct SignedStreamQuery {
+    #[serde(default)]
+    offset: u64,
+    exp: u64,
+    sig: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct SignedQuery {
+    exp: u64,
+    sig: String,
+}
+
+async fn alexa_stream(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(track_id): Path<String>,
+    Query(query): Query<SignedStreamQuery>,
+) -> Response {
+    if !state.alexa.enabled {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    if !state
+        .alexa
+        .verify_stream(&track_id, query.offset, query.exp, &query.sig)
+    {
+        warn!(%track_id, offset = query.offset, "alexa stream rejected: invalid or expired signature");
+        return (
+            StatusCode::FORBIDDEN,
+            Json(serde_json::json!({ "error": "invalid or expired signature" })),
+        )
+            .into_response();
+    }
+
+    info!(%track_id, offset_secs = query.offset, "serving alexa transcoded MP3 stream");
+    let range = headers.get(RANGE).and_then(|v| v.to_str().ok());
+    let upstream = match state
+        .subsonic
+        .stream_request(
+            &track_id,
+            range,
+            Some("mp3"),
+            Some(192),
+            (query.offset > 0).then_some(query.offset),
+        )
+        .await
+    {
+        Ok(resp) => resp,
+        Err(err) => return map_subsonic_error(err),
+    };
+
+    let status =
+        StatusCode::from_u16(upstream.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
+    let mut resp_headers = HeaderMap::new();
+    for header_name in [CONTENT_LENGTH, CONTENT_RANGE, ACCEPT_RANGES] {
+        if let Some(val) = upstream.headers().get(&header_name) {
+            resp_headers.insert(header_name, val.clone());
+        }
+    }
+    resp_headers.insert(CONTENT_TYPE, HeaderValue::from_static("audio/mpeg"));
+    resp_headers
+        .entry(ACCEPT_RANGES)
+        .or_insert_with(|| HeaderValue::from_static("bytes"));
+
+    (
+        status,
+        resp_headers,
+        Body::from_stream(upstream.bytes_stream()),
+    )
+        .into_response()
+}
+
+async fn alexa_live_stream(
+    State(state): State<AppState>,
+    Path(gen_raw): Path<String>,
+    Query(query): Query<SignedQuery>,
+) -> Response {
+    if !state.alexa.enabled {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let clean_gen = gen_raw.strip_suffix(".mp3").unwrap_or(&gen_raw);
+    let Ok(gen) = clean_gen.parse::<u64>() else {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": "invalid live stream generation" })),
+        )
+            .into_response();
+    };
+    if !state.alexa.verify_live(gen, query.exp, &query.sig) {
+        warn!(
+            gen,
+            "alexa live stream rejected: invalid or expired signature"
+        );
+        return (
+            StatusCode::FORBIDDEN,
+            Json(serde_json::json!({ "error": "invalid or expired signature" })),
+        )
+            .into_response();
+    }
+
+    match state.alexa.live_stream.open_stream(
+        gen,
+        state.subsonic.clone(),
+        state.coordinator.clone(),
+    ) {
+        Ok(body) => {
+            let mut resp_headers = HeaderMap::new();
+            resp_headers.insert(CONTENT_TYPE, HeaderValue::from_static("audio/mpeg"));
+            resp_headers.insert(
+                CACHE_CONTROL,
+                HeaderValue::from_static("no-cache, no-store"),
+            );
+            resp_headers.insert("x-accel-buffering", HeaderValue::from_static("no"));
+            (StatusCode::OK, resp_headers, body).into_response()
+        }
+        Err(err) => {
+            warn!(gen, error = %err, "failed to open Alexa live MP3 stream");
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({ "error": err.to_string() })),
+            )
+                .into_response()
+        }
+    }
+}
+
+async fn alexa_cover(
+    State(state): State<AppState>,
+    Path(cover_id): Path<String>,
+    Query(query): Query<SignedQuery>,
+) -> Response {
+    if !state.alexa.enabled {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    if !state.alexa.verify_cover(&cover_id, query.exp, &query.sig) {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(serde_json::json!({ "error": "invalid or expired signature" })),
+        )
+            .into_response();
+    }
+
+    let upstream = match state.subsonic.cover_art_request(&cover_id, Some(512)).await {
+        Ok(resp) => resp,
+        Err(err) => return map_subsonic_error(err),
+    };
+
+    let status =
+        StatusCode::from_u16(upstream.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
+    let mut resp_headers = HeaderMap::new();
+    if let Some(ct) = upstream.headers().get(CONTENT_TYPE) {
+        resp_headers.insert(CONTENT_TYPE, ct.clone());
+    }
+    if status.is_success() {
+        resp_headers.insert(
+            CACHE_CONTROL,
+            HeaderValue::from_static("public, max-age=86400"),
+        );
+    }
+    (
+        status,
+        resp_headers,
+        Body::from_stream(upstream.bytes_stream()),
+    )
+        .into_response()
+}
+
+async fn alexa_remote_status(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(auth): Query<AuthQuery>,
+) -> Response {
+    if let Err(resp) = check_auth(&state, &headers, auth.token.as_deref()) {
+        return resp;
+    }
+    Json(state.alexa.remote_status()).into_response()
+}
+
+async fn alexa_remote_connect(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(auth): Query<AuthQuery>,
+    Json(config): Json<crate::alexa_remote::AlexaRemoteConfig>,
+) -> Response {
+    if let Err(resp) = check_auth(&state, &headers, auth.token.as_deref()) {
+        return resp;
+    }
+    match state
+        .alexa
+        .connect_remote(&state.coordinator, &state.store, config)
+        .await
+    {
+        Ok(echoes) => Json(serde_json::json!({
+            "connected": true,
+            "echoes": echoes,
+        }))
+        .into_response(),
+        Err(err) => (
+            StatusCode::BAD_GATEWAY,
+            Json(serde_json::json!({ "error": err.to_string() })),
+        )
+            .into_response(),
+    }
+}
+
+async fn alexa_remote_sync(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(auth): Query<AuthQuery>,
+) -> Response {
+    if let Err(resp) = check_auth(&state, &headers, auth.token.as_deref()) {
+        return resp;
+    }
+    match state
+        .alexa
+        .sync_remote(&state.coordinator, &state.store)
+        .await
+    {
+        Ok(echoes) => Json(serde_json::json!({ "echoes": echoes })).into_response(),
+        Err(err) => (
+            StatusCode::BAD_GATEWAY,
+            Json(serde_json::json!({ "error": err.to_string() })),
+        )
+            .into_response(),
+    }
+}
+
+async fn alexa_auth_start(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(auth): Query<AuthQuery>,
+    body: Option<Json<crate::alexa_auth::StartAuthRequest>>,
+) -> Response {
+    if let Err(resp) = check_auth(&state, &headers, auth.token.as_deref()) {
+        return resp;
+    }
+    let req = body.map(|b| b.0).unwrap_or_default();
+    match state
+        .alexa_auth
+        .start_session(req, "amazon.com.br", "pt-BR", "sarau")
+    {
+        Ok(resp) => Json(resp).into_response(),
+        Err(err) => (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": err.to_string() })),
+        )
+            .into_response(),
+    }
+}
+
+async fn alexa_auth_status(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(sid): Path<String>,
+    Query(auth): Query<AuthQuery>,
+) -> Response {
+    if let Err(resp) = check_auth(&state, &headers, auth.token.as_deref()) {
+        return resp;
+    }
+    match state.alexa_auth.session_status(&sid) {
+        Some(status) => Json(status).into_response(),
+        None => (
+            StatusCode::NOT_FOUND,
+            Json(serde_json::json!({ "error": "session not found" })),
+        )
+            .into_response(),
+    }
+}
+
+async fn alexa_auth_begin_proxy(
+    State(state): State<AppState>,
+    Path(sid): Path<String>,
+) -> Response {
+    state.alexa_auth.begin_proxy_redirect(&sid)
+}
+
+async fn alexa_auth_done(State(state): State<AppState>, Path(sid): Path<String>) -> Response {
+    state.alexa_auth.render_done_page(&sid)
+}
+
+async fn alexa_auth_proxy_host_root(
+    State(state): State<AppState>,
+    Path(host): Path<String>,
+    method: Method,
+    uri: Uri,
+    headers: HeaderMap,
+    body: Body,
+) -> Response {
+    let pq = uri
+        .query()
+        .map(|q| format!("/?{q}"))
+        .unwrap_or_else(|| "/".into());
+    let bytes = to_bytes(body, 4 * 1024 * 1024).await.unwrap_or_default();
+    state
+        .alexa_auth
+        .proxy_request(
+            state.alexa.clone(),
+            state.coordinator.clone(),
+            state.store.clone(),
+            method,
+            Some(host),
+            pq,
+            headers,
+            bytes.to_vec(),
+        )
+        .await
+}
+
+async fn alexa_auth_proxy_host(
+    State(state): State<AppState>,
+    Path((host, rest)): Path<(String, String)>,
+    method: Method,
+    uri: Uri,
+    headers: HeaderMap,
+    body: Body,
+) -> Response {
+    let pq = match uri.query() {
+        Some(q) => format!("/{rest}?{q}"),
+        None => format!("/{rest}"),
+    };
+    let bytes = to_bytes(body, 4 * 1024 * 1024).await.unwrap_or_default();
+    state
+        .alexa_auth
+        .proxy_request(
+            state.alexa.clone(),
+            state.coordinator.clone(),
+            state.store.clone(),
+            method,
+            Some(host),
+            pq,
+            headers,
+            bytes.to_vec(),
+        )
+        .await
+}
+
+async fn alexa_auth_proxy_relative(
+    State(state): State<AppState>,
+    method: Method,
+    uri: Uri,
+    headers: HeaderMap,
+    body: Body,
+) -> Response {
+    if !state.alexa_auth.has_valid_session_from_headers(&headers) {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let pq = uri
+        .path_and_query()
+        .map(|v| v.as_str().to_owned())
+        .unwrap_or_else(|| uri.path().to_owned());
+    let bytes = to_bytes(body, 4 * 1024 * 1024).await.unwrap_or_default();
+    state
+        .alexa_auth
+        .proxy_request(
+            state.alexa.clone(),
+            state.coordinator.clone(),
+            state.store.clone(),
+            method,
+            None,
+            pq,
+            headers,
+            bytes.to_vec(),
+        )
+        .await
+}
+
+async fn alexa_remote_disconnect(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(auth): Query<AuthQuery>,
+) -> Response {
+    if let Err(resp) = check_auth(&state, &headers, auth.token.as_deref()) {
+        return resp;
+    }
+    match state
+        .alexa
+        .disconnect_remote(&state.coordinator, &state.store)
+    {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(err) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({ "error": err.to_string() })),
+        )
+            .into_response(),
+    }
+}

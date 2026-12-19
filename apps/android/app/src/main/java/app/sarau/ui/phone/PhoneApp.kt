@@ -1,0 +1,2317 @@
+package app.sarau.ui.phone
+
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.filled.Album
+import androidx.compose.material.icons.filled.Cast
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Computer
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.LibraryMusic
+import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.RepeatOne
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.Smartphone
+import androidx.compose.material.icons.filled.Speaker
+import androidx.compose.material.icons.filled.Style
+import androidx.compose.material.icons.filled.Tv
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.sarau.connect.ConnectionState
+import app.sarau.data.AccentTint
+import app.sarau.data.SarauConfig
+import app.sarau.model.Album
+import app.sarau.model.AlbumDetail
+import app.sarau.model.AlexaRemoteStatusResponse
+import app.sarau.model.Artist
+import app.sarau.model.ArtistDetail
+import app.sarau.model.ClientCommand
+import app.sarau.model.DeviceInfo
+import app.sarau.model.DeviceKind
+import app.sarau.model.Genre
+import app.sarau.model.HomeShelf
+import app.sarau.model.Lyrics
+import app.sarau.model.PlaybackStatus
+import app.sarau.model.PlaylistDetail
+import app.sarau.model.RepeatMode
+import app.sarau.model.SearchResults
+import app.sarau.model.StarredItems
+import app.sarau.model.Track
+import app.sarau.playback.SarauAppContainer
+import app.sarau.ui.components.SarauBrandLockup
+import app.sarau.ui.theme.DynamicTintExtractor
+import app.sarau.ui.theme.LocalSarauColors
+import app.sarau.ui.theme.accentForTint
+import app.sarau.ui.theme.formatDuration
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import kotlinx.coroutines.launch
+
+sealed class PhoneScreen {
+    data object Home : PhoneScreen()
+    data object Albums : PhoneScreen()
+    data object Artists : PhoneScreen()
+    data object Genres : PhoneScreen()
+    data object Search : PhoneScreen()
+    data class AlbumView(val id: String) : PhoneScreen()
+    data class ArtistView(val id: String) : PhoneScreen()
+    data class GenreView(val name: String) : PhoneScreen()
+}
+
+private fun formatAudioBadge(track: Track): String {
+    val parts = mutableListOf<String>()
+    track.suffix?.takeIf { it.isNotBlank() }?.let { parts.add(it.lowercase()) }
+    track.bitRate?.takeIf { it > 0 }?.let { parts.add("$it kbps") }
+    return parts.joinToString(" ")
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun PhoneApp(container: SarauAppContainer) {
+    val colors = LocalSarauColors.current
+    val config by container.config.collectAsState()
+    val connection by container.connection.collectAsState()
+    val snapshot by container.snapshot.collectAsState()
+    val errorMsg by container.errorMessage.collectAsState()
+
+    var backStack by remember { mutableStateOf(listOf<PhoneScreen>(PhoneScreen.Home)) }
+    var isForwardNav by remember { mutableStateOf(true) }
+    val screen = backStack.last()
+    val pushScreen: (PhoneScreen) -> Unit = { target ->
+        if (backStack.last() != target) {
+            isForwardNav = true
+            backStack = backStack + target
+        }
+    }
+    val selectRootTab: (PhoneScreen) -> Unit = { tab ->
+        isForwardNav = true
+        backStack = listOf(tab)
+    }
+    val popScreen: () -> Unit = {
+        if (backStack.size > 1) {
+            isForwardNav = false
+            backStack = backStack.dropLast(1)
+        }
+    }
+
+    var showNowPlaying by remember { mutableStateOf(false) }
+    var showDevices by remember { mutableStateOf(false) }
+    var showQueue by remember { mutableStateOf(false) }
+    var showSettings by remember { mutableStateOf(false) }
+
+    BackHandler(enabled = !showNowPlaying && backStack.size > 1, onBack = popScreen)
+
+    val currentTrack = snapshot?.let { container.currentTrack(it) }
+    val activeDevice = snapshot?.devices?.firstOrNull { it.id == snapshot?.activeDeviceId }
+    val isPlayingElsewhere = snapshot?.activeDeviceId != null && snapshot?.activeDeviceId != config.deviceId
+    val isDetailScreen = screen is PhoneScreen.AlbumView ||
+        screen is PhoneScreen.ArtistView ||
+        screen is PhoneScreen.GenreView
+
+    Scaffold(
+        containerColor = colors.bg,
+        topBar = {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(colors.bg)
+                    .statusBarsPadding()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (isDetailScreen) {
+                        IconButton(onClick = popScreen) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Voltar", tint = colors.ink)
+                        }
+                    }
+                    SarauBrandLockup(
+                        iconSize = 26.dp,
+                        wordmarkHeight = 16.dp,
+                        spacing = 9.dp,
+                        inkColor = colors.ink,
+                        accentColor = colors.accent,
+                        tileColor = colors.surfaceElevated,
+                    )
+                    Text(
+                        when (connection) {
+                            ConnectionState.CONNECTED -> "online"
+                            ConnectionState.RECONNECTING -> "reconectando"
+                            ConnectionState.CONNECTING -> "conectando"
+                            ConnectionState.DISCONNECTED -> "offline"
+                        },
+                        color = if (connection == ConnectionState.CONNECTED) colors.ok else colors.inkSubtle,
+                        fontSize = 11.sp,
+                    )
+                }
+                Row {
+                    IconButton(onClick = { showDevices = true }) {
+                        Icon(
+                            Icons.Default.Cast,
+                            contentDescription = "Dispositivos",
+                            tint = if (isPlayingElsewhere) colors.accent else colors.inkMuted,
+                        )
+                    }
+                    IconButton(onClick = { showSettings = true }) {
+                        Icon(Icons.Default.Settings, contentDescription = "Configurações", tint = colors.inkMuted)
+                    }
+                }
+            }
+        },
+    ) { padding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(top = padding.calculateTopPadding()),
+        ) {
+            AnimatedContent(
+                targetState = screen,
+                transitionSpec = {
+                    val targetIsDetail = targetState is PhoneScreen.AlbumView ||
+                        targetState is PhoneScreen.ArtistView ||
+                        targetState is PhoneScreen.GenreView
+                    val initialIsDetail = initialState is PhoneScreen.AlbumView ||
+                        initialState is PhoneScreen.ArtistView ||
+                        initialState is PhoneScreen.GenreView
+
+                    if (targetIsDetail || initialIsDetail) {
+                        if (isForwardNav) {
+                            (slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) { it / 20 } + fadeIn(tween(200))) togetherWith
+                                fadeOut(tween(150))
+                        } else {
+                            (slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) { -it / 20 } + fadeIn(tween(200))) togetherWith
+                                (slideOutHorizontally(tween(190, easing = FastOutSlowInEasing)) { it / 20 } + fadeOut(tween(160)))
+                        }
+                    } else {
+                        (slideInVertically(tween(180, easing = FastOutSlowInEasing)) { 18 } + fadeIn(tween(180))) togetherWith
+                            fadeOut(tween(120))
+                    }
+                },
+                label = "phoneScreen",
+            ) { currentScreen ->
+                when (currentScreen) {
+                    PhoneScreen.Home -> HomeTab(container, config) { pushScreen(PhoneScreen.AlbumView(it)) }
+                    PhoneScreen.Albums -> AlbumsTab(container, config) { pushScreen(PhoneScreen.AlbumView(it)) }
+                    PhoneScreen.Artists -> ArtistsTab(container, config) { pushScreen(PhoneScreen.ArtistView(it)) }
+                    PhoneScreen.Genres -> GenresTab(container, config) { pushScreen(PhoneScreen.GenreView(it)) }
+                    PhoneScreen.Search -> SearchTab(
+                        container = container,
+                        config = config,
+                        onOpenAlbum = { pushScreen(PhoneScreen.AlbumView(it)) },
+                        onOpenArtist = { pushScreen(PhoneScreen.ArtistView(it)) },
+                    )
+                    is PhoneScreen.AlbumView -> AlbumDetailScreen(
+                        container = container,
+                        config = config,
+                        id = currentScreen.id,
+                        onOpenArtist = { pushScreen(PhoneScreen.ArtistView(it)) },
+                    )
+                    is PhoneScreen.ArtistView -> ArtistDetailScreen(
+                        container = container,
+                        config = config,
+                        id = currentScreen.id,
+                        onOpenAlbum = { pushScreen(PhoneScreen.AlbumView(it)) },
+                    )
+                    is PhoneScreen.GenreView -> GenreDetailScreen(
+                        container = container,
+                        config = config,
+                        genreName = currentScreen.name,
+                        onOpenAlbum = { pushScreen(PhoneScreen.AlbumView(it)) },
+                    )
+                }
+            }
+
+            // Floating mini Now Playing pill + Floating navigation dock
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                AnimatedVisibility(
+                    visible = currentTrack != null,
+                    enter = expandVertically(spring(stiffness = 500f)) + fadeIn(tween(180)),
+                    exit = shrinkVertically(spring(stiffness = 500f)) + fadeOut(tween(140)),
+                ) {
+                    val track = currentTrack ?: return@AnimatedVisibility
+                    val miniShape = RoundedCornerShape(20.dp)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .shadow(10.dp, miniShape)
+                            .clip(miniShape)
+                            .background(lerp(colors.surfaceElevated, colors.accent, 0.12f))
+                            .border(1.dp, colors.accent.copy(alpha = 0.25f), miniShape)
+                            .clickable { showNowPlaying = true },
+                    ) {
+                        if (isPlayingElsewhere && activeDevice != null) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(colors.accent.copy(alpha = 0.18f))
+                                    .padding(horizontal = 14.dp, vertical = 5.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    "Tocando em ${activeDevice.name}",
+                                    color = colors.accentStrong,
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Text(
+                                    "Ouvir aqui",
+                                    color = colors.accentStrong,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier
+                                        .clickable { container.handoffHere() }
+                                        .padding(horizontal = 4.dp, vertical = 1.dp),
+                                )
+                            }
+                        }
+
+                        val cover = container.api.coverUrl(config, track.coverArtId, 160)
+                        val isPlaying = snapshot?.status == PlaybackStatus.PLAYING
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 10.dp, end = 8.dp, top = 8.dp, bottom = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            CoverThumb(cover, size = 42.dp)
+                            Spacer(Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    track.title,
+                                    color = colors.ink,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    track.artist,
+                                    color = colors.inkMuted,
+                                    fontSize = 12.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(CircleShape)
+                                    .bounceClickable(pressedScale = 0.88f) { container.togglePlayPause() },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                AnimatedContent(
+                                    targetState = isPlaying,
+                                    transitionSpec = {
+                                        (scaleIn(initialScale = 0.72f, animationSpec = tween(150)) + fadeIn(tween(150))) togetherWith
+                                            (scaleOut(targetScale = 0.72f, animationSpec = tween(120)) + fadeOut(tween(120)))
+                                    },
+                                    label = "miniPlayIcon",
+                                ) { playing ->
+                                    Icon(
+                                        if (playing) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                        contentDescription = if (playing) "Pausar" else "Tocar",
+                                        tint = colors.accent,
+                                    )
+                                }
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(CircleShape)
+                                    .bounceClickable(pressedScale = 0.88f) { container.nextTrack() },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(Icons.Default.SkipNext, contentDescription = "Próxima", tint = colors.ink)
+                            }
+                        }
+
+                        MiniPlayerProgressBar(container = container, durationMs = track.durationMs)
+                    }
+                }
+
+                // Floating navigation dock
+                val dockShape = RoundedCornerShape(28.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .shadow(14.dp, dockShape)
+                        .clip(dockShape)
+                        .background(colors.surfaceElevated.copy(alpha = 0.96f))
+                        .border(1.dp, colors.border.copy(alpha = 0.65f), dockShape)
+                        .padding(horizontal = 6.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    listOf(
+                        Triple(PhoneScreen.Home, "Início", Icons.Default.Home),
+                        Triple(PhoneScreen.Albums, "Álbuns", Icons.Default.Album),
+                        Triple(PhoneScreen.Artists, "Artistas", Icons.Default.Person),
+                        Triple(PhoneScreen.Genres, "Gêneros", Icons.Default.Style),
+                        Triple(PhoneScreen.Search, "Buscar", Icons.Default.Search),
+                    ).forEach { (target, label, icon) ->
+                        val selected = screen == target
+                        val pillBg by animateColorAsState(
+                            targetValue = if (selected) colors.accent.copy(alpha = 0.20f) else colors.surfaceElevated.copy(alpha = 0f),
+                            animationSpec = tween(200),
+                            label = "dockPillBg",
+                        )
+                        val itemTint by animateColorAsState(
+                            targetValue = if (selected) colors.accentStrong else colors.inkMuted,
+                            animationSpec = tween(200),
+                            label = "dockItemTint",
+                        )
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(22.dp))
+                                .background(pillBg)
+                                .bounceClickable(pressedScale = 0.92f) { selectRootTab(target) }
+                                .padding(vertical = 8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Icon(icon, contentDescription = label, tint = itemTint, modifier = Modifier.size(21.dp))
+                            Text(
+                                label,
+                                color = itemTint,
+                                fontSize = 10.sp,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (errorMsg != null) {
+                Surface(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(12.dp),
+                    color = colors.surfaceElevated,
+                    shape = RoundedCornerShape(10.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(errorMsg.orEmpty(), color = colors.danger, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                        IconButton(onClick = { container.clearError() }, modifier = Modifier.size(24.dp)) {
+                            Icon(Icons.Default.Close, contentDescription = "Fechar", tint = colors.inkMuted)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    AnimatedVisibility(
+        visible = showNowPlaying && currentTrack != null,
+        enter = slideInVertically(animationSpec = SarauMotion.SheetEnterSpring, initialOffsetY = { it }) + fadeIn(tween(180)),
+        exit = slideOutVertically(animationSpec = tween(240, easing = FastOutSlowInEasing), targetOffsetY = { it }) + fadeOut(tween(160)),
+    ) {
+        if (currentTrack != null) {
+            NowPlayingFullScreen(
+                container = container,
+                config = config,
+                track = currentTrack,
+                isPlaying = snapshot?.status == PlaybackStatus.PLAYING,
+                shuffle = snapshot?.shuffle ?: false,
+                repeat = snapshot?.repeat ?: RepeatMode.OFF,
+                activeDeviceName = activeDevice?.name ?: "Dispositivos",
+                onDismiss = { showNowPlaying = false },
+                onOpenDevices = { showDevices = true },
+                onOpenQueue = { showQueue = true },
+                onOpenArtist = { artistId ->
+                    showNowPlaying = false
+                    pushScreen(PhoneScreen.ArtistView(artistId))
+                },
+                onOpenAlbum = { albumId ->
+                    showNowPlaying = false
+                    pushScreen(PhoneScreen.AlbumView(albumId))
+                },
+            )
+        }
+    }
+
+    if (showDevices) {
+        val deviceSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showDevices = false },
+            sheetState = deviceSheetState,
+            containerColor = colors.surfaceElevated,
+        ) {
+            DeviceSheetContent(
+                devices = snapshot?.devices.orEmpty(),
+                activeDeviceId = snapshot?.activeDeviceId,
+                myDeviceId = config.deviceId,
+                onSelect = { id ->
+                    container.handoffTo(id)
+                    showDevices = false
+                },
+            )
+        }
+    }
+
+    if (showQueue) {
+        val queue = snapshot?.queue.orEmpty()
+        val currIdx = snapshot?.currentIndex
+        val queueSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showQueue = false },
+            sheetState = queueSheetState,
+            containerColor = colors.surfaceElevated,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Fila (${queue.size})", color = colors.ink, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                    TextButton(onClick = {
+                        container.sendCommand(ClientCommand.ClearQueue)
+                        showQueue = false
+                    }) {
+                        Text("Limpar", color = colors.danger)
+                    }
+                }
+                LazyColumn(modifier = Modifier.fillMaxWidth().height(380.dp)) {
+                    itemsIndexed(queue, key = { idx, t -> "${t.id}-$idx" }) { idx, t ->
+                        val isCurr = idx == currIdx
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (isCurr) colors.accent.copy(alpha = 0.12f) else colors.surfaceElevated)
+                                .clickable {
+                                    container.sendCommand(ClientCommand.JumpToIndex(idx))
+                                    showQueue = false
+                                }
+                                .padding(horizontal = 8.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    t.title,
+                                    color = if (isCurr) colors.accentStrong else colors.ink,
+                                    fontSize = 14.sp,
+                                    fontWeight = if (isCurr) FontWeight.SemiBold else FontWeight.Normal,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(t.artist, color = colors.inkMuted, fontSize = 12.sp, maxLines = 1)
+                            }
+                            if (!isCurr) {
+                                IconButton(
+                                    onClick = { container.sendCommand(ClientCommand.MoveQueueItem(idx, idx - 1)) },
+                                    enabled = idx > 0,
+                                    modifier = Modifier.size(30.dp),
+                                ) {
+                                    Icon(Icons.Default.KeyboardArrowUp, contentDescription = "Subir", tint = colors.inkMuted, modifier = Modifier.size(18.dp))
+                                }
+                                IconButton(
+                                    onClick = { container.sendCommand(ClientCommand.MoveQueueItem(idx, idx + 1)) },
+                                    enabled = idx < queue.lastIndex,
+                                    modifier = Modifier.size(30.dp),
+                                ) {
+                                    Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Descer", tint = colors.inkMuted, modifier = Modifier.size(18.dp))
+                                }
+                                IconButton(
+                                    onClick = { container.sendCommand(ClientCommand.RemoveFromQueue(idx)) },
+                                    modifier = Modifier.size(30.dp),
+                                ) {
+                                    Icon(Icons.Default.Close, contentDescription = "Remover", tint = colors.inkSubtle, modifier = Modifier.size(16.dp))
+                                }
+                            } else {
+                                Text(formatDuration(t.durationMs), color = colors.accentStrong, fontSize = 12.sp)
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(16.dp))
+            }
+        }
+    }
+
+    if (showSettings) {
+        SettingsSheet(
+            container = container,
+            config = config,
+            onDismiss = { showSettings = false },
+        )
+    }
+}
+
+@Composable
+private fun HomeTab(container: SarauAppContainer, config: SarauConfig, onOpenAlbum: (String) -> Unit) {
+    val colors = LocalSarauColors.current
+    var shelf by remember { mutableStateOf<HomeShelf?>(null) }
+    var loading by remember { mutableStateOf(true) }
+    var err by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(config.hubUrl, config.authToken) {
+        loading = true
+        err = null
+        runCatching { container.api.getHome(config) }
+            .onSuccess { shelf = it }
+            .onFailure { err = it.message ?: "Falha ao carregar biblioteca" }
+        loading = false
+    }
+
+    when {
+        loading -> LoadingBox()
+        err != null -> MessageBox(err.orEmpty())
+        shelf != null -> {
+            val s = shelf!!
+            LazyColumn(
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 180.dp),
+                verticalArrangement = Arrangement.spacedBy(24.dp),
+            ) {
+                if (s.recent.isNotEmpty()) item { AlbumCarousel("Tocados recentemente", s.recent, container, config, onOpenAlbum) }
+                if (s.newest.isNotEmpty()) item { AlbumCarousel("Adicionados por último", s.newest, container, config, onOpenAlbum) }
+                if (s.frequent.isNotEmpty()) item { AlbumCarousel("Mais ouvidos", s.frequent, container, config, onOpenAlbum) }
+                if (s.random.isNotEmpty()) item { AlbumCarousel("Para redescobrir", s.random, container, config, onOpenAlbum) }
+                if (s.recent.isEmpty() && s.newest.isEmpty()) item { Text("Biblioteca vazia", color = colors.inkMuted) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AlbumCarousel(
+    title: String,
+    albums: List<Album>,
+    container: SarauAppContainer,
+    config: SarauConfig,
+    onOpenAlbum: (String) -> Unit,
+) {
+    val colors = LocalSarauColors.current
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(title, color = colors.ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            items(albums, key = { it.id }) { album ->
+                Column(
+                    modifier = Modifier
+                        .width(142.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .bounceClickable(pressedScale = 0.96f) { onOpenAlbum(album.id) },
+                ) {
+                    AsyncImage(
+                        model = rememberCoverRequest(container.api.coverUrl(config, album.coverArtId, 320)),
+                        contentDescription = album.name,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(colors.surfaceElevated),
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(album.name, color = colors.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(album.artist, color = colors.inkMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+    }
+}
+
+private val ALBUM_SORT_OPTIONS = listOf(
+    "by_year_desc" to "Lançamento ↓",
+    "by_year_asc" to "Ano ↑",
+    "newest" to "Adicionados",
+    "recent" to "Tocados",
+    "frequent" to "Mais ouvidos",
+    "alphabetical_name" to "Álbum A–Z",
+    "alphabetical_artist" to "Artista A–Z",
+    "random" to "Aleatório",
+)
+
+@Composable
+private fun AlbumCatalogGrid(
+    albums: List<Album>,
+    container: SarauAppContainer,
+    config: SarauConfig,
+    onOpenAlbum: (String) -> Unit,
+) {
+    val colors = LocalSarauColors.current
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(3),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 180.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
+    ) {
+        items(albums, key = { it.id }) { album ->
+            Column(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .bounceClickable(pressedScale = 0.96f) { onOpenAlbum(album.id) },
+            ) {
+                AsyncImage(
+                    model = rememberCoverRequest(container.api.coverUrl(config, album.coverArtId, 360)),
+                    contentDescription = album.name,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(colors.surfaceElevated)
+                        .border(1.dp, colors.border.copy(alpha = 0.35f), RoundedCornerShape(10.dp)),
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    album.name,
+                    color = colors.ink,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    album.artist,
+                    color = colors.inkMuted,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (album.year != null && album.year > 0) {
+                    Text(
+                        album.year.toString(),
+                        color = colors.inkSubtle,
+                        fontSize = 10.sp,
+                        fontFamily = FontFamily.Monospace,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AlbumsTab(container: SarauAppContainer, config: SarauConfig, onOpenAlbum: (String) -> Unit) {
+    val colors = LocalSarauColors.current
+    var sortKind by remember { mutableStateOf("by_year_desc") }
+    var albums by remember { mutableStateOf<List<Album>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+
+    LaunchedEffect(config.hubUrl, config.authToken, sortKind) {
+        loading = true
+        runCatching { container.api.getAlbums(config, kind = sortKind, size = 180) }
+            .onSuccess { albums = it }
+        loading = false
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            items(ALBUM_SORT_OPTIONS, key = { it.first }) { (kind, label) ->
+                val selected = sortKind == kind
+                Text(
+                    label,
+                    color = if (selected) colors.accentInk else colors.inkMuted,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(if (selected) colors.accent else colors.surface)
+                        .border(
+                            1.dp,
+                            if (selected) colors.accent else colors.border.copy(alpha = 0.55f),
+                            CircleShape,
+                        )
+                        .bounceClickable(pressedScale = 0.94f) { sortKind = kind }
+                        .padding(horizontal = 13.dp, vertical = 7.dp),
+                )
+            }
+        }
+
+        if (loading) {
+            LoadingBox()
+        } else if (albums.isEmpty()) {
+            MessageBox("Nenhum álbum encontrado.")
+        } else {
+            AlbumCatalogGrid(albums = albums, container = container, config = config, onOpenAlbum = onOpenAlbum)
+        }
+    }
+}
+
+@Composable
+private fun ArtistsTab(container: SarauAppContainer, config: SarauConfig, onOpenArtist: (String) -> Unit) {
+    val colors = LocalSarauColors.current
+    var artists by remember { mutableStateOf<List<Artist>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+
+    LaunchedEffect(config.hubUrl, config.authToken) {
+        loading = true
+        runCatching { container.api.getArtists(config) }
+            .onSuccess { artists = it }
+        loading = false
+    }
+
+    when {
+        loading -> LoadingBox()
+        artists.isEmpty() -> MessageBox("Nenhum artista encontrado.")
+        else -> {
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(3),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 180.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp),
+            ) {
+                items(artists, key = { it.id }) { artist ->
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .bounceClickable(pressedScale = 0.95f) { onOpenArtist(artist.id) }
+                            .padding(vertical = 4.dp),
+                    ) {
+                        val coverUrl = container.api.coverUrl(config, artist.coverArtId, 280)
+                        if (coverUrl != null) {
+                            AsyncImage(
+                                model = rememberCoverRequest(coverUrl),
+                                contentDescription = artist.name,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .fillMaxWidth(0.9f)
+                                    .aspectRatio(1f)
+                                    .clip(CircleShape)
+                                    .background(colors.surfaceElevated)
+                                    .border(1.dp, colors.border.copy(alpha = 0.45f), CircleShape),
+                            )
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(0.9f)
+                                    .aspectRatio(1f)
+                                    .clip(CircleShape)
+                                    .background(lerp(colors.surfaceElevated, colors.accent, 0.14f))
+                                    .border(1.dp, colors.border.copy(alpha = 0.45f), CircleShape),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    artist.name.firstOrNull()?.uppercaseChar()?.toString() ?: "?",
+                                    color = colors.accentStrong,
+                                    fontSize = 26.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(7.dp))
+                        Text(
+                            artist.name,
+                            color = colors.ink,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            if (artist.albumCount == 1) "1 álbum" else "${artist.albumCount} álbuns",
+                            color = colors.inkSubtle,
+                            fontSize = 10.sp,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GenresTab(container: SarauAppContainer, config: SarauConfig, onOpenGenre: (String) -> Unit) {
+    val colors = LocalSarauColors.current
+    var genres by remember { mutableStateOf<List<Genre>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+
+    LaunchedEffect(config.hubUrl, config.authToken) {
+        loading = true
+        runCatching { container.api.getGenres(config) }
+            .onSuccess { genres = it }
+        loading = false
+    }
+
+    when {
+        loading -> LoadingBox()
+        genres.isEmpty() -> MessageBox("Nenhum gênero encontrado.")
+        else -> {
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(2),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 180.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                items(genres, key = { it.name }) { genre ->
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(lerp(colors.surfaceElevated, colors.accent, 0.08f))
+                            .border(1.dp, colors.border.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
+                            .bounceClickable(pressedScale = 0.96f) { onOpenGenre(genre.name) }
+                            .padding(horizontal = 16.dp, vertical = 18.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            genre.name,
+                            color = colors.ink,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            "${genre.albumCount} álbuns · ${genre.songCount} faixas",
+                            color = colors.inkMuted,
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GenreDetailScreen(
+    container: SarauAppContainer,
+    config: SarauConfig,
+    genreName: String,
+    onOpenAlbum: (String) -> Unit,
+) {
+    val colors = LocalSarauColors.current
+    var albums by remember(genreName) { mutableStateOf<List<Album>>(emptyList()) }
+    var loading by remember(genreName) { mutableStateOf(true) }
+
+    LaunchedEffect(genreName, config.hubUrl) {
+        loading = true
+        runCatching { container.api.getAlbums(config, kind = "by_genre", size = 180, genre = genreName) }
+            .onSuccess { albums = it }
+        loading = false
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+            Text(genreName, color = colors.ink, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
+            if (!loading) {
+                Text("${albums.size} álbuns", color = colors.inkMuted, fontSize = 12.sp)
+            }
+        }
+        when {
+            loading -> LoadingBox()
+            albums.isEmpty() -> MessageBox("Nenhum álbum neste gênero.")
+            else -> AlbumCatalogGrid(albums = albums, container = container, config = config, onOpenAlbum = onOpenAlbum)
+        }
+    }
+}
+
+@Composable
+private fun SearchTab(
+    container: SarauAppContainer,
+    config: SarauConfig,
+    onOpenAlbum: (String) -> Unit,
+    onOpenArtist: (String) -> Unit,
+) {
+    val colors = LocalSarauColors.current
+    var query by remember { mutableStateOf("") }
+    var results by remember { mutableStateOf<SearchResults?>(null) }
+
+    LaunchedEffect(query) {
+        val q = query.trim()
+        if (q.length < 2) {
+            results = null
+            return@LaunchedEffect
+        }
+        runCatching { container.api.search(config, q) }.onSuccess { results = it }
+    }
+
+    Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            placeholder = { Text("Artistas, álbuns ou faixas...", color = colors.inkSubtle) },
+            singleLine = true,
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = colors.accent,
+                focusedLabelColor = colors.accentStrong,
+                cursorColor = colors.accent,
+                unfocusedBorderColor = colors.border,
+                focusedTextColor = colors.ink,
+                unfocusedTextColor = colors.ink,
+            ),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(14.dp))
+        val data = results
+        if (data != null) {
+            LazyColumn(
+                contentPadding = PaddingValues(bottom = 180.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                if (data.artists.isNotEmpty()) {
+                    item {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Artistas", color = colors.ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(data.artists, key = { it.id }) { artist ->
+                                    Text(
+                                        artist.name,
+                                        color = colors.ink,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(colors.surfaceElevated)
+                                            .bounceClickable(pressedScale = 0.95f) { onOpenArtist(artist.id) }
+                                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                if (data.albums.isNotEmpty()) {
+                    item { AlbumCarousel("Álbuns", data.albums, container, config, onOpenAlbum) }
+                }
+                itemsIndexed(data.tracks, key = { idx, t -> "${t.id}-$idx" }) { idx, track ->
+                    TrackRowItem(track, idx, data.tracks, container)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ArtistDetailScreen(
+    container: SarauAppContainer,
+    config: SarauConfig,
+    id: String,
+    onOpenAlbum: (String) -> Unit,
+) {
+    val colors = LocalSarauColors.current
+    var detail by remember { mutableStateOf<ArtistDetail?>(null) }
+    var loading by remember { mutableStateOf(true) }
+
+    LaunchedEffect(id) {
+        loading = true
+        runCatching { container.api.getArtistDetail(config, id) }.onSuccess { detail = it }
+        loading = false
+    }
+
+    if (loading) {
+        LoadingBox()
+    } else {
+        val d = detail ?: return MessageBox("Artista não encontrado.")
+        LazyColumn(
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 180.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
+        ) {
+            item {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+                    AsyncImage(
+                        model = container.api.coverUrl(config, d.artist.coverArtId, 400),
+                        contentDescription = d.artist.name,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(140.dp)
+                            .clip(CircleShape)
+                            .background(colors.surfaceElevated),
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Text(d.artist.name, color = colors.ink, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
+                    Text("${d.albums.size} álbuns", color = colors.inkMuted, fontSize = 13.sp)
+                }
+            }
+            item {
+                AlbumCarousel("Discografia", d.albums, container, config, onOpenAlbum)
+            }
+        }
+    }
+}
+
+@Composable
+private fun AlbumDetailScreen(
+    container: SarauAppContainer,
+    config: SarauConfig,
+    id: String,
+    onOpenArtist: (String) -> Unit,
+) {
+    val colors = LocalSarauColors.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var detail by remember { mutableStateOf<AlbumDetail?>(null) }
+    var starred by remember(id) { mutableStateOf(false) }
+    var loading by remember { mutableStateOf(true) }
+    var targetGlow by remember(id) { mutableStateOf(colors.accent) }
+
+    LaunchedEffect(id) {
+        loading = true
+        runCatching { container.api.getAlbumDetail(config, id) }
+            .onSuccess {
+                detail = it
+                starred = it.album.starred
+            }
+        loading = false
+    }
+
+    LaunchedEffect(detail?.album?.coverArtId) {
+        val coverId = detail?.album?.coverArtId ?: return@LaunchedEffect
+        val coverUrl = container.api.coverUrl(config, coverId, 160) ?: return@LaunchedEffect
+        DynamicTintExtractor.extractAccent(context, coverUrl)?.let { targetGlow = it }
+    }
+
+    val animatedGlow by animateColorAsState(
+        targetValue = targetGlow,
+        animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
+        label = "albumGlow",
+    )
+
+    if (loading) {
+        LoadingBox()
+    } else {
+        val d = detail ?: return MessageBox("Álbum não encontrado.")
+        LazyColumn(
+            contentPadding = PaddingValues(bottom = 180.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            item {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(lerp(colors.bg, animatedGlow, 0.28f), colors.bg)
+                            )
+                        )
+                        .padding(horizontal = 16.dp, vertical = 16.dp),
+                ) {
+                    AsyncImage(
+                        model = rememberCoverRequest(container.api.coverUrl(config, d.album.coverArtId, 1000)),
+                        contentDescription = d.album.name,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxWidth(0.84f)
+                            .widthIn(max = 360.dp)
+                            .aspectRatio(1f)
+                            .shadow(
+                                elevation = 20.dp,
+                                shape = RoundedCornerShape(18.dp),
+                                ambientColor = animatedGlow.copy(alpha = 0.45f),
+                                spotColor = animatedGlow.copy(alpha = 0.45f),
+                            )
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(colors.surfaceElevated),
+                    )
+                    Spacer(Modifier.height(18.dp))
+                    Text(d.album.name, color = colors.ink, fontSize = 23.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+                    Text(
+                        d.album.artist,
+                        color = colors.inkMuted,
+                        fontSize = 15.sp,
+                        modifier = Modifier.clickable(enabled = d.album.artistId != null) {
+                            d.album.artistId?.let(onOpenArtist)
+                        },
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Button(
+                            onClick = { container.playTracks(d.tracks, 0) },
+                            colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.accentInk),
+                        ) {
+                            Icon(Icons.Default.PlayArrow, contentDescription = null)
+                            Spacer(Modifier.width(6.dp))
+                            Text("Tocar")
+                        }
+                        OutlinedButton(onClick = {
+                            if (d.tracks.isNotEmpty()) {
+                                container.sendCommand(ClientCommand.SetShuffle(true))
+                                container.playTracks(d.tracks, d.tracks.indices.random())
+                            }
+                        }) {
+                            Icon(Icons.Default.Shuffle, contentDescription = null)
+                            Spacer(Modifier.width(6.dp))
+                            Text("Aleatório")
+                        }
+                        IconButton(onClick = {
+                            val next = !starred
+                            starred = next
+                            scope.launch {
+                                runCatching { container.api.setStarred(config, d.album.id, next) }
+                                    .onFailure { starred = !next }
+                            }
+                        }) {
+                            Icon(
+                                if (starred) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                                contentDescription = "Favoritar álbum",
+                                tint = if (starred) colors.accent else colors.inkMuted,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                }
+            }
+            itemsIndexed(d.tracks, key = { idx, t -> "${t.id}-$idx" }) { idx, track ->
+                Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                    TrackRowItem(track, idx, d.tracks, container)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlaylistDetailScreen(container: SarauAppContainer, config: SarauConfig, id: String) {
+    val colors = LocalSarauColors.current
+    var detail by remember { mutableStateOf<PlaylistDetail?>(null) }
+    var loading by remember { mutableStateOf(true) }
+
+    LaunchedEffect(id) {
+        loading = true
+        runCatching { container.api.getPlaylistDetail(config, id) }.onSuccess { detail = it }
+        loading = false
+    }
+
+    if (loading) {
+        LoadingBox()
+    } else {
+        val d = detail ?: return MessageBox("Playlist não encontrada.")
+        LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            item {
+                Column(modifier = Modifier.padding(bottom = 12.dp)) {
+                    Text(d.playlist.name, color = colors.ink, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
+                    Text("${d.tracks.size} faixas", color = colors.inkMuted, fontSize = 13.sp)
+                    Spacer(Modifier.height(10.dp))
+                    Button(
+                        onClick = { container.playTracks(d.tracks, 0) },
+                        colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.accentInk),
+                    ) {
+                        Icon(Icons.Default.PlayArrow, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Tocar playlist")
+                    }
+                }
+            }
+            itemsIndexed(d.tracks, key = { idx, t -> "${t.id}-$idx" }) { idx, track ->
+                TrackRowItem(track, idx, d.tracks, container)
+            }
+        }
+    }
+}
+
+@Composable
+private fun TrackRowItem(track: Track, index: Int, all: List<Track>, container: SarauAppContainer) {
+    val colors = LocalSarauColors.current
+    val scope = rememberCoroutineScope()
+    val config by container.config.collectAsState()
+    val snapshot by container.snapshot.collectAsState()
+    var starred by remember(track.id) { mutableStateOf(track.starred) }
+    val isCurrent = snapshot?.let { container.currentTrack(it)?.id == track.id } ?: false
+    val isCurrentPlaying = isCurrent && snapshot?.status == PlaybackStatus.PLAYING
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (isCurrent) colors.accent.copy(alpha = 0.12f) else colors.bg)
+            .clickable { container.playTracks(all, index) }
+            .padding(horizontal = 8.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (isCurrent) {
+            Box(modifier = Modifier.width(26.dp), contentAlignment = Alignment.CenterStart) {
+                EqualizerBars(isPlaying = isCurrentPlaying, color = colors.accentStrong)
+            }
+        } else {
+            Text(
+                "${track.trackNumber ?: index + 1}",
+                color = colors.inkSubtle,
+                fontSize = 12.sp,
+                modifier = Modifier.width(26.dp),
+            )
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                track.title,
+                color = if (isCurrent) colors.accentStrong else colors.ink,
+                fontSize = 14.sp,
+                fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(track.artist, color = colors.inkMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        IconButton(
+            onClick = {
+                val next = !starred
+                starred = next
+                scope.launch {
+                    runCatching { container.api.setStarred(config, track.id, next) }
+                        .onFailure { starred = !next }
+                }
+            },
+            modifier = Modifier.size(32.dp),
+        ) {
+            Icon(
+                if (starred) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                contentDescription = "Favoritar",
+                tint = if (starred) colors.accent else colors.inkSubtle,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+        Text(formatDuration(track.durationMs), color = colors.inkMuted, fontSize = 12.sp)
+    }
+}
+
+@Composable
+private fun MiniPlayerProgressBar(container: SarauAppContainer, durationMs: Long) {
+    val colors = LocalSarauColors.current
+    val positionMs by container.positionMs.collectAsState()
+    val progress = if (durationMs > 0) {
+        (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+    } else 0f
+    LinearProgressIndicator(
+        progress = { progress },
+        color = colors.accent,
+        trackColor = colors.border,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(2.5.dp),
+    )
+}
+
+@Composable
+private fun NowPlayingScrubSection(container: SarauAppContainer, track: Track) {
+    val colors = LocalSarauColors.current
+    val positionMs by container.positionMs.collectAsState()
+    var isDragging by remember { mutableStateOf(false) }
+    var dragPosMs by remember { mutableLongStateOf(positionMs) }
+    val displayedPos = if (isDragging) dragPosMs else positionMs
+    val maxMs = track.durationMs.coerceAtLeast(1L)
+    val progressFraction = (displayedPos.toFloat() / maxMs.toFloat()).coerceIn(0f, 1f)
+
+    SarauScrubBar(
+        progress = progressFraction,
+        isDragging = isDragging,
+        onScrubStart = { frac ->
+            isDragging = true
+            dragPosMs = (frac * maxMs).toLong()
+        },
+        onScrub = { frac ->
+            isDragging = true
+            dragPosMs = (frac * maxMs).toLong()
+        },
+        onScrubEnd = { frac ->
+            val target = (frac * maxMs).toLong()
+            isDragging = false
+            dragPosMs = target
+            container.seekTo(target)
+        },
+    )
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(formatDuration(displayedPos), color = colors.inkMuted, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+        Text(formatDuration(track.durationMs), color = colors.inkMuted, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+    }
+}
+
+@Composable
+private fun NowPlayingLyricsBox(
+    container: SarauAppContainer,
+    lyrics: Lyrics?,
+    loadingLyrics: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalSarauColors.current
+    val positionMs by container.positionMs.collectAsState()
+    val lyricsListState = rememberLazyListState()
+
+    val activeLineIdx = lyrics?.let { l ->
+        if (l.synced) l.lines.indexOfLast { (it.startMs ?: Long.MAX_VALUE) <= positionMs } else -1
+    } ?: -1
+
+    LaunchedEffect(activeLineIdx) {
+        if (activeLineIdx >= 0) {
+            lyricsListState.animateScrollToItem((activeLineIdx - 2).coerceAtLeast(0))
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+            .drawWithContent {
+                drawContent()
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        0f to Color.Transparent,
+                        0.10f to Color.Black,
+                        0.88f to Color.Black,
+                        1f to Color.Transparent,
+                    ),
+                    blendMode = BlendMode.DstIn,
+                )
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        when {
+            loadingLyrics -> CircularProgressIndicator(color = colors.accent)
+            lyrics == null || lyrics.lines.isEmpty() -> Text(
+                "Sem letra para esta faixa.",
+                color = colors.inkMuted,
+            )
+            else -> {
+                LazyColumn(
+                    state = lyricsListState,
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 36.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(18.dp),
+                ) {
+                    itemsIndexed(lyrics.lines, key = { idx, line -> "${idx}-${line.startMs ?: -1}" }) { idx, line ->
+                        val isCurr = idx == activeLineIdx
+                        val lineScale by animateFloatAsState(
+                            targetValue = when {
+                                isCurr -> 1.06f
+                                !lyrics.synced -> 1f
+                                else -> 0.94f
+                            },
+                            animationSpec = spring(dampingRatio = 0.8f, stiffness = 360f),
+                            label = "lyricScale",
+                        )
+                        val lineAlpha by animateFloatAsState(
+                            targetValue = when {
+                                isCurr -> 1f
+                                !lyrics.synced -> 0.85f
+                                else -> 0.34f
+                            },
+                            animationSpec = tween(220),
+                            label = "lyricAlpha",
+                        )
+                        Text(
+                            line.text.ifBlank { " " },
+                            color = colors.ink,
+                            fontSize = 22.sp,
+                            lineHeight = 30.sp,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier
+                                .graphicsLayer {
+                                    scaleX = lineScale
+                                    scaleY = lineScale
+                                    alpha = lineAlpha
+                                }
+                                .clickable(enabled = line.startMs != null) {
+                                    line.startMs?.let { container.seekTo(it) }
+                                },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NowPlayingFullScreen(
+    container: SarauAppContainer,
+    config: SarauConfig,
+    track: Track,
+    isPlaying: Boolean,
+    shuffle: Boolean,
+    repeat: RepeatMode,
+    activeDeviceName: String,
+    onDismiss: () -> Unit,
+    onOpenDevices: () -> Unit,
+    onOpenQueue: () -> Unit,
+    onOpenArtist: (String) -> Unit,
+    onOpenAlbum: (String) -> Unit,
+) {
+    BackHandler(enabled = true, onBack = onDismiss)
+
+    val colors = LocalSarauColors.current
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val dismissThresholdPx = remember(density) { with(density) { 100.dp.toPx() } }
+    val dragOffsetY = remember { Animatable(0f) }
+    var lastDragDown by remember { mutableStateOf(0f) }
+
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { 2 })
+    val showLyrics = pagerState.currentPage == 1
+    var lyrics by remember(track.id) { mutableStateOf<Lyrics?>(null) }
+    var loadingLyrics by remember { mutableStateOf(false) }
+    val audioBadge = formatAudioBadge(track)
+
+    val coverScale by animateFloatAsState(
+        targetValue = if (isPlaying) 1f else 0.93f,
+        animationSpec = SarauMotion.CoverScaleSpring,
+        label = "coverScale",
+    )
+
+    val swipeModifier = Modifier.pointerInput(onDismiss) {
+        detectVerticalDragGestures(
+            onDragStart = { lastDragDown = 0f },
+            onVerticalDrag = { change, dragAmount ->
+                if (dragOffsetY.value > 0f || dragAmount > 0f) {
+                    change.consume()
+                    lastDragDown = dragAmount
+                    val next = (dragOffsetY.value + dragAmount).coerceAtLeast(0f)
+                    scope.launch { dragOffsetY.snapTo(next) }
+                }
+            },
+            onDragEnd = {
+                scope.launch {
+                    if (dragOffsetY.value > dismissThresholdPx || lastDragDown > 28f) {
+                        dragOffsetY.animateTo(1800f, tween(200, easing = FastOutSlowInEasing))
+                        onDismiss()
+                    } else {
+                        dragOffsetY.animateTo(0f, spring(dampingRatio = 0.78f, stiffness = 420f))
+                    }
+                    lastDragDown = 0f
+                }
+            },
+            onDragCancel = {
+                scope.launch {
+                    lastDragDown = 0f
+                    dragOffsetY.animateTo(0f, spring(dampingRatio = 0.78f, stiffness = 420f))
+                }
+            },
+        )
+    }
+
+    LaunchedEffect(pagerState.targetPage, pagerState.currentPage, track.id) {
+        if ((pagerState.targetPage == 1 || pagerState.currentPage == 1) && lyrics == null) {
+            loadingLyrics = true
+            runCatching { container.api.getLyrics(config, track.id, track.artist, track.title) }
+                .onSuccess { lyrics = it }
+                .onFailure { lyrics = Lyrics() }
+            loadingLyrics = false
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                val scale = (1f - dragOffsetY.value / 4200f).coerceIn(0.94f, 1f)
+                translationY = dragOffsetY.value
+                scaleX = scale
+                scaleY = scale
+                alpha = (1f - dragOffsetY.value / 1400f).coerceIn(0.55f, 1f)
+            }
+            .background(colors.bg)
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        lerp(colors.bg, colors.accent, 0.36f),
+                        lerp(colors.bg, colors.accent, 0.14f),
+                        colors.bg,
+                    )
+                )
+            )
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {},
+            )
+            .then(if (!showLyrics) swipeModifier else Modifier)
+            .statusBarsPadding()
+            .navigationBarsPadding(),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 14.dp, vertical = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            // Top drag handle + bar
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 6.dp)
+                    .then(if (showLyrics) swipeModifier else Modifier),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .padding(top = 2.dp, bottom = 6.dp)
+                        .width(38.dp)
+                        .height(4.dp)
+                        .clip(CircleShape)
+                        .background(colors.inkMuted.copy(alpha = 0.45f)),
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                IconButton(onClick = onDismiss) {
+                    Icon(
+                        Icons.Default.KeyboardArrowDown,
+                        contentDescription = "Minimizar player",
+                        tint = colors.ink,
+                        modifier = Modifier.size(30.dp),
+                    )
+                }
+
+                Row(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(colors.surface)
+                        .padding(3.dp),
+                ) {
+                    listOf(false to "Capa", true to "Letra").forEach { (isLyricsTab, label) ->
+                        val active = showLyrics == isLyricsTab
+                        val pillBg by animateColorAsState(
+                            targetValue = if (active) colors.accent else colors.surface,
+                            animationSpec = tween(200),
+                            label = "tabPillBg",
+                        )
+                        val pillFg by animateColorAsState(
+                            targetValue = if (active) colors.accentInk else colors.inkMuted,
+                            animationSpec = tween(200),
+                            label = "tabPillFg",
+                        )
+                        Text(
+                            label,
+                            color = pillFg,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(pillBg)
+                                .bounceClickable(pressedScale = 0.94f) {
+                                    scope.launch {
+                                        pagerState.animateScrollToPage(if (isLyricsTab) 1 else 0)
+                                    }
+                                }
+                                .padding(horizontal = 14.dp, vertical = 6.dp),
+                        )
+                    }
+                }
+
+                    IconButton(onClick = onOpenDevices) {
+                        Icon(
+                            Icons.Default.Cast,
+                            contentDescription = activeDeviceName,
+                            tint = colors.accentStrong,
+                        )
+                    }
+                }
+            }
+
+            // Center stage: 1:1 horizontal swipe between Cover and Borderless Lyrics
+            HorizontalPager(
+                state = pagerState,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                pageSpacing = 18.dp,
+            ) { page ->
+                if (page == 0) {
+                    Column(
+                        modifier = Modifier.fillMaxSize(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(0.dp, Alignment.CenterVertically),
+                    ) {
+                        AnimatedContent(
+                            targetState = track.id,
+                            transitionSpec = {
+                                (fadeIn(tween(240)) + scaleIn(initialScale = 0.95f, animationSpec = tween(240, easing = FastOutSlowInEasing))) togetherWith
+                                    fadeOut(tween(160))
+                            },
+                            label = "coverTrackSwitch",
+                        ) {
+                            AsyncImage(
+                                model = rememberCoverRequest(container.api.coverUrl(config, track.coverArtId, 1000)),
+                                contentDescription = track.album,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .aspectRatio(1f)
+                                    .graphicsLayer {
+                                        scaleX = coverScale
+                                        scaleY = coverScale
+                                    }
+                                    .clip(RoundedCornerShape(22.dp))
+                                    .background(colors.surfaceElevated),
+                            )
+                        }
+                        Spacer(Modifier.height(16.dp))
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 6.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Text(
+                                track.title,
+                                color = colors.ink,
+                                fontSize = 25.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                textAlign = TextAlign.Center,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Spacer(Modifier.height(5.dp))
+                            Text(
+                                track.artist,
+                                color = colors.inkMuted,
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.Medium,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable(enabled = track.artistId != null) {
+                                        track.artistId?.let(onOpenArtist)
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 2.dp),
+                            )
+                            Text(
+                                track.album,
+                                color = colors.inkSubtle,
+                                fontSize = 14.sp,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable(enabled = track.albumId != null) {
+                                        track.albumId?.let(onOpenAlbum)
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 2.dp),
+                            )
+                            if (audioBadge.isNotEmpty()) {
+                                Spacer(Modifier.height(8.dp))
+                                Text(
+                                    audioBadge,
+                                    color = colors.inkSubtle,
+                                    fontSize = 12.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(colors.surfaceElevated)
+                                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(top = 8.dp, bottom = 4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(
+                            track.title,
+                            color = colors.ink,
+                            fontSize = 19.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            track.artist,
+                            color = colors.inkMuted,
+                            fontSize = 14.sp,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable(enabled = track.artistId != null) {
+                                    track.artistId?.let(onOpenArtist)
+                                }
+                                .padding(horizontal = 8.dp, vertical = 2.dp),
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        NowPlayingLyricsBox(
+                            container = container,
+                            lyrics = lyrics,
+                            loadingLyrics = loadingLyrics,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
+
+            // Bottom transport controls
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                NowPlayingScrubSection(container = container, track = track)
+
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(onClick = { container.toggleShuffle() }) {
+                        Icon(
+                            Icons.Default.Shuffle,
+                            contentDescription = "Aleatório",
+                            tint = if (shuffle) colors.accent else colors.inkMuted,
+                        )
+                    }
+                    IconButton(onClick = { container.previousTrack() }) {
+                        Icon(
+                            Icons.Default.SkipPrevious,
+                            contentDescription = "Anterior",
+                            tint = colors.ink,
+                            modifier = Modifier.size(34.dp),
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(66.dp)
+                            .clip(CircleShape)
+                            .background(colors.accent)
+                            .bounceClickable(pressedScale = 0.90f) { container.togglePlayPause() },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        AnimatedContent(
+                            targetState = isPlaying,
+                            transitionSpec = {
+                                (scaleIn(initialScale = 0.65f, animationSpec = tween(160)) + fadeIn(tween(160))) togetherWith
+                                    (scaleOut(targetScale = 0.65f, animationSpec = tween(120)) + fadeOut(tween(120)))
+                            },
+                            label = "heroPlayIcon",
+                        ) { playing ->
+                            Icon(
+                                if (playing) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                contentDescription = if (playing) "Pausar" else "Tocar",
+                                tint = colors.accentInk,
+                                modifier = Modifier.size(36.dp),
+                            )
+                        }
+                    }
+                    IconButton(onClick = { container.nextTrack() }) {
+                        Icon(
+                            Icons.Default.SkipNext,
+                            contentDescription = "Próxima",
+                            tint = colors.ink,
+                            modifier = Modifier.size(34.dp),
+                        )
+                    }
+                    IconButton(onClick = { container.cycleRepeat() }) {
+                        Icon(
+                            if (repeat == RepeatMode.ONE) Icons.Default.RepeatOne else Icons.Default.Repeat,
+                            contentDescription = "Repetir",
+                            tint = if (repeat != RepeatMode.OFF) colors.accent else colors.inkMuted,
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(onClick = onOpenDevices) {
+                        Icon(
+                            Icons.Default.Cast,
+                            contentDescription = null,
+                            tint = colors.accent,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(activeDeviceName, color = colors.inkMuted, maxLines = 1)
+                    }
+                    TextButton(onClick = onOpenQueue) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.QueueMusic,
+                            contentDescription = null,
+                            tint = colors.inkMuted,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text("Fila", color = colors.inkMuted)
+                    }
+                }
+                Spacer(Modifier.height(36.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun DeviceSheetContent(
+    devices: List<DeviceInfo>,
+    activeDeviceId: String?,
+    myDeviceId: String,
+    onSelect: (String) -> Unit,
+) {
+    val colors = LocalSarauColors.current
+    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
+        Text("Conectar dispositivo", color = colors.ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(4.dp))
+        Text("Escolha onde o som deve tocar agora.", color = colors.inkMuted, fontSize = 13.sp)
+        Spacer(Modifier.height(14.dp))
+
+        devices.forEach { dev ->
+            val isActive = dev.id == activeDeviceId
+            val icon = when (dev.kind) {
+                DeviceKind.DESKTOP -> Icons.Default.Computer
+                DeviceKind.WEB -> Icons.Default.Language
+                DeviceKind.ANDROID -> Icons.Default.Smartphone
+                DeviceKind.FIRE_TV -> Icons.Default.Tv
+                DeviceKind.ALEXA -> Icons.Default.Speaker
+                DeviceKind.DAEMON -> Icons.Default.Memory
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(if (isActive) colors.accent.copy(alpha = 0.16f) else colors.surface)
+                    .clickable(enabled = dev.capabilities.canPlayAudio) { onSelect(dev.id) }
+                    .padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(icon, contentDescription = null, tint = if (isActive) colors.accentStrong else colors.inkMuted)
+                Spacer(Modifier.width(14.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(dev.name, color = if (isActive) colors.accentStrong else colors.ink, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                    if (dev.id == myDeviceId) {
+                        Text("Este dispositivo", color = colors.inkMuted, fontSize = 11.sp)
+                    }
+                }
+                if (isActive) Icon(Icons.Default.Check, contentDescription = "Ativo", tint = colors.accent)
+            }
+            Spacer(Modifier.height(8.dp))
+        }
+        Spacer(Modifier.height(20.dp))
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SettingsSheet(container: SarauAppContainer, config: SarauConfig, onDismiss: () -> Unit) {
+    val colors = LocalSarauColors.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val dynamicAccent by container.dynamicAccent.collectAsState()
+    var hubUrl by remember { mutableStateOf(config.hubUrl) }
+    var deviceName by remember { mutableStateOf(config.deviceName) }
+    var authToken by remember { mutableStateOf(config.authToken) }
+    var alexaStatus by remember { mutableStateOf<AlexaRemoteStatusResponse?>(null) }
+    var alexaBusy by remember { mutableStateOf(false) }
+    var alexaError by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(config.hubUrl, config.authToken) {
+        runCatching { container.api.getAlexaRemoteStatus(config) }
+            .onSuccess { alexaStatus = it }
+    }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val fieldColors = OutlinedTextFieldDefaults.colors(
+        focusedBorderColor = colors.accent,
+        focusedLabelColor = colors.accentStrong,
+        cursorColor = colors.accent,
+        unfocusedBorderColor = colors.border,
+        focusedTextColor = colors.ink,
+        unfocusedTextColor = colors.ink,
+    )
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = colors.surfaceElevated,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text("Configurações", color = colors.ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+            OutlinedTextField(
+                value = hubUrl,
+                onValueChange = { hubUrl = it },
+                label = { Text("Endereço do Hub") },
+                singleLine = true,
+                colors = fieldColors,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+                value = deviceName,
+                onValueChange = { deviceName = it },
+                label = { Text("Nome deste dispositivo") },
+                singleLine = true,
+                colors = fieldColors,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+                value = authToken,
+                onValueChange = { authToken = it },
+                label = { Text("Token (opcional)") },
+                singleLine = true,
+                colors = fieldColors,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Text("Cor de destaque", color = colors.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(AccentTint.entries) { tint ->
+                    val (swatch, _, _) = accentForTint(tint, dynamicAccent)
+                    val selected = config.tint == tint
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .border(
+                                width = if (selected) 2.dp else 1.dp,
+                                color = if (selected) colors.accent else colors.border,
+                                shape = RoundedCornerShape(10.dp),
+                            )
+                            .clickable { container.setTint(tint) }
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(modifier = Modifier.size(14.dp).clip(CircleShape).background(swatch))
+                        Spacer(Modifier.width(6.dp))
+                        Text(tint.label, color = colors.ink, fontSize = 12.sp)
+                    }
+                }
+            }
+            Button(
+                onClick = {
+                    container.updateConfig(config.copy(hubUrl = hubUrl, deviceName = deviceName, authToken = authToken))
+                    onDismiss()
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.accentInk),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("Salvar e conectar")
+            }
+
+            Spacer(Modifier.height(6.dp))
+            Text("Alexa Direta", color = colors.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            val status = alexaStatus
+            if (status?.remoteConnected == true) {
+                val names = status.echoes.joinToString(", ") { it.name }.ifBlank { "nenhum Echo online" }
+                Text(
+                    "Conectada (${status.domain ?: "amazon"}): $names",
+                    color = colors.ok,
+                    fontSize = 12.sp,
+                )
+            } else {
+                Text(
+                    "Entre na Amazon para controlar seus Echos direto pelo app.",
+                    color = colors.inkMuted,
+                    fontSize = 12.sp,
+                )
+            }
+            if (alexaError != null) {
+                Text(alexaError.orEmpty(), color = colors.danger, fontSize = 12.sp)
+            }
+            OutlinedButton(
+                enabled = !alexaBusy,
+                onClick = {
+                    alexaBusy = true
+                    alexaError = null
+                    scope.launch {
+                        runCatching { container.api.startAlexaAuth(config) }
+                            .onSuccess { start ->
+                                val loginUrl = "${config.hubUrl}${start.loginPath}"
+                                runCatching {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(loginUrl)))
+                                }.onFailure {
+                                    alexaError = "Não foi possível abrir o navegador."
+                                }
+                            }
+                            .onFailure { alexaError = it.message ?: "Falha ao iniciar login Amazon." }
+                        alexaBusy = false
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Icon(Icons.Default.Speaker, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(if (alexaBusy) "Abrindo Amazon..." else if (status?.remoteConnected == true) "Reconectar Amazon" else "Entrar com Amazon")
+            }
+            Spacer(Modifier.height(20.dp))
+        }
+    }
+}
+
+@Composable
+private fun SarauScrubBar(
+    progress: Float,
+    isDragging: Boolean,
+    onScrubStart: (Float) -> Unit,
+    onScrub: (Float) -> Unit,
+    onScrubEnd: (Float) -> Unit,
+) {
+    val colors = LocalSarauColors.current
+    val clamped = progress.coerceIn(0f, 1f)
+    val trackHeightDp by animateDpAsState(
+        targetValue = if (isDragging) 7.dp else 4.dp,
+        animationSpec = spring(stiffness = 650f),
+        label = "scrubTrackH",
+    )
+    val thumbRadiusDp by animateDpAsState(
+        targetValue = if (isDragging) 9.5.dp else 6.dp,
+        animationSpec = spring(stiffness = 650f),
+        label = "scrubThumbR",
+    )
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(32.dp)
+            .pointerInput(Unit) {
+                detectTapGestures { offset ->
+                    val frac = (offset.x / size.width.toFloat().coerceAtLeast(1f)).coerceIn(0f, 1f)
+                    onScrubEnd(frac)
+                }
+            }
+            .pointerInput(Unit) {
+                var latestFrac = clamped
+                detectHorizontalDragGestures(
+                    onDragStart = { offset ->
+                        latestFrac = (offset.x / size.width.toFloat().coerceAtLeast(1f)).coerceIn(0f, 1f)
+                        onScrubStart(latestFrac)
+                    },
+                    onHorizontalDrag = { change, _ ->
+                        change.consume()
+                        latestFrac = (change.position.x / size.width.toFloat().coerceAtLeast(1f)).coerceIn(0f, 1f)
+                        onScrub(latestFrac)
+                    },
+                    onDragEnd = {
+                        onScrubEnd(latestFrac)
+                    },
+                    onDragCancel = {
+                        onScrubEnd(latestFrac)
+                    },
+                )
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(22.dp),
+        ) {
+            val trackHeight = trackHeightDp.toPx()
+            val trackY = (size.height - trackHeight) / 2f
+            val radius = CornerRadius(trackHeight / 2f, trackHeight / 2f)
+            val fillWidth = (size.width * clamped).coerceIn(0f, size.width)
+            val thumbRadius = thumbRadiusDp.toPx()
+
+            drawRoundRect(
+                color = colors.border,
+                topLeft = Offset(0f, trackY),
+                size = Size(size.width, trackHeight),
+                cornerRadius = radius,
+            )
+            if (fillWidth > 0f) {
+                drawRoundRect(
+                    color = if (isDragging) colors.accentStrong else colors.accent,
+                    topLeft = Offset(0f, trackY),
+                    size = Size(fillWidth, trackHeight),
+                    cornerRadius = radius,
+                )
+            }
+            drawCircle(
+                color = colors.ink,
+                radius = thumbRadius,
+                center = Offset(fillWidth.coerceIn(thumbRadius, size.width - thumbRadius), size.height / 2f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun rememberCoverRequest(url: String?): ImageRequest {
+    val context = LocalContext.current
+    return remember(context, url) {
+        ImageRequest.Builder(context)
+            .data(url)
+            .crossfade(200)
+            .build()
+    }
+}
+
+@Composable
+private fun CoverThumb(url: String?, size: androidx.compose.ui.unit.Dp) {
+    val colors = LocalSarauColors.current
+    AsyncImage(
+        model = rememberCoverRequest(url),
+        contentDescription = null,
+        contentScale = ContentScale.Crop,
+        modifier = Modifier
+            .size(size)
+            .clip(RoundedCornerShape(6.dp))
+            .background(colors.surfaceElevated),
+    )
+}
+
+@Composable
+private fun LoadingBox() {
+    val colors = LocalSarauColors.current
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        CircularProgressIndicator(color = colors.accent)
+    }
+}
+
+@Composable
+private fun MessageBox(text: String) {
+    val colors = LocalSarauColors.current
+    Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+        Text(text, color = colors.inkMuted, textAlign = TextAlign.Center)
+    }
+}

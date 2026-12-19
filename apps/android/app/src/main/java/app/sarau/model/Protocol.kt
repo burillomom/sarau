@@ -1,0 +1,317 @@
+package app.sarau.model
+
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonClassDiscriminator
+
+const val PROTOCOL_VERSION = 1
+
+@Serializable
+enum class DeviceKind {
+    @SerialName("desktop") DESKTOP,
+    @SerialName("web") WEB,
+    @SerialName("android") ANDROID,
+    @SerialName("fire_tv") FIRE_TV,
+    @SerialName("alexa") ALEXA,
+    @SerialName("daemon") DAEMON,
+}
+
+@Serializable
+data class DeviceCapabilities(
+    @SerialName("can_play_audio") val canPlayAudio: Boolean = true,
+    @SerialName("can_control_volume") val canControlVolume: Boolean = true,
+)
+
+@Serializable
+data class DeviceInfo(
+    val id: String,
+    val name: String,
+    val kind: DeviceKind,
+    val capabilities: DeviceCapabilities = DeviceCapabilities(),
+    @SerialName("connected_at_ms") val connectedAtMs: Long = 0,
+    @SerialName("last_seen_ms") val lastSeenMs: Long = 0,
+)
+
+@Serializable
+data class Track(
+    val id: String,
+    val title: String,
+    val artist: String,
+    @SerialName("artist_id") val artistId: String? = null,
+    val album: String,
+    @SerialName("album_id") val albumId: String? = null,
+    @SerialName("duration_ms") val durationMs: Long = 0,
+    @SerialName("track_number") val trackNumber: Int? = null,
+    @SerialName("disc_number") val discNumber: Int? = null,
+    val year: Int? = null,
+    @SerialName("cover_art_id") val coverArtId: String? = null,
+    @SerialName("content_type") val contentType: String? = null,
+    val suffix: String? = null,
+    @SerialName("bit_rate") val bitRate: Int? = null,
+    val starred: Boolean = false,
+)
+
+@Serializable
+data class Album(
+    val id: String,
+    val name: String,
+    val artist: String,
+    @SerialName("artist_id") val artistId: String? = null,
+    val year: Int? = null,
+    @SerialName("song_count") val songCount: Int = 0,
+    @SerialName("duration_ms") val durationMs: Long = 0,
+    @SerialName("cover_art_id") val coverArtId: String? = null,
+    val genre: String? = null,
+    val starred: Boolean = false,
+)
+
+@Serializable
+data class AlbumDetail(
+    val album: Album,
+    val tracks: List<Track> = emptyList(),
+)
+
+@Serializable
+data class Artist(
+    val id: String,
+    val name: String,
+    @SerialName("album_count") val albumCount: Int = 0,
+    @SerialName("cover_art_id") val coverArtId: String? = null,
+    val starred: Boolean = false,
+)
+
+@Serializable
+data class ArtistDetail(
+    val artist: Artist,
+    val albums: List<Album> = emptyList(),
+)
+
+@Serializable
+data class Genre(
+    val name: String,
+    @SerialName("album_count") val albumCount: Int = 0,
+    @SerialName("song_count") val songCount: Int = 0,
+)
+
+@Serializable
+data class Playlist(
+    val id: String,
+    val name: String,
+    @SerialName("song_count") val songCount: Int = 0,
+    @SerialName("duration_ms") val durationMs: Long = 0,
+    @SerialName("cover_art_id") val coverArtId: String? = null,
+    val comment: String? = null,
+)
+
+@Serializable
+data class PlaylistDetail(
+    val playlist: Playlist,
+    val tracks: List<Track> = emptyList(),
+)
+
+@Serializable
+data class HomeShelf(
+    val recent: List<Album> = emptyList(),
+    val newest: List<Album> = emptyList(),
+    val frequent: List<Album> = emptyList(),
+    val random: List<Album> = emptyList(),
+)
+
+@Serializable
+data class SearchResults(
+    val artists: List<Artist> = emptyList(),
+    val albums: List<Album> = emptyList(),
+    val tracks: List<Track> = emptyList(),
+)
+
+@Serializable
+data class StarredItems(
+    val artists: List<Artist> = emptyList(),
+    val albums: List<Album> = emptyList(),
+    val tracks: List<Track> = emptyList(),
+)
+
+@Serializable
+data class LyricsLine(
+    @SerialName("start_ms") val startMs: Long? = null,
+    val text: String,
+)
+
+@Serializable
+data class Lyrics(
+    val synced: Boolean = false,
+    val lines: List<LyricsLine> = emptyList(),
+    val source: String? = null,
+)
+
+@Serializable
+enum class RepeatMode {
+    @SerialName("off") OFF,
+    @SerialName("all") ALL,
+    @SerialName("one") ONE,
+}
+
+@Serializable
+enum class PlaybackStatus {
+    @SerialName("stopped") STOPPED,
+    @SerialName("playing") PLAYING,
+    @SerialName("paused") PAUSED,
+}
+
+@Serializable
+data class SessionSnapshot(
+    val revision: Long = 0,
+    val status: PlaybackStatus = PlaybackStatus.STOPPED,
+    @SerialName("active_device_id") val activeDeviceId: String? = null,
+    val devices: List<DeviceInfo> = emptyList(),
+    val queue: List<Track> = emptyList(),
+    @SerialName("current_index") val currentIndex: Int? = null,
+    @SerialName("position_ms") val positionMs: Long = 0,
+    @SerialName("updated_at_ms") val updatedAtMs: Long = 0,
+    val volume: Int = 80,
+    val shuffle: Boolean = false,
+    val repeat: RepeatMode = RepeatMode.OFF,
+)
+
+@Serializable
+data class AlexaAuthStartResponse(
+    @SerialName("session_id") val sessionId: String,
+    @SerialName("login_path") val loginPath: String,
+)
+
+@Serializable
+data class AlexaEchoInfo(
+    val serial: String,
+    val name: String,
+)
+
+@Serializable
+data class AlexaRemoteStatusResponse(
+    @SerialName("alexa_enabled") val alexaEnabled: Boolean = false,
+    @SerialName("remote_connected") val remoteConnected: Boolean = false,
+    val domain: String? = null,
+    val echoes: List<AlexaEchoInfo> = emptyList(),
+)
+
+@Serializable
+data class HealthResponse(
+    val status: String,
+    val version: String,
+    @SerialName("protocol_version") val protocolVersion: Int = PROTOCOL_VERSION,
+    @SerialName("navidrome_connected") val navidromeConnected: Boolean = false,
+    @SerialName("online_devices") val onlineDevices: Int = 0,
+    @SerialName("auth_required") val authRequired: Boolean = false,
+    @SerialName("alexa_enabled") val alexaEnabled: Boolean = false,
+)
+
+@OptIn(ExperimentalSerializationApi::class)
+@JsonClassDiscriminator("action")
+@Serializable
+sealed class ClientCommand {
+    @Serializable @SerialName("play") data object Play : ClientCommand()
+    @Serializable @SerialName("pause") data object Pause : ClientCommand()
+    @Serializable @SerialName("toggle_play_pause") data object TogglePlayPause : ClientCommand()
+    @Serializable @SerialName("seek") data class Seek(@SerialName("position_ms") val positionMs: Long) : ClientCommand()
+    @Serializable @SerialName("next") data class Next(@SerialName("auto_advance") val autoAdvance: Boolean = false) : ClientCommand()
+    @Serializable @SerialName("previous") data object Previous : ClientCommand()
+    @Serializable @SerialName("set_volume") data class SetVolume(val volume: Int) : ClientCommand()
+    @Serializable @SerialName("set_repeat") data class SetRepeat(val repeat: RepeatMode) : ClientCommand()
+    @Serializable @SerialName("set_shuffle") data class SetShuffle(val enabled: Boolean) : ClientCommand()
+    @Serializable @SerialName("handoff") data class Handoff(
+        @SerialName("target_device_id") val targetDeviceId: String,
+        @SerialName("start_playing") val startPlaying: Boolean? = null,
+    ) : ClientCommand()
+    @Serializable @SerialName("set_queue_and_play") data class SetQueueAndPlay(
+        val tracks: List<Track>,
+        @SerialName("start_index") val startIndex: Int,
+        @SerialName("target_device_id") val targetDeviceId: String? = null,
+    ) : ClientCommand()
+    @Serializable @SerialName("add_to_queue") data class AddToQueue(val tracks: List<Track>) : ClientCommand()
+    @Serializable @SerialName("play_next") data class PlayNext(val tracks: List<Track>) : ClientCommand()
+    @Serializable @SerialName("remove_from_queue") data class RemoveFromQueue(val index: Int) : ClientCommand()
+    @Serializable @SerialName("move_queue_item") data class MoveQueueItem(val from: Int, val to: Int) : ClientCommand()
+    @Serializable @SerialName("jump_to_index") data class JumpToIndex(val index: Int) : ClientCommand()
+    @Serializable @SerialName("clear_queue") data object ClearQueue : ClientCommand()
+}
+
+@OptIn(ExperimentalSerializationApi::class)
+@JsonClassDiscriminator("type")
+@Serializable
+sealed class ClientMessage {
+    @Serializable @SerialName("hello")
+    data class Hello(
+        @SerialName("protocol_version") val protocolVersion: Int = PROTOCOL_VERSION,
+        @SerialName("device_id") val deviceId: String,
+        val name: String,
+        val kind: DeviceKind,
+        val capabilities: DeviceCapabilities = DeviceCapabilities(),
+    ) : ClientMessage()
+
+    @Serializable @SerialName("command")
+    data class Command(val command: ClientCommand) : ClientMessage()
+
+    @Serializable @SerialName("progress")
+    data class Progress(
+        @SerialName("track_id") val trackId: String,
+        @SerialName("position_ms") val positionMs: Long,
+    ) : ClientMessage()
+
+    @Serializable @SerialName("ping")
+    data class Ping(@SerialName("ts_ms") val tsMs: Long) : ClientMessage()
+}
+
+@OptIn(ExperimentalSerializationApi::class)
+@JsonClassDiscriminator("action")
+@Serializable
+sealed class DeviceDirective {
+    @Serializable @SerialName("activate")
+    data class Activate(
+        val track: Track,
+        @SerialName("position_ms") val positionMs: Long,
+        val playing: Boolean,
+        val volume: Int,
+    ) : DeviceDirective()
+
+    @Serializable @SerialName("deactivate")
+    data object Deactivate : DeviceDirective()
+
+    @Serializable @SerialName("play")
+    data class Play(@SerialName("position_ms") val positionMs: Long) : DeviceDirective()
+
+    @Serializable @SerialName("pause")
+    data class Pause(@SerialName("position_ms") val positionMs: Long) : DeviceDirective()
+
+    @Serializable @SerialName("seek")
+    data class Seek(@SerialName("position_ms") val positionMs: Long) : DeviceDirective()
+
+    @Serializable @SerialName("set_volume")
+    data class SetVolume(val volume: Int) : DeviceDirective()
+}
+
+@OptIn(ExperimentalSerializationApi::class)
+@JsonClassDiscriminator("type")
+@Serializable
+sealed class ServerMessage {
+    @Serializable @SerialName("welcome")
+    data class Welcome(
+        @SerialName("protocol_version") val protocolVersion: Int,
+        @SerialName("device_id") val deviceId: String,
+        val snapshot: SessionSnapshot,
+    ) : ServerMessage()
+
+    @Serializable @SerialName("state")
+    data class State(val snapshot: SessionSnapshot) : ServerMessage()
+
+    @Serializable @SerialName("directive")
+    data class Directive(val directive: DeviceDirective) : ServerMessage()
+
+    @Serializable @SerialName("error")
+    data class Error(val code: String, val message: String) : ServerMessage()
+
+    @Serializable @SerialName("pong")
+    data class Pong(
+        @SerialName("ts_ms") val tsMs: Long,
+        @SerialName("server_ts_ms") val serverTsMs: Long,
+    ) : ServerMessage()
+}

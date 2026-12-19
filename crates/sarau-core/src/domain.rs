@@ -1,0 +1,213 @@
+use serde::{Deserialize, Serialize};
+
+pub type DeviceId = String;
+pub type TrackId = String;
+pub type AlbumId = String;
+pub type ArtistId = String;
+pub type PlaylistId = String;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DeviceKind {
+    Desktop,
+    Web,
+    Android,
+    FireTv,
+    Alexa,
+    Daemon,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeviceCapabilities {
+    pub can_play_audio: bool,
+    pub can_control_volume: bool,
+}
+
+impl Default for DeviceCapabilities {
+    fn default() -> Self {
+        Self {
+            can_play_audio: true,
+            can_control_volume: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeviceInfo {
+    pub id: DeviceId,
+    pub name: String,
+    pub kind: DeviceKind,
+    pub capabilities: DeviceCapabilities,
+    pub connected_at_ms: u64,
+    pub last_seen_ms: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Track {
+    pub id: TrackId,
+    pub title: String,
+    pub artist: String,
+    pub artist_id: Option<ArtistId>,
+    pub album: String,
+    pub album_id: Option<AlbumId>,
+    pub duration_ms: u64,
+    pub track_number: Option<u32>,
+    pub disc_number: Option<u32>,
+    pub year: Option<u32>,
+    pub cover_art_id: Option<String>,
+    pub content_type: Option<String>,
+    pub suffix: Option<String>,
+    pub bit_rate: Option<u32>,
+    pub starred: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Album {
+    pub id: AlbumId,
+    pub name: String,
+    pub artist: String,
+    pub artist_id: Option<ArtistId>,
+    pub year: Option<u32>,
+    pub song_count: u32,
+    pub duration_ms: u64,
+    pub cover_art_id: Option<String>,
+    pub genre: Option<String>,
+    pub starred: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AlbumDetail {
+    pub album: Album,
+    pub tracks: Vec<Track>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Artist {
+    pub id: ArtistId,
+    pub name: String,
+    pub album_count: u32,
+    pub cover_art_id: Option<String>,
+    pub starred: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArtistDetail {
+    pub artist: Artist,
+    pub albums: Vec<Album>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Genre {
+    pub name: String,
+    pub album_count: u32,
+    pub song_count: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Playlist {
+    pub id: PlaylistId,
+    pub name: String,
+    pub song_count: u32,
+    pub duration_ms: u64,
+    pub cover_art_id: Option<String>,
+    pub comment: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlaylistDetail {
+    pub playlist: Playlist,
+    pub tracks: Vec<Track>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SearchResults {
+    pub artists: Vec<Artist>,
+    pub albums: Vec<Album>,
+    pub tracks: Vec<Track>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StarredItems {
+    pub artists: Vec<Artist>,
+    pub albums: Vec<Album>,
+    pub tracks: Vec<Track>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HomeShelf {
+    pub recent: Vec<Album>,
+    pub newest: Vec<Album>,
+    pub frequent: Vec<Album>,
+    pub random: Vec<Album>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LyricsLine {
+    pub start_ms: Option<u64>,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Lyrics {
+    pub synced: bool,
+    pub lines: Vec<LyricsLine>,
+    pub source: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RepeatMode {
+    #[default]
+    Off,
+    All,
+    One,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlaybackStatus {
+    #[default]
+    Stopped,
+    Playing,
+    Paused,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PersistedSession {
+    pub queue: Vec<Track>,
+    pub original_queue: Vec<Track>,
+    pub current_index: Option<usize>,
+    pub position_ms: u64,
+    pub repeat: RepeatMode,
+    pub shuffle: bool,
+    pub volume: u8,
+}
+
+impl Default for PersistedSession {
+    fn default() -> Self {
+        Self {
+            queue: Vec::new(),
+            original_queue: Vec::new(),
+            current_index: None,
+            position_ms: 0,
+            repeat: RepeatMode::Off,
+            shuffle: false,
+            volume: 80,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionSnapshot {
+    pub revision: u64,
+    pub status: PlaybackStatus,
+    pub active_device_id: Option<DeviceId>,
+    pub devices: Vec<DeviceInfo>,
+    pub queue: Vec<Track>,
+    pub current_index: Option<usize>,
+    pub position_ms: u64,
+    pub updated_at_ms: u64,
+    pub volume: u8,
+    pub shuffle: bool,
+    pub repeat: RepeatMode,
+}

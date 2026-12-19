@@ -1,0 +1,25 @@
+services:
+  sarau-hub:
+    build: .
+    container_name: sarau-hub
+    restart: unless-stopped
+    ports:
+      - "4545:4545"
+    environment:
+      - TZ=America/Sao_Paulo
+      - SARAU_BIND=0.0.0.0:4545
+      - SARAU_DATA_DIR=/data
+      - SARAU_WEB_DIR=/app/web
+      - SARAU_AUTH_TOKEN=${SARAU_AUTH_TOKEN:-}
+      - NAVIDROME_URL=${NAVIDROME_URL:?Set NAVIDROME_URL in .env}
+      - NAVIDROME_USER=${NAVIDROME_USER:?Set NAVIDROME_USER in .env}
+      - NAVIDROME_PASSWORD=${NAVIDROME_PASSWORD:?Set NAVIDROME_PASSWORD in .env}
+      - SARAU_ALEXA_ENABLED=${SARAU_ALEXA_ENABLED:-false}
+      - SARAU_ALEXA_DEVICE_NAME=${SARAU_ALEXA_DEVICE_NAME:-Alexa}
+      - SARAU_ALEXA_PUBLIC_URL=${SARAU_ALEXA_PUBLIC_URL:-}
+      - SARAU_ALEXA_SECRET=${SARAU_ALEXA_SECRET:-}
+      - SARAU_ALEXA_DOMAIN=${SARAU_ALEXA_DOMAIN:-amazon.com.br}
+      - SARAU_ALEXA_LOCALE=${SARAU_ALEXA_LOCALE:-pt-BR}
+      - SARAU_ALEXA_INVOCATION=${SARAU_ALEXA_INVOCATION:-sarau}
+    volumes:
+      - ./data:/data

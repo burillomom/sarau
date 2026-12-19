@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="bg-tile" x1="256" y1="0" x2="256" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#1E1E26"/>
+      <stop offset="1" stop-color="#0E0E12"/>
+    </linearGradient>
+    <linearGradient id="ivory-grad" x1="110" y1="90" x2="380" y2="390" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FCF9F4"/>
+      <stop offset="1" stop-color="#D7CEC1"/>
+    </linearGradient>
+    <linearGradient id="brass-grad" x1="110" y1="100" x2="410" y2="420" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#F3CC91"/>
+      <stop offset="0.50" stop-color="#E2AC62"/>
+      <stop offset="1" stop-color="#C4883C"/>
+    </linearGradient>
+    <linearGradient id="rim-light" x1="256" y1="0" x2="256" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.18"/>
+      <stop offset="0.35" stop-color="#FFFFFF" stop-opacity="0.06"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.02"/>
+    </linearGradient>
+  </defs>
+  <rect x="0" y="0" width="512" height="512" rx="112" fill="url(#bg-tile)"/>
+  <rect x="1.5" y="1.5" width="509" height="509" rx="110.5" stroke="url(#rim-light)" stroke-width="3"/>
+  <path d="M 148.00 236.00 A 138.00 138.00 0 0 1 424.00 236.00 L 382.00 236.00 A 96.00 96.00 0 0 0 190.00 236.00 Z" fill="url(#ivory-grad)"/>
+  <path d="M 212.00 236.00 A 74.00 74.00 0 0 1 360.00 236.00 L 322.00 236.00 A 36.00 36.00 0 0 0 250.00 236.00 Z" fill="url(#ivory-grad)"/>
+  <path d="M 364.00 276.00 A 138.00 138.00 0 0 1 88.00 276.00 L 130.00 276.00 A 96.00 96.00 0 0 0 322.00 276.00 Z" fill="url(#brass-grad)"/>
+  <path d="M 300.00 276.00 A 74.00 74.00 0 0 1 152.00 276.00 L 190.00 276.00 A 36.00 36.00 0 0 0 262.00 276.00 Z" fill="url(#brass-grad)"/>
+  <path d="M 270.50 256.00 A 14.50 14.50 0 1 0 241.50 256.00 A 14.50 14.50 0 1 0 270.50 256.00 Z" fill="#F3CC91"/>
+</svg>

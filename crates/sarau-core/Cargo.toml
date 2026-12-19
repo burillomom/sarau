@@ -1,0 +1,19 @@
+[package]
+name = "sarau-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "Core domain model, Connect protocol v1, SessionEngine state machine, and OpenSubsonic client for Sarau"
+
+[dependencies]
+md5.workspace = true
+rand.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+url.workspace = true
+uuid.workspace = true
