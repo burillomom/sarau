@@ -68,4 +68,19 @@
     <string name="album_tracks_one">1 track</string>
     <string name="album_tracks_many">%1$d tracks</string>
     <string name="action_favorite_album">Favorite album</string>
+
+    <!-- Moment, Weather & Visualizer -->
+    <string name="moment_play">Play moment mix</string>
+    <string name="moment_set_city_hint">Set city in Settings for weather</string>
+    <string name="weather_section">Clock &amp; Weather</string>
+    <string name="weather_show_card">Show clock &amp; weather card on Home</string>
+    <string name="weather_city_hint">Search city</string>
+    <string name="weather_search">Search</string>
+    <string name="weather_clear">Clear</string>
+    <string name="weather_synced">Synced via Hub</string>
+    <string name="vis_aurora">Aurora</string>
+    <string name="vis_bars">Bars</string>
+    <string name="vis_vinyl">Vinyl</string>
+    <string name="vis_clean">Clean</string>
+    <string name="vis_mode_label">Visual</string>
 </resources>

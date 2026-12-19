@@ -6,8 +6,14 @@ import type {
   ServerMessage,
   SessionSnapshot,
   Track,
+  WeatherCurrentResponse,
 } from "../types/protocol";
-import { buildCoverUrl, getPlaylists, setStarred as apiSetStarred } from "../lib/api";
+import {
+  buildCoverUrl,
+  getCurrentWeather,
+  getPlaylists,
+  setStarred as apiSetStarred,
+} from "../lib/api";
 import { AudioEngine } from "../lib/audioEngine";
 import { applyAmbientFromCover } from "../lib/colorExtract";
 import { ConnectClient, type ConnectionState } from "../lib/connect";
@@ -30,6 +36,7 @@ interface SarauState {
   snapshot: SessionSnapshot | null;
   positionMs: number;
   playlists: Playlist[];
+  weather: WeatherCurrentResponse | null;
   view: AppView;
   history: AppView[];
   queueOpen: boolean;
@@ -50,6 +57,7 @@ interface SarauState {
   setSetupOpen: (open: boolean) => void;
   dismissToast: () => void;
   refreshPlaylists: () => Promise<void>;
+  refreshWeather: () => Promise<void>;
 
   sendCommand: (command: ClientCommand) => void;
   playTracks: (tracks: Track[], startIndex: number) => void;
@@ -107,6 +115,7 @@ export const useSarauStore = create<SarauState>((set, get) => ({
   snapshot: null,
   positionMs: 0,
   playlists: [],
+  weather: null,
   view: { name: "home" },
   history: [],
   queueOpen: false,
@@ -169,6 +178,7 @@ export const useSarauStore = create<SarauState>((set, get) => ({
         set({ connection: state });
         if (state === "connected") {
           void get().refreshPlaylists();
+          void get().refreshWeather();
         }
       },
       onMessage: handleMessage,
@@ -231,6 +241,7 @@ export const useSarauStore = create<SarauState>((set, get) => ({
         set({ connection: state });
         if (state === "connected") {
           void get().refreshPlaylists();
+          void get().refreshWeather();
         }
       },
       onMessage: handleMessage,
@@ -275,6 +286,15 @@ export const useSarauStore = create<SarauState>((set, get) => ({
       set({ playlists: list });
     } catch {
       // ignore until connected / configured
+    }
+  },
+
+  refreshWeather: async () => {
+    try {
+      const data = await getCurrentWeather(get().config);
+      set({ weather: data });
+    } catch {
+      // weather is optional
     }
   },
 
@@ -337,3 +357,7 @@ export const useSarauStore = create<SarauState>((set, get) => ({
     }
   },
 }));
+
+export function getAudioFrequencyBands(count = 32): Float32Array | null {
+  return audioEngine?.getFrequencyBands(count) ?? null;
+}

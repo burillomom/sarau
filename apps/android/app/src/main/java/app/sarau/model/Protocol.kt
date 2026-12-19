@@ -132,6 +132,38 @@ data class MixPlaylist(
 )
 
 @Serializable
+data class WeatherLocation(
+    val name: String,
+    val region: String? = null,
+    val country: String? = null,
+    val latitude: Double,
+    val longitude: Double,
+)
+
+@Serializable
+data class CurrentWeather(
+    @SerialName("temperature_c") val temperatureC: Double,
+    @SerialName("apparent_c") val apparentC: Double = 0.0,
+    @SerialName("weather_code") val weatherCode: Int = 0,
+    val condition: String = "cloudy",
+    @SerialName("is_day") val isDay: Boolean = true,
+    @SerialName("wind_kmh") val windKmh: Double = 0.0,
+    @SerialName("updated_at_ms") val updatedAtMs: Long = 0,
+)
+
+@Serializable
+data class WeatherCurrentResponse(
+    val configured: Boolean = false,
+    val location: WeatherLocation? = null,
+    val current: CurrentWeather? = null,
+)
+
+@Serializable
+data class WeatherConfigResponse(
+    val location: WeatherLocation? = null,
+)
+
+@Serializable
 data class SearchResults(
     val artists: List<Artist> = emptyList(),
     val albums: List<Album> = emptyList(),

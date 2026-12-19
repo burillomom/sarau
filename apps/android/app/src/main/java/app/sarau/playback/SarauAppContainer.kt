@@ -26,6 +26,7 @@ import app.sarau.model.RepeatMode
 import app.sarau.model.ServerMessage
 import app.sarau.model.SessionSnapshot
 import app.sarau.model.Track
+import app.sarau.model.WeatherCurrentResponse
 import app.sarau.ui.theme.DynamicTintExtractor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -64,6 +65,13 @@ class SarauAppContainer(context: Context) {
     private val _dynamicAccent = MutableStateFlow<Color?>(null)
     val dynamicAccent: StateFlow<Color?> = _dynamicAccent
 
+    val spectrumProcessor = SpectrumAudioProcessor()
+    val spectrum: StateFlow<FloatArray> = spectrumProcessor.spectrum
+
+    private val _weather = MutableStateFlow<WeatherCurrentResponse?>(null)
+    val weather: StateFlow<WeatherCurrentResponse?> = _weather
+    private var lastWeatherFetchMs = 0L
+
     private var player: Player? = null
     private var mediaController: MediaController? = null
     private var pendingDirective: DeviceDirective? = null
@@ -98,6 +106,7 @@ class SarauAppContainer(context: Context) {
             connect.state.collect { state ->
                 if (state == ConnectionState.CONNECTED) {
                     refreshPlaylists()
+                    refreshWeather(force = false)
                 }
             }
         }
@@ -180,6 +189,23 @@ class SarauAppContainer(context: Context) {
     fun setTint(tint: AccentTint) {
         val saved = configStore.save(_config.value.copy(tint = tint))
         _config.value = saved
+    }
+
+    fun setShowMomentCard(enabled: Boolean) {
+        val saved = configStore.save(_config.value.copy(showMomentCard = enabled))
+        _config.value = saved
+    }
+
+    fun refreshWeather(force: Boolean = false) {
+        val now = System.currentTimeMillis()
+        if (!force && now - lastWeatherFetchMs < 20 * 60 * 1000L && _weather.value != null) {
+            return
+        }
+        lastWeatherFetchMs = now
+        scope.launch {
+            runCatching { api.getCurrentWeather(_config.value) }
+                .onSuccess { _weather.value = it }
+        }
     }
 
     fun clearError() {

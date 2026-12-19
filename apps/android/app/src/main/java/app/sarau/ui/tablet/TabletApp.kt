@@ -1,0 +1,1666 @@
+package app.sarau.ui.tablet
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.filled.Album
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Cast
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.OpenInFull
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.RepeatOne
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.Style
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.sarau.R
+import app.sarau.connect.ConnectionState
+import app.sarau.data.SarauConfig
+import app.sarau.model.Album
+import app.sarau.model.AlbumDetail
+import app.sarau.model.Artist
+import app.sarau.model.ArtistDetail
+import app.sarau.model.ClientCommand
+import app.sarau.model.Genre
+import app.sarau.model.HomeShelf
+import app.sarau.model.Lyrics
+import app.sarau.model.PlaybackStatus
+import app.sarau.model.RepeatMode
+import app.sarau.model.SearchResults
+import app.sarau.model.Track
+import app.sarau.playback.SarauAppContainer
+import app.sarau.ui.components.AudioVisualizerCanvas
+import app.sarau.ui.components.MomentAmbientCorner
+import app.sarau.ui.components.MomentHeroCard
+import app.sarau.ui.components.SarauBrandLockup
+import app.sarau.ui.components.SarauBrandMark
+import app.sarau.ui.components.VisualizerStyle
+import app.sarau.ui.components.rememberLiveClock
+import app.sarau.ui.phone.ALBUM_SORT_OPTIONS
+import app.sarau.ui.phone.AlbumCarousel
+import app.sarau.ui.phone.CoverThumb
+import app.sarau.ui.phone.DeviceSheetContent
+import app.sarau.ui.phone.HomeMixCardSpec
+import app.sarau.ui.phone.LoadingBox
+import app.sarau.ui.phone.MessageBox
+import app.sarau.ui.phone.MiniPlayerProgressBar
+import app.sarau.ui.phone.MixHeroCard
+import app.sarau.ui.phone.NowPlayingLyricsBox
+import app.sarau.ui.phone.NowPlayingScrubSection
+import app.sarau.ui.phone.PhoneScreen
+import app.sarau.ui.phone.SarauMotion
+import app.sarau.ui.phone.SettingsSheet
+import app.sarau.ui.phone.TopArtistsCarousel
+import app.sarau.ui.phone.TrackRowItem
+import app.sarau.ui.phone.bounceClickable
+import app.sarau.ui.phone.formatAlbumDuration
+import app.sarau.ui.phone.formatAlbumQuality
+import app.sarau.ui.phone.formatAudioBadge
+import app.sarau.ui.phone.formatReleaseDate
+import app.sarau.ui.phone.rememberCoverRequest
+import app.sarau.ui.theme.DynamicTintExtractor
+import app.sarau.ui.theme.LocalSarauColors
+import app.sarau.ui.theme.formatDuration
+import coil.compose.AsyncImage
+import kotlinx.coroutines.launch
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TabletApp(container: SarauAppContainer) {
+    val colors = LocalSarauColors.current
+    val cfg = LocalConfiguration.current
+    val wideSidebar = cfg.screenWidthDp >= 900
+    val splitDetail = cfg.screenWidthDp >= 840
+
+    val config by container.config.collectAsState()
+    val connection by container.connection.collectAsState()
+    val snapshot by container.snapshot.collectAsState()
+
+    var backStack by remember { mutableStateOf(listOf<PhoneScreen>(PhoneScreen.Home)) }
+    val screen = backStack.last()
+    val pushScreen: (PhoneScreen) -> Unit = { target ->
+        if (backStack.last() != target) backStack = backStack + target
+    }
+    val selectTab: (PhoneScreen) -> Unit = { tab -> backStack = listOf(tab) }
+    val popScreen: () -> Unit = {
+        if (backStack.size > 1) backStack = backStack.dropLast(1)
+    }
+
+    var showNowPlaying by remember { mutableStateOf(false) }
+    var showDevices by remember { mutableStateOf(false) }
+    var showQueue by remember { mutableStateOf(false) }
+    var showSettings by remember { mutableStateOf(false) }
+
+    BackHandler(enabled = !showNowPlaying && backStack.size > 1, onBack = popScreen)
+
+    val currentTrack = snapshot?.let { container.currentTrack(it) }
+    val activeDevice = snapshot?.devices?.firstOrNull { it.id == snapshot?.activeDeviceId }
+    val isPlayingElsewhere = snapshot?.activeDeviceId != null && snapshot?.activeDeviceId != config.deviceId
+    val isDetail = screen is PhoneScreen.AlbumView || screen is PhoneScreen.ArtistView || screen is PhoneScreen.GenreView
+
+    val navItems = listOf(
+        Triple(PhoneScreen.Home, stringResource(R.string.nav_home), Icons.Default.Home),
+        Triple(PhoneScreen.Albums, stringResource(R.string.nav_albums), Icons.Default.Album),
+        Triple(PhoneScreen.Artists, stringResource(R.string.nav_artists), Icons.Default.Person),
+        Triple(PhoneScreen.Genres, stringResource(R.string.nav_genres), Icons.Default.Style),
+        Triple(PhoneScreen.Search, stringResource(R.string.nav_search), Icons.Default.Search),
+    )
+
+    Box(modifier = Modifier.fillMaxSize().background(colors.bg)) {
+        Row(modifier = Modifier.fillMaxSize()) {
+            // Persistent adaptive Sidebar (landscape >= 900dp) or Rail (portrait 600..899dp)
+            Column(
+                modifier = Modifier
+                    .width(if (wideSidebar) 224.dp else 84.dp)
+                    .fillMaxHeight()
+                    .background(colors.surface)
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .padding(horizontal = if (wideSidebar) 14.dp else 10.dp, vertical = 18.dp),
+                horizontalAlignment = if (wideSidebar) Alignment.Start else Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(horizontal = if (wideSidebar) 8.dp else 0.dp, vertical = 6.dp),
+                ) {
+                    if (wideSidebar) {
+                        SarauBrandLockup(
+                            iconSize = 26.dp,
+                            wordmarkHeight = 16.dp,
+                            spacing = 8.dp,
+                            inkColor = colors.ink,
+                            accentColor = colors.accent,
+                            tileColor = colors.surfaceElevated,
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(if (connection == ConnectionState.CONNECTED) colors.ok else colors.inkSubtle),
+                        )
+                    } else {
+                        SarauBrandMark(
+                            size = 34.dp,
+                            accentColor = colors.accent,
+                            tileColor = colors.surfaceElevated,
+                            inkColor = colors.ink,
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(10.dp))
+
+                navItems.forEach { (target, label, icon) ->
+                    val selected = screen == target
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (selected) colors.accent.copy(alpha = 0.20f) else Color.Transparent)
+                            .bounceClickable(pressedScale = 0.95f) { selectTab(target) }
+                            .padding(horizontal = if (wideSidebar) 14.dp else 0.dp, vertical = 12.dp),
+                        horizontalArrangement = if (wideSidebar) Arrangement.Start else Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            icon,
+                            contentDescription = label,
+                            tint = if (selected) colors.accentStrong else colors.inkMuted,
+                            modifier = Modifier.size(22.dp),
+                        )
+                        if (wideSidebar) {
+                            Spacer(Modifier.width(12.dp))
+                            Text(
+                                label,
+                                color = if (selected) colors.ink else colors.inkMuted,
+                                fontSize = 14.sp,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+
+                Spacer(Modifier.weight(1f))
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(if (isPlayingElsewhere) colors.accent.copy(alpha = 0.16f) else Color.Transparent)
+                        .bounceClickable(pressedScale = 0.95f) { showDevices = true }
+                        .padding(horizontal = if (wideSidebar) 14.dp else 0.dp, vertical = 11.dp),
+                    horizontalArrangement = if (wideSidebar) Arrangement.Start else Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        Icons.Default.Cast,
+                        contentDescription = stringResource(R.string.action_devices),
+                        tint = if (isPlayingElsewhere) colors.accentStrong else colors.inkMuted,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    if (wideSidebar) {
+                        Spacer(Modifier.width(12.dp))
+                        Text(
+                            activeDevice?.name ?: stringResource(R.string.action_devices),
+                            color = if (isPlayingElsewhere) colors.accentStrong else colors.inkMuted,
+                            fontSize = 13.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .bounceClickable(pressedScale = 0.95f) { showSettings = true }
+                        .padding(horizontal = if (wideSidebar) 14.dp else 0.dp, vertical = 11.dp),
+                    horizontalArrangement = if (wideSidebar) Arrangement.Start else Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        Icons.Default.Settings,
+                        contentDescription = stringResource(R.string.nav_settings),
+                        tint = colors.inkMuted,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    if (wideSidebar) {
+                        Spacer(Modifier.width(12.dp))
+                        Text(
+                            stringResource(R.string.nav_settings),
+                            color = colors.inkMuted,
+                            fontSize = 13.sp,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+
+            // Main content stage
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .background(
+                        Brush.verticalGradient(
+                            colorStops = arrayOf(
+                                0f to lerp(colors.bg, colors.accent, 0.14f),
+                                0.30f to colors.bg,
+                                1f to colors.bg,
+                            ),
+                        ),
+                    ),
+            ) {
+                AnimatedContent(
+                    targetState = screen,
+                    transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) },
+                    label = "tabletScreen",
+                ) { currentScreen ->
+                    when (currentScreen) {
+                        PhoneScreen.Home -> TabletHomeView(
+                            container = container,
+                            config = config,
+                            onOpenAlbum = { pushScreen(PhoneScreen.AlbumView(it)) },
+                            onOpenArtist = { pushScreen(PhoneScreen.ArtistView(it)) },
+                            onOpenGenre = { pushScreen(PhoneScreen.GenreView(it)) },
+                            onOpenSettings = { showSettings = true },
+                        )
+                        PhoneScreen.Albums -> TabletAlbumsView(container, config) {
+                            pushScreen(PhoneScreen.AlbumView(it))
+                        }
+                        PhoneScreen.Artists -> TabletArtistsView(container, config) {
+                            pushScreen(PhoneScreen.ArtistView(it))
+                        }
+                        PhoneScreen.Genres -> TabletGenresView(container, config) {
+                            pushScreen(PhoneScreen.GenreView(it))
+                        }
+                        PhoneScreen.Search -> TabletSearchView(
+                            container = container,
+                            config = config,
+                            onOpenAlbum = { pushScreen(PhoneScreen.AlbumView(it)) },
+                            onOpenArtist = { pushScreen(PhoneScreen.ArtistView(it)) },
+                        )
+                        is PhoneScreen.AlbumView -> TabletAlbumDetailView(
+                            container = container,
+                            config = config,
+                            id = currentScreen.id,
+                            splitPane = splitDetail,
+                            onOpenArtist = { pushScreen(PhoneScreen.ArtistView(it)) },
+                            onOpenGenre = { pushScreen(PhoneScreen.GenreView(it)) },
+                        )
+                        is PhoneScreen.ArtistView -> TabletArtistDetailView(
+                            container = container,
+                            config = config,
+                            id = currentScreen.id,
+                            onOpenAlbum = { pushScreen(PhoneScreen.AlbumView(it)) },
+                        )
+                        is PhoneScreen.GenreView -> TabletGenreDetailView(
+                            container = container,
+                            config = config,
+                            genreName = currentScreen.name,
+                            onOpenAlbum = { pushScreen(PhoneScreen.AlbumView(it)) },
+                        )
+                    }
+                }
+
+                if (isDetail) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .statusBarsPadding()
+                            .padding(start = 18.dp, top = 14.dp)
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(colors.surfaceElevated.copy(alpha = 0.78f))
+                            .border(1.dp, colors.border.copy(alpha = 0.42f), CircleShape)
+                            .bounceClickable(pressedScale = 0.90f, onClick = popScreen),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = stringResource(R.string.action_back),
+                            tint = colors.ink,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+
+                // Wide floating bottom player bar
+                currentTrack?.let { track ->
+                    val isPlaying = snapshot?.status == PlaybackStatus.PLAYING
+                    val barShape = RoundedCornerShape(20.dp)
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .navigationBarsPadding()
+                            .padding(horizontal = 20.dp, vertical = 14.dp)
+                            .shadow(14.dp, barShape)
+                            .clip(barShape)
+                            .background(lerp(colors.surfaceElevated, colors.accent, 0.10f).copy(alpha = 0.96f))
+                            .border(1.dp, colors.accent.copy(alpha = 0.25f), barShape)
+                            .clickable { showNowPlaying = true },
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            CoverThumb(container.api.coverUrl(config, track.coverArtId, 180), size = 48.dp)
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(track.title, color = colors.ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("${track.artist} · ${track.album}", color = colors.inkMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                IconButton(onClick = { container.previousTrack() }) {
+                                    Icon(Icons.Default.SkipPrevious, contentDescription = stringResource(R.string.action_previous), tint = colors.ink)
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .size(42.dp)
+                                        .clip(CircleShape)
+                                        .background(colors.accent)
+                                        .bounceClickable(pressedScale = 0.90f) { container.togglePlayPause() },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                        contentDescription = stringResource(if (isPlaying) R.string.action_pause else R.string.action_play),
+                                        tint = colors.accentInk,
+                                    )
+                                }
+                                IconButton(onClick = { container.nextTrack() }) {
+                                    Icon(Icons.Default.SkipNext, contentDescription = stringResource(R.string.action_next), tint = colors.ink)
+                                }
+                            }
+                            IconButton(onClick = { showDevices = true }) {
+                                Icon(Icons.Default.Cast, contentDescription = stringResource(R.string.action_devices), tint = if (isPlayingElsewhere) colors.accent else colors.inkMuted)
+                            }
+                            IconButton(onClick = { showQueue = true }) {
+                                Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = stringResource(R.string.action_queue), tint = colors.inkMuted)
+                            }
+                            IconButton(onClick = { showNowPlaying = true }) {
+                                Icon(Icons.Default.OpenInFull, contentDescription = stringResource(R.string.action_fullscreen), tint = colors.inkMuted, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                        MiniPlayerProgressBar(container = container, durationMs = track.durationMs)
+                    }
+                }
+            }
+        }
+
+        // Split-view Fullscreen Now Playing + Live Visualizer
+        AnimatedVisibility(
+            visible = showNowPlaying && currentTrack != null,
+            enter = slideInVertically(SarauMotion.SheetEnterSpring, initialOffsetY = { it }) + fadeIn(tween(180)),
+            exit = slideOutVertically(tween(240, easing = FastOutSlowInEasing), targetOffsetY = { it }) + fadeOut(tween(160)),
+        ) {
+            currentTrack?.let { track ->
+                TabletNowPlayingFullscreen(
+                    container = container,
+                    config = config,
+                    track = track,
+                    isPlaying = snapshot?.status == PlaybackStatus.PLAYING,
+                    shuffle = snapshot?.shuffle ?: false,
+                    repeat = snapshot?.repeat ?: RepeatMode.OFF,
+                    queue = snapshot?.queue.orEmpty(),
+                    currentIndex = snapshot?.currentIndex,
+                    activeDeviceName = activeDevice?.name ?: stringResource(R.string.action_devices),
+                    onDismiss = { showNowPlaying = false },
+                    onOpenDevices = { showDevices = true },
+                    onOpenQueue = { showQueue = true },
+                    onOpenArtist = {
+                        showNowPlaying = false
+                        pushScreen(PhoneScreen.ArtistView(it))
+                    },
+                    onOpenAlbum = {
+                        showNowPlaying = false
+                        pushScreen(PhoneScreen.AlbumView(it))
+                    },
+                )
+            }
+        }
+
+        if (showDevices) {
+            val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+            ModalBottomSheet(onDismissRequest = { showDevices = false }, sheetState = state, containerColor = colors.surfaceElevated) {
+                DeviceSheetContent(
+                    devices = snapshot?.devices.orEmpty(),
+                    activeDeviceId = snapshot?.activeDeviceId,
+                    myDeviceId = config.deviceId,
+                    onSelect = { id ->
+                        container.handoffTo(id)
+                        showDevices = false
+                    },
+                )
+            }
+        }
+
+        if (showQueue) {
+            val queue = snapshot?.queue.orEmpty()
+            val currIdx = snapshot?.currentIndex
+            val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+            ModalBottomSheet(onDismissRequest = { showQueue = false }, sheetState = state, containerColor = colors.surfaceElevated) {
+                Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("${stringResource(R.string.action_queue)} (${queue.size})", color = colors.ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                        TextButton(onClick = {
+                            container.sendCommand(ClientCommand.ClearQueue)
+                            showQueue = false
+                        }) {
+                            Text("Limpar", color = colors.danger)
+                        }
+                    }
+                    LazyColumn(modifier = Modifier.fillMaxWidth().height(400.dp)) {
+                        itemsIndexed(queue, key = { idx, t -> "${t.id}-$idx" }) { idx, t ->
+                            val isCurr = idx == currIdx
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (isCurr) colors.accent.copy(alpha = 0.14f) else Color.Transparent)
+                                    .clickable {
+                                        container.sendCommand(ClientCommand.JumpToIndex(idx))
+                                        showQueue = false
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(t.title, color = if (isCurr) colors.accentStrong else colors.ink, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(t.artist, color = colors.inkMuted, fontSize = 12.sp, maxLines = 1)
+                                }
+                                if (!isCurr) {
+                                    IconButton(onClick = { container.sendCommand(ClientCommand.MoveQueueItem(idx, idx - 1)) }, enabled = idx > 0, modifier = Modifier.size(30.dp)) {
+                                        Icon(Icons.Default.KeyboardArrowUp, contentDescription = null, tint = colors.inkMuted)
+                                    }
+                                    IconButton(onClick = { container.sendCommand(ClientCommand.MoveQueueItem(idx, idx + 1)) }, enabled = idx < queue.lastIndex, modifier = Modifier.size(30.dp)) {
+                                        Icon(Icons.Default.KeyboardArrowDown, contentDescription = null, tint = colors.inkMuted)
+                                    }
+                                    IconButton(onClick = { container.sendCommand(ClientCommand.RemoveFromQueue(idx)) }, modifier = Modifier.size(30.dp)) {
+                                        Icon(Icons.Default.Close, contentDescription = null, tint = colors.inkSubtle)
+                                    }
+                                } else {
+                                    Text(formatDuration(t.durationMs), color = colors.accentStrong, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+                                }
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(16.dp))
+                }
+            }
+        }
+
+        if (showSettings) {
+            SettingsSheet(container = container, config = config, onDismiss = { showSettings = false })
+        }
+    }
+}
+
+@Composable
+private fun TabletHomeView(
+    container: SarauAppContainer,
+    config: SarauConfig,
+    onOpenAlbum: (String) -> Unit,
+    onOpenArtist: (String) -> Unit,
+    onOpenGenre: (String) -> Unit,
+    onOpenSettings: () -> Unit,
+) {
+    val colors = LocalSarauColors.current
+    val scope = rememberCoroutineScope()
+    val weather by container.weather.collectAsState()
+    val clock = rememberLiveClock()
+    var shelf by remember { mutableStateOf<HomeShelf?>(null) }
+    var randomAlbums by remember { mutableStateOf<List<Album>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    var rerolling by remember { mutableStateOf(false) }
+    var busyMixKey by remember { mutableStateOf<String?>(null) }
+    var momentSeed by remember { mutableStateOf(0) }
+    val emptyMsg = stringResource(R.string.empty_library)
+
+    LaunchedEffect(config.hubUrl, config.authToken) {
+        loading = true
+        runCatching { container.api.getHome(config) }
+            .onSuccess {
+                shelf = it
+                randomAlbums = it.random
+            }
+        loading = false
+    }
+
+    val playMix: (HomeMixCardSpec) -> Unit = { spec ->
+        busyMixKey = spec.key
+        scope.launch {
+            runCatching {
+                container.api.getMix(config = config, kind = spec.kind, id = spec.id, genre = spec.genre, size = 40)
+            }.onSuccess { mix ->
+                if (mix.tracks.isNotEmpty()) {
+                    if (spec.kind == "albums" || spec.kind == "artist") {
+                        container.sendCommand(ClientCommand.SetShuffle(false))
+                    }
+                    container.playTracks(mix.tracks, 0)
+                }
+            }
+            busyMixKey = null
+        }
+    }
+
+    val playMoment: () -> Unit = {
+        busyMixKey = "moment"
+        scope.launch {
+            runCatching {
+                container.api.getMix(
+                    config = config,
+                    kind = "moment",
+                    hour = clock.hour,
+                    weekday = clock.weekday,
+                    condition = weather?.current?.condition,
+                    tempC = weather?.current?.temperatureC,
+                    size = 40,
+                )
+            }.onSuccess { mix ->
+                if (mix.tracks.isNotEmpty()) container.playTracks(mix.tracks, 0)
+            }
+            busyMixKey = null
+        }
+    }
+
+    when {
+        loading -> LoadingBox()
+        shelf == null -> MessageBox(emptyMsg)
+        else -> {
+            val s = shelf!!
+            val discoveryTitle = stringResource(R.string.mix_discovery)
+            val discoverySub = stringResource(R.string.mix_discovery_sub)
+            val albumMixTitle = stringResource(R.string.mix_albums)
+            val albumMixSub = stringResource(R.string.mix_albums_sub)
+            val genreMixSub = stringResource(R.string.mix_genre_sub)
+            val artistMixSub = stringResource(R.string.mix_artist_sub)
+
+            val mixCards = remember(s, discoveryTitle, discoverySub, albumMixTitle, albumMixSub, genreMixSub, artistMixSub) {
+                buildList {
+                    add(HomeMixCardSpec("random", discoveryTitle, discoverySub, 0.28f, s.random.firstOrNull()?.coverArtId, "random"))
+                    add(HomeMixCardSpec("albums", albumMixTitle, albumMixSub, 0.20f, s.random.getOrNull(1)?.coverArtId ?: s.newest.firstOrNull()?.coverArtId, "albums"))
+                    s.topGenres.take(2).forEachIndexed { idx, g ->
+                        add(HomeMixCardSpec("genre-${g.name}", g.name, genreMixSub, if (idx == 0) 0.24f else 0.16f, kind = "genre", genre = g.name))
+                    }
+                    s.topArtists.take(2).forEachIndexed { idx, a ->
+                        add(HomeMixCardSpec("artist-${a.id}", a.name, artistMixSub, if (idx == 0) 0.22f else 0.15f, a.coverArtId, "artist", id = a.id))
+                    }
+                }
+            }
+
+            LazyColumn(
+                contentPadding = PaddingValues(top = 24.dp, bottom = 128.dp),
+                verticalArrangement = Arrangement.spacedBy(28.dp),
+                modifier = Modifier.statusBarsPadding(),
+            ) {
+                if (config.showMomentCard) {
+                    item {
+                        MomentHeroCard(
+                            clock = clock,
+                            weather = weather,
+                            busy = busyMixKey == "moment",
+                            rerollSeed = momentSeed,
+                            onPlayMoment = playMoment,
+                            onReroll = {
+                                momentSeed += 1
+                                playMoment()
+                            },
+                            onConfigureCity = onOpenSettings,
+                            wide = true,
+                            modifier = Modifier.padding(horizontal = 24.dp),
+                        )
+                    }
+                }
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(
+                            stringResource(R.string.section_mixes),
+                            color = colors.ink,
+                            fontSize = 21.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 24.dp),
+                        )
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 24.dp),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        ) {
+                            items(mixCards, key = { it.key }) { spec ->
+                                MixHeroCard(spec = spec, container = container, config = config, busy = busyMixKey == spec.key) {
+                                    playMix(spec)
+                                }
+                            }
+                        }
+                    }
+                }
+                if (s.topArtists.isNotEmpty()) {
+                    item {
+                        TopArtistsCarousel(
+                            title = stringResource(R.string.section_top_artists),
+                            artists = s.topArtists,
+                            container = container,
+                            config = config,
+                            onOpenArtist = onOpenArtist,
+                        )
+                    }
+                }
+                if (s.recent.isNotEmpty()) {
+                    item { AlbumCarousel(stringResource(R.string.section_recently_played), s.recent, container, config, onOpenAlbum, edgeToEdge = true) }
+                }
+                if (randomAlbums.isNotEmpty()) {
+                    item {
+                        AlbumCarousel(
+                            title = stringResource(R.string.section_random_albums),
+                            albums = randomAlbums,
+                            container = container,
+                            config = config,
+                            onOpenAlbum = onOpenAlbum,
+                            edgeToEdge = true,
+                            trailingAction = {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(colors.surfaceElevated.copy(alpha = 0.85f))
+                                        .border(1.dp, colors.border.copy(alpha = 0.45f), CircleShape)
+                                        .bounceClickable(pressedScale = 0.92f) {
+                                            if (!rerolling) {
+                                                rerolling = true
+                                                scope.launch {
+                                                    runCatching { container.api.getAlbums(config, kind = "random", size = 14) }
+                                                        .onSuccess { if (it.isNotEmpty()) randomAlbums = it }
+                                                    rerolling = false
+                                                }
+                                            }
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                                ) {
+                                    Icon(Icons.Default.Refresh, contentDescription = null, tint = colors.accentStrong, modifier = Modifier.size(15.dp))
+                                    Text(stringResource(R.string.action_reroll), color = colors.inkMuted, fontSize = 12.sp)
+                                }
+                            },
+                        )
+                    }
+                }
+                if (s.newest.isNotEmpty()) {
+                    item { AlbumCarousel(stringResource(R.string.section_recently_added), s.newest, container, config, onOpenAlbum, edgeToEdge = true) }
+                }
+                if (s.frequent.isNotEmpty()) {
+                    item { AlbumCarousel(stringResource(R.string.section_most_played), s.frequent, container, config, onOpenAlbum, edgeToEdge = true) }
+                }
+                if (s.topGenres.isNotEmpty()) {
+                    item {
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 24.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            items(s.topGenres, key = { it.name }) { g ->
+                                Text(
+                                    g.name,
+                                    color = colors.inkMuted,
+                                    fontSize = 13.sp,
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(colors.surfaceElevated.copy(alpha = 0.72f))
+                                        .border(1.dp, colors.border.copy(alpha = 0.42f), CircleShape)
+                                        .bounceClickable(pressedScale = 0.94f) { onOpenGenre(g.name) }
+                                        .padding(horizontal = 14.dp, vertical = 7.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TabletAlbumsView(container: SarauAppContainer, config: SarauConfig, onOpenAlbum: (String) -> Unit) {
+    val colors = LocalSarauColors.current
+    val scope = rememberCoroutineScope()
+    var sortKind by remember { mutableStateOf("by_year_desc") }
+    var albums by remember { mutableStateOf<List<Album>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    var mixing by remember { mutableStateOf(false) }
+
+    LaunchedEffect(config.hubUrl, config.authToken, sortKind) {
+        loading = true
+        runCatching { container.api.getAlbums(config, kind = sortKind, size = 180) }.onSuccess { albums = it }
+        loading = false
+    }
+
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(minSize = 180.dp),
+        contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 22.dp, bottom = 128.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(22.dp),
+        modifier = Modifier.statusBarsPadding(),
+    ) {
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(stringResource(R.string.nav_albums), color = colors.ink, fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    item {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(lerp(colors.surfaceElevated, colors.accent, 0.24f))
+                                .border(1.dp, colors.accent.copy(alpha = 0.55f), CircleShape)
+                                .bounceClickable(pressedScale = 0.94f) {
+                                    if (!mixing) {
+                                        mixing = true
+                                        scope.launch {
+                                            runCatching { container.api.getMix(config, kind = "albums", size = 40) }
+                                                .onSuccess {
+                                                    if (it.tracks.isNotEmpty()) {
+                                                        container.sendCommand(ClientCommand.SetShuffle(false))
+                                                        container.playTracks(it.tracks, 0)
+                                                    }
+                                                }
+                                            mixing = false
+                                        }
+                                    }
+                                }
+                                .padding(horizontal = 14.dp, vertical = 7.dp),
+                        ) {
+                            Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = colors.accentStrong, modifier = Modifier.size(14.dp))
+                            Text(stringResource(R.string.action_mix), color = colors.accentStrong, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                    items(ALBUM_SORT_OPTIONS, key = { it.first }) { (kind, label) ->
+                        val selected = sortKind == kind
+                        Text(
+                            label,
+                            color = if (selected) colors.accentInk else colors.inkMuted,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(if (selected) colors.accent else colors.surface)
+                                .border(1.dp, if (selected) colors.accent else colors.border.copy(alpha = 0.5f), CircleShape)
+                                .bounceClickable(pressedScale = 0.94f) { sortKind = kind }
+                                .padding(horizontal = 14.dp, vertical = 7.dp),
+                        )
+                    }
+                }
+            }
+        }
+        if (loading) {
+            item(span = { GridItemSpan(maxLineSpan) }) { Box(Modifier.fillMaxWidth().height(260.dp)) { LoadingBox() } }
+        } else {
+            items(albums, key = { it.id }) { album ->
+                val shape = RoundedCornerShape(14.dp)
+                Column(modifier = Modifier.clip(shape).bounceClickable(pressedScale = 0.96f) { onOpenAlbum(album.id) }) {
+                    AsyncImage(
+                        model = rememberCoverRequest(container.api.coverUrl(config, album.coverArtId, 520)),
+                        contentDescription = album.name,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(shape).background(colors.surfaceElevated),
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(album.name, color = colors.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(album.artist, color = colors.inkMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TabletArtistsView(container: SarauAppContainer, config: SarauConfig, onOpenArtist: (String) -> Unit) {
+    val colors = LocalSarauColors.current
+    var artists by remember { mutableStateOf<List<Artist>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+
+    LaunchedEffect(config.hubUrl, config.authToken) {
+        loading = true
+        runCatching { container.api.getArtists(config) }.onSuccess { artists = it }
+        loading = false
+    }
+
+    if (loading) return LoadingBox()
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(minSize = 160.dp),
+        contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 22.dp, bottom = 128.dp),
+        horizontalArrangement = Arrangement.spacedBy(18.dp),
+        verticalArrangement = Arrangement.spacedBy(22.dp),
+        modifier = Modifier.statusBarsPadding(),
+    ) {
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            Text(stringResource(R.string.nav_artists), color = colors.ink, fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
+        }
+        items(artists, key = { it.id }) { artist ->
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.clip(RoundedCornerShape(14.dp)).bounceClickable(pressedScale = 0.95f) { onOpenArtist(artist.id) }.padding(6.dp),
+            ) {
+                val url = container.api.coverUrl(config, artist.coverArtId, 360)
+                if (url != null) {
+                    AsyncImage(
+                        model = rememberCoverRequest(url),
+                        contentDescription = artist.name,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxWidth(0.92f).aspectRatio(1f).clip(CircleShape).background(colors.surfaceElevated),
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier.fillMaxWidth(0.92f).aspectRatio(1f).clip(CircleShape).background(lerp(colors.surfaceElevated, colors.accent, 0.16f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(artist.name.firstOrNull()?.uppercaseChar()?.toString() ?: "?", color = colors.accentStrong, fontSize = 32.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(artist.name, color = colors.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
+@Composable
+private fun TabletGenresView(container: SarauAppContainer, config: SarauConfig, onOpenGenre: (String) -> Unit) {
+    val colors = LocalSarauColors.current
+    val scope = rememberCoroutineScope()
+    var genres by remember { mutableStateOf<List<Genre>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    var busyGenre by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(config.hubUrl, config.authToken) {
+        loading = true
+        runCatching { container.api.getGenres(config) }.onSuccess { genres = it }
+        loading = false
+    }
+
+    if (loading) return LoadingBox()
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(minSize = 190.dp),
+        contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 22.dp, bottom = 128.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+        modifier = Modifier.statusBarsPadding(),
+    ) {
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            Text(stringResource(R.string.nav_genres), color = colors.ink, fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
+        }
+        items(genres, key = { it.name }) { genre ->
+            val isBusy = busyGenre == genre.name
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Brush.linearGradient(listOf(lerp(colors.surfaceElevated, colors.accent, 0.14f), colors.surface)))
+                    .border(1.dp, colors.border.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+                    .bounceClickable(pressedScale = 0.96f) { onOpenGenre(genre.name) }
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(genre.name, color = colors.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("${genre.albumCount} álbuns", color = colors.inkMuted, fontSize = 12.sp)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(colors.accent.copy(alpha = 0.20f))
+                            .clickable {
+                                if (!isBusy) {
+                                    busyGenre = genre.name
+                                    scope.launch {
+                                        runCatching { container.api.getMix(config, kind = "genre", genre = genre.name, size = 40) }
+                                            .onSuccess { if (it.tracks.isNotEmpty()) container.playTracks(it.tracks, 0) }
+                                        busyGenre = null
+                                    }
+                                }
+                            }
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                    ) {
+                        Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = colors.accentStrong, modifier = Modifier.size(12.dp))
+                        Text(stringResource(R.string.action_mix), color = colors.accentStrong, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TabletSearchView(
+    container: SarauAppContainer,
+    config: SarauConfig,
+    onOpenAlbum: (String) -> Unit,
+    onOpenArtist: (String) -> Unit,
+) {
+    val colors = LocalSarauColors.current
+    var query by remember { mutableStateOf("") }
+    var results by remember { mutableStateOf<SearchResults?>(null) }
+
+    LaunchedEffect(query) {
+        val q = query.trim()
+        if (q.length < 2) {
+            results = null
+            return@LaunchedEffect
+        }
+        runCatching { container.api.search(config, q) }.onSuccess { results = it }
+    }
+
+    Column(modifier = Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 24.dp, vertical = 22.dp)) {
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            placeholder = { Text("Artistas, álbuns ou faixas...", color = colors.inkSubtle) },
+            singleLine = true,
+            shape = RoundedCornerShape(14.dp),
+            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = colors.accent, unfocusedBorderColor = colors.border, focusedTextColor = colors.ink, unfocusedTextColor = colors.ink),
+            modifier = Modifier.fillMaxWidth().widthIn(max = 540.dp),
+        )
+        Spacer(Modifier.height(16.dp))
+        results?.let { data ->
+            LazyColumn(contentPadding = PaddingValues(bottom = 128.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                if (data.artists.isNotEmpty()) {
+                    item {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(data.artists, key = { it.id }) { a ->
+                                Text(
+                                    a.name,
+                                    color = colors.ink,
+                                    fontSize = 13.sp,
+                                    modifier = Modifier.clip(CircleShape).background(colors.surfaceElevated).bounceClickable { onOpenArtist(a.id) }.padding(horizontal = 14.dp, vertical = 8.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+                if (data.albums.isNotEmpty()) {
+                    item { AlbumCarousel(stringResource(R.string.nav_albums), data.albums, container, config, onOpenAlbum) }
+                }
+                itemsIndexed(data.tracks, key = { idx, t -> "${t.id}-$idx" }) { idx, track ->
+                    TrackRowItem(track, idx, data.tracks, container)
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TabletAlbumDetailView(
+    container: SarauAppContainer,
+    config: SarauConfig,
+    id: String,
+    splitPane: Boolean,
+    onOpenArtist: (String) -> Unit,
+    onOpenGenre: (String) -> Unit,
+) {
+    val colors = LocalSarauColors.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var detail by remember(id) { mutableStateOf<AlbumDetail?>(null) }
+    var starred by remember(id) { mutableStateOf(false) }
+    var loading by remember(id) { mutableStateOf(true) }
+    var targetGlow by remember(id) { mutableStateOf(colors.accent) }
+
+    LaunchedEffect(id) {
+        loading = true
+        runCatching { container.api.getAlbumDetail(config, id) }.onSuccess {
+            detail = it
+            starred = it.album.starred
+        }
+        loading = false
+    }
+    LaunchedEffect(detail?.album?.coverArtId) {
+        val coverId = detail?.album?.coverArtId ?: return@LaunchedEffect
+        val url = container.api.coverUrl(config, coverId, 160) ?: return@LaunchedEffect
+        DynamicTintExtractor.extractAccent(context, url)?.let { targetGlow = it }
+    }
+    val glow by animateColorAsState(targetGlow, tween(340), label = "tabletAlbumGlow")
+
+    if (loading) return LoadingBox()
+    val d = detail ?: return MessageBox("Álbum não encontrado.")
+
+    val trackCount = if (d.tracks.isNotEmpty()) d.tracks.size else d.album.songCount
+    val durMs = if (d.album.durationMs > 0L) d.album.durationMs else d.tracks.sumOf { it.durationMs }
+    val metaLine = listOfNotNull(
+        formatReleaseDate(d.album.releaseDate, d.album.year),
+        when {
+            trackCount == 1 -> stringResource(R.string.album_tracks_one)
+            trackCount > 1 -> stringResource(R.string.album_tracks_many, trackCount)
+            else -> null
+        },
+        formatAlbumDuration(durMs).takeIf { it.isNotEmpty() },
+    ).joinToString(" · ")
+    val quality = remember(d.tracks) { formatAlbumQuality(d.tracks) }
+    val genres = remember(d.album.genres, d.album.genre) {
+        d.album.genres.ifEmpty { listOfNotNull(d.album.genre?.takeIf { it.isNotBlank() }) }
+    }
+
+    val heroBlock: @Composable (Modifier) -> Unit = { mod ->
+        Column(
+            modifier = mod,
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            AsyncImage(
+                model = rememberCoverRequest(container.api.coverUrl(config, d.album.coverArtId, 1000)),
+                contentDescription = d.album.name,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxWidth(0.92f)
+                    .widthIn(max = 320.dp)
+                    .aspectRatio(1f)
+                    .shadow(22.dp, RoundedCornerShape(20.dp), ambientColor = glow.copy(alpha = 0.45f), spotColor = glow.copy(alpha = 0.45f))
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(colors.surfaceElevated),
+            )
+            Text(d.album.name, color = colors.ink, fontSize = 24.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+            Text(
+                d.album.artist,
+                color = colors.inkMuted,
+                fontSize = 15.sp,
+                modifier = Modifier.clickable(enabled = d.album.artistId != null) { d.album.artistId?.let(onOpenArtist) },
+            )
+            if (metaLine.isNotEmpty()) Text(metaLine, color = colors.inkSubtle, fontSize = 12.sp, textAlign = TextAlign.Center)
+            if (quality.isNotEmpty()) {
+                Text(
+                    quality,
+                    color = colors.inkMuted,
+                    fontSize = 11.sp,
+                    fontFamily = FontFamily.Monospace,
+                    modifier = Modifier.clip(CircleShape).background(colors.surfaceElevated.copy(alpha = 0.78f)).border(1.dp, colors.border.copy(alpha = 0.4f), CircleShape).padding(horizontal = 12.dp, vertical = 5.dp),
+                )
+            }
+            if (genres.isNotEmpty()) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    genres.forEach { g ->
+                        Text(
+                            g,
+                            color = colors.accentStrong,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.clip(CircleShape).background(colors.accent.copy(alpha = 0.14f)).border(1.dp, colors.accent.copy(alpha = 0.34f), CircleShape).bounceClickable { onOpenGenre(g) }.padding(horizontal = 12.dp, vertical = 5.dp),
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Button(
+                    onClick = {
+                        if (d.tracks.isNotEmpty()) {
+                            container.sendCommand(ClientCommand.SetShuffle(false))
+                            container.playTracks(d.tracks, 0)
+                        }
+                    },
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.accentInk),
+                    contentPadding = PaddingValues(horizontal = 28.dp, vertical = 12.dp),
+                ) {
+                    Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(7.dp))
+                    Text(stringResource(R.string.action_play), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                }
+                Box(
+                    modifier = Modifier
+                        .size(46.dp)
+                        .clip(CircleShape)
+                        .background(if (starred) colors.accent.copy(alpha = 0.18f) else colors.surfaceElevated.copy(alpha = 0.78f))
+                        .border(1.dp, if (starred) colors.accent.copy(alpha = 0.50f) else colors.border.copy(alpha = 0.45f), CircleShape)
+                        .bounceClickable(pressedScale = 0.90f) {
+                            val next = !starred
+                            starred = next
+                            scope.launch {
+                                runCatching { container.api.setStarred(config, d.album.id, next) }.onFailure { starred = !next }
+                            }
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(if (starred) Icons.Default.Favorite else Icons.Default.FavoriteBorder, contentDescription = stringResource(R.string.action_favorite_album), tint = if (starred) colors.accent else colors.inkMuted)
+                }
+            }
+        }
+    }
+
+    if (splitPane) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Brush.verticalGradient(listOf(lerp(colors.bg, glow, 0.28f), colors.bg)))
+                .statusBarsPadding()
+                .padding(top = 64.dp, start = 24.dp, end = 24.dp),
+            horizontalArrangement = Arrangement.spacedBy(28.dp),
+        ) {
+            heroBlock(Modifier.width(340.dp).verticalScroll(rememberScrollState()).padding(bottom = 128.dp))
+            LazyColumn(
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(bottom = 128.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                itemsIndexed(d.tracks, key = { idx, t -> "${t.id}-$idx" }) { idx, track ->
+                    TrackRowItem(track, idx, d.tracks, container)
+                }
+            }
+        }
+    } else {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(lerp(colors.bg, glow, 0.28f), colors.bg))).statusBarsPadding(),
+            contentPadding = PaddingValues(top = 64.dp, start = 24.dp, end = 24.dp, bottom = 128.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            item { heroBlock(Modifier.fillMaxWidth().padding(bottom = 18.dp)) }
+            itemsIndexed(d.tracks, key = { idx, t -> "${t.id}-$idx" }) { idx, track ->
+                TrackRowItem(track, idx, d.tracks, container)
+            }
+        }
+    }
+}
+
+@Composable
+private fun TabletArtistDetailView(
+    container: SarauAppContainer,
+    config: SarauConfig,
+    id: String,
+    onOpenAlbum: (String) -> Unit,
+) {
+    val colors = LocalSarauColors.current
+    val scope = rememberCoroutineScope()
+    var detail by remember(id) { mutableStateOf<ArtistDetail?>(null) }
+    var mixing by remember(id) { mutableStateOf(false) }
+
+    LaunchedEffect(id) { runCatching { container.api.getArtistDetail(config, id) }.onSuccess { detail = it } }
+    val d = detail ?: return LoadingBox()
+
+    LazyColumn(
+        contentPadding = PaddingValues(top = 70.dp, bottom = 128.dp),
+        verticalArrangement = Arrangement.spacedBy(24.dp),
+        modifier = Modifier.statusBarsPadding(),
+    ) {
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(22.dp),
+            ) {
+                AsyncImage(
+                    model = rememberCoverRequest(container.api.coverUrl(config, d.artist.coverArtId, 480)),
+                    contentDescription = d.artist.name,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.size(148.dp).clip(CircleShape).background(colors.surfaceElevated),
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(d.artist.name, color = colors.ink, fontSize = 30.sp, fontWeight = FontWeight.SemiBold)
+                    Text("${d.albums.size} álbuns", color = colors.inkMuted, fontSize = 14.sp)
+                    Button(
+                        enabled = !mixing,
+                        onClick = {
+                            mixing = true
+                            scope.launch {
+                                runCatching { container.api.getMix(config, kind = "artist", id = d.artist.id, size = 40) }
+                                    .onSuccess {
+                                        if (it.tracks.isNotEmpty()) {
+                                            container.sendCommand(ClientCommand.SetShuffle(false))
+                                            container.playTracks(it.tracks, 0)
+                                        }
+                                    }
+                                mixing = false
+                            }
+                        },
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.accentInk),
+                    ) {
+                        Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(17.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(R.string.action_mix))
+                    }
+                }
+            }
+        }
+        item { AlbumCarousel("Discografia", d.albums, container, config, onOpenAlbum, edgeToEdge = true) }
+    }
+}
+
+@Composable
+private fun TabletGenreDetailView(
+    container: SarauAppContainer,
+    config: SarauConfig,
+    genreName: String,
+    onOpenAlbum: (String) -> Unit,
+) {
+    val colors = LocalSarauColors.current
+    val scope = rememberCoroutineScope()
+    var albums by remember(genreName) { mutableStateOf<List<Album>>(emptyList()) }
+    var loading by remember(genreName) { mutableStateOf(true) }
+    var mixing by remember(genreName) { mutableStateOf(false) }
+
+    LaunchedEffect(genreName) {
+        loading = true
+        runCatching { container.api.getAlbums(config, kind = "by_genre", size = 180, genre = genreName) }.onSuccess { albums = it }
+        loading = false
+    }
+
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(minSize = 180.dp),
+        contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 70.dp, bottom = 128.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(22.dp),
+        modifier = Modifier.statusBarsPadding(),
+    ) {
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Column {
+                    Text(genreName, color = colors.ink, fontSize = 28.sp, fontWeight = FontWeight.SemiBold)
+                    Text("${albums.size} álbuns", color = colors.inkMuted, fontSize = 13.sp)
+                }
+                Button(
+                    enabled = !mixing,
+                    onClick = {
+                        mixing = true
+                        scope.launch {
+                            runCatching { container.api.getMix(config, kind = "genre", genre = genreName, size = 40) }
+                                .onSuccess { if (it.tracks.isNotEmpty()) container.playTracks(it.tracks, 0) }
+                            mixing = false
+                        }
+                    },
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.accentInk),
+                ) {
+                    Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.action_mix))
+                }
+            }
+        }
+        if (loading) {
+            item(span = { GridItemSpan(maxLineSpan) }) { Box(Modifier.fillMaxWidth().height(220.dp)) { LoadingBox() } }
+        } else {
+            items(albums, key = { it.id }) { album ->
+                val shape = RoundedCornerShape(14.dp)
+                Column(modifier = Modifier.clip(shape).bounceClickable(pressedScale = 0.96f) { onOpenAlbum(album.id) }) {
+                    AsyncImage(
+                        model = rememberCoverRequest(container.api.coverUrl(config, album.coverArtId, 520)),
+                        contentDescription = album.name,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(shape).background(colors.surfaceElevated),
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(album.name, color = colors.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(album.artist, color = colors.inkMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TabletNowPlayingFullscreen(
+    container: SarauAppContainer,
+    config: SarauConfig,
+    track: Track,
+    isPlaying: Boolean,
+    shuffle: Boolean,
+    repeat: RepeatMode,
+    queue: List<Track>,
+    currentIndex: Int?,
+    activeDeviceName: String,
+    onDismiss: () -> Unit,
+    onOpenDevices: () -> Unit,
+    onOpenQueue: () -> Unit,
+    onOpenArtist: (String) -> Unit,
+    onOpenAlbum: (String) -> Unit,
+) {
+    BackHandler(enabled = true, onBack = onDismiss)
+    val colors = LocalSarauColors.current
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val spectrum by container.spectrum.collectAsState()
+    val weather by container.weather.collectAsState()
+    val clock = rememberLiveClock()
+    val isLocalAudio = container.isThisDeviceActive()
+
+    var visStyle by remember { mutableStateOf(VisualizerStyle.AURORA) }
+    var showLyricsPane by remember { mutableStateOf(true) }
+    var lyrics by remember(track.id) { mutableStateOf<Lyrics?>(null) }
+    var loadingLyrics by remember { mutableStateOf(false) }
+
+    val dragY = remember { Animatable(0f) }
+    val dismissPx = remember(density) { with(density) { 100.dp.toPx() } }
+    val queuePx = remember(density) { with(density) { 72.dp.toPx() } }
+
+    LaunchedEffect(track.id, showLyricsPane) {
+        if (showLyricsPane && lyrics == null) {
+            loadingLyrics = true
+            runCatching { container.api.getLyrics(config, track.id, track.artist, track.title) }
+                .onSuccess { lyrics = it }
+                .onFailure { lyrics = Lyrics() }
+            loadingLyrics = false
+        }
+    }
+
+    val coverScale by animateFloatAsState(if (isPlaying) 1f else 0.94f, SarauMotion.CoverScaleSpring, label = "tabCoverScale")
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .graphicsLayer { translationY = dragY.value }
+            .background(colors.bg)
+            .background(Brush.radialGradient(listOf(lerp(colors.bg, colors.accent, 0.34f), colors.bg)))
+            .pointerInput(onDismiss, onOpenQueue) {
+                var upTotal = 0f
+                var lastY = 0f
+                detectVerticalDragGestures(
+                    onDragStart = {
+                        upTotal = 0f
+                        lastY = 0f
+                    },
+                    onVerticalDrag = { change, amount ->
+                        if (dragY.value > 0f || amount > 0f && upTotal == 0f) {
+                            change.consume()
+                            lastY = amount
+                            val next = (dragY.value + amount).coerceAtLeast(0f)
+                            scope.launch { dragY.snapTo(next) }
+                        } else if (dragY.value == 0f && amount < 0f || upTotal < 0f) {
+                            change.consume()
+                            lastY = amount
+                            upTotal = (upTotal + amount).coerceAtMost(0f)
+                        }
+                    },
+                    onDragEnd = {
+                        scope.launch {
+                            when {
+                                dragY.value > dismissPx || lastY > 28f -> {
+                                    dragY.animateTo(1800f, tween(200))
+                                    onDismiss()
+                                }
+                                upTotal < -queuePx || lastY < -24f -> {
+                                    dragY.animateTo(0f, spring(stiffness = 420f))
+                                    onOpenQueue()
+                                }
+                                else -> dragY.animateTo(0f, spring(stiffness = 420f))
+                            }
+                        }
+                    },
+                )
+            },
+    ) {
+        AudioVisualizerCanvas(
+            bands = spectrum,
+            isPlaying = isPlaying,
+            isLocalAudio = isLocalAudio,
+            style = visStyle,
+            primaryColor = colors.accent,
+            secondaryColor = colors.accentStrong,
+            modifier = Modifier.fillMaxSize(),
+        )
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 28.dp, vertical = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Default.KeyboardArrowDown, contentDescription = stringResource(R.string.action_minimize), tint = colors.ink, modifier = Modifier.size(30.dp))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(colors.surfaceElevated.copy(alpha = 0.72f))
+                            .border(1.dp, colors.border.copy(alpha = 0.42f), CircleShape)
+                            .bounceClickable { visStyle = visStyle.next() }
+                            .padding(horizontal = 14.dp, vertical = 7.dp),
+                    ) {
+                        Icon(Icons.Default.GraphicEq, contentDescription = null, tint = colors.accentStrong, modifier = Modifier.size(16.dp))
+                        Text(stringResource(visStyle.labelRes), color = colors.ink, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                    }
+                    MomentAmbientCorner(clock = clock, weather = weather, showPhrase = false)
+                }
+            }
+
+            Row(modifier = Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(32.dp), verticalAlignment = Alignment.CenterVertically) {
+                // Left pane: big artwork + metadata + transport controls
+                Column(
+                    modifier = Modifier.weight(1f),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    val coverShape = if (visStyle == VisualizerStyle.VINYL) CircleShape else RoundedCornerShape(22.dp)
+                    AsyncImage(
+                        model = rememberCoverRequest(container.api.coverUrl(config, track.coverArtId, 1000)),
+                        contentDescription = track.album,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxWidth(0.76f)
+                            .widthIn(max = 360.dp)
+                            .aspectRatio(1f)
+                            .graphicsLayer {
+                                scaleX = coverScale
+                                scaleY = coverScale
+                            }
+                            .shadow(24.dp, coverShape, ambientColor = colors.accent.copy(alpha = 0.42f), spotColor = colors.accent.copy(alpha = 0.42f))
+                            .clip(coverShape)
+                            .background(colors.surfaceElevated),
+                    )
+                    Text(track.title, color = colors.ink, fontSize = 24.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        "${track.artist} · ${track.album}",
+                        color = colors.inkMuted,
+                        fontSize = 14.sp,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.clickable {
+                            when {
+                                track.artistId != null -> onOpenArtist(track.artistId)
+                                track.albumId != null -> onOpenAlbum(track.albumId)
+                            }
+                        },
+                    )
+                    val spec = formatAudioBadge(track)
+                    if (spec.isNotEmpty()) {
+                        Text(spec, color = colors.inkSubtle, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+                    }
+                    NowPlayingScrubSection(container = container, track = track)
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = { container.toggleShuffle() }) {
+                            Icon(Icons.Default.Shuffle, contentDescription = null, tint = if (shuffle) colors.accent else colors.inkMuted)
+                        }
+                        IconButton(onClick = { container.previousTrack() }) {
+                            Icon(Icons.Default.SkipPrevious, contentDescription = null, tint = colors.ink, modifier = Modifier.size(32.dp))
+                        }
+                        Box(
+                            modifier = Modifier.size(62.dp).clip(CircleShape).background(colors.accent).bounceClickable(0.90f) { container.togglePlayPause() },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, contentDescription = null, tint = colors.accentInk, modifier = Modifier.size(34.dp))
+                        }
+                        IconButton(onClick = { container.nextTrack() }) {
+                            Icon(Icons.Default.SkipNext, contentDescription = null, tint = colors.ink, modifier = Modifier.size(32.dp))
+                        }
+                        IconButton(onClick = { container.cycleRepeat() }) {
+                            Icon(if (repeat == RepeatMode.ONE) Icons.Default.RepeatOne else Icons.Default.Repeat, contentDescription = null, tint = if (repeat != RepeatMode.OFF) colors.accent else colors.inkMuted)
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        TextButton(onClick = onOpenDevices) {
+                            Icon(Icons.Default.Cast, contentDescription = null, tint = colors.accent, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(activeDeviceName, color = colors.inkMuted)
+                        }
+                    }
+                }
+
+                // Right pane: toggleable synced Lyrics / Queue
+                Column(
+                    modifier = Modifier
+                        .weight(0.95f)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(colors.surface.copy(alpha = 0.56f))
+                        .border(1.dp, colors.border.copy(alpha = 0.35f), RoundedCornerShape(20.dp))
+                        .padding(16.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.clip(CircleShape).background(colors.surfaceElevated.copy(alpha = 0.8f)).padding(3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        listOf(true to stringResource(R.string.tab_lyrics), false to stringResource(R.string.action_queue)).forEach { (isLyrics, label) ->
+                            val active = showLyricsPane == isLyrics
+                            Text(
+                                label,
+                                color = if (active) colors.accentInk else colors.inkMuted,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(if (active) colors.accent else Color.Transparent)
+                                    .clickable { showLyricsPane = isLyrics }
+                                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    if (showLyricsPane) {
+                        NowPlayingLyricsBox(container = container, lyrics = lyrics, loadingLyrics = loadingLyrics, modifier = Modifier.weight(1f))
+                    } else {
+                        LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            itemsIndexed(queue, key = { idx, t -> "${t.id}-$idx" }) { idx, t ->
+                                val isCurr = idx == currentIndex
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(if (isCurr) colors.accent.copy(alpha = 0.16f) else Color.Transparent)
+                                        .clickable { container.sendCommand(ClientCommand.JumpToIndex(idx)) }
+                                        .padding(horizontal = 10.dp, vertical = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(t.title, color = if (isCurr) colors.accentStrong else colors.ink, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(t.artist, color = colors.inkMuted, fontSize = 12.sp, maxLines = 1)
+                                    }
+                                    Text(formatDuration(t.durationMs), color = colors.inkSubtle, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

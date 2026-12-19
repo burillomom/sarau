@@ -12,17 +12,21 @@ import {
 } from "lucide-react";
 import {
   checkHealth,
+  clearWeatherConfig,
   connectAlexaRemote,
   disconnectAlexaRemote,
   getAlexaAuthStatus,
   getAlexaRemoteStatus,
   openExternalUrl,
+  saveWeatherConfig,
+  searchWeatherCities,
   startAlexaAuth,
   syncAlexaRemote,
   type AlexaRemoteStatus,
 } from "../lib/api";
+import type { WeatherLocation } from "../types/protocol";
 import { ACCENT_TINTS } from "../lib/config";
-import { LOCALE_OPTIONS, tintLabel, useStrings } from "../lib/i18n";
+import { LOCALE_OPTIONS, resolveLocale, tintLabel, useStrings } from "../lib/i18n";
 import { useSarauStore } from "../store/useSarauStore";
 
 export function SetupModal() {
@@ -30,6 +34,8 @@ export function SetupModal() {
   const open = useSarauStore((s) => s.setupOpen);
   const setOpen = useSarauStore((s) => s.setSetupOpen);
   const config = useSarauStore((s) => s.config);
+  const weather = useSarauStore((s) => s.weather);
+  const refreshWeather = useSarauStore((s) => s.refreshWeather);
   const updateConfig = useSarauStore((s) => s.updateConfig);
   const setTint = useSarauStore((s) => s.setTint);
 
@@ -39,6 +45,9 @@ export function SetupModal() {
   const [authToken, setAuthToken] = useState(config.authToken);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<{ ok: boolean; message: string } | null>(null);
+  const [cityQuery, setCityQuery] = useState("");
+  const [cityResults, setCityResults] = useState<WeatherLocation[]>([]);
+  const [weatherBusy, setWeatherBusy] = useState(false);
 
   // Direct Alexa Remote state
   const [alexaStatus, setAlexaStatus] = useState<AlexaRemoteStatus | null>(null);
@@ -406,6 +415,101 @@ export function SetupModal() {
                       );
                     })}
                   </div>
+                </div>
+
+                <div className="flex flex-col gap-2 rounded-lg border border-border/70 bg-surface/60 p-3 text-sm">
+                  <span className="font-medium text-ink">{t.weatherSection}</span>
+                  <label className="flex cursor-pointer items-center gap-2 text-xs text-ink-muted">
+                    <input
+                      type="checkbox"
+                      checked={config.showMomentCard}
+                      onChange={(e) =>
+                        updateConfig({ ...config, showMomentCard: e.target.checked })
+                      }
+                      className="accent-[var(--accent)]"
+                    />
+                    <span>{t.weatherShowCard}</span>
+                  </label>
+                  {weather?.location && (
+                    <div className="flex items-center justify-between rounded-md bg-accent-soft px-2.5 py-1.5 text-xs text-accent-strong">
+                      <span className="truncate">
+                        {weather.location.name}
+                        {weather.location.region ? `, ${weather.location.region}` : ""}
+                        {" · "}
+                        {t.weatherSaved}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={weatherBusy}
+                        onClick={async () => {
+                          setWeatherBusy(true);
+                          try {
+                            await clearWeatherConfig(config);
+                            await refreshWeather();
+                          } finally {
+                            setWeatherBusy(false);
+                          }
+                        }}
+                        aria-label={t.weatherClear}
+                        className="ml-2 rounded p-0.5 hover:bg-surface/40"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  )}
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={cityQuery}
+                      onChange={(e) => setCityQuery(e.target.value)}
+                      placeholder={t.weatherCityPlaceholder}
+                      className="min-w-0 flex-1 rounded-lg border border-border bg-surface px-3 py-1.5 text-xs text-ink placeholder:text-ink-subtle"
+                    />
+                    <button
+                      type="button"
+                      disabled={weatherBusy || cityQuery.trim().length < 2}
+                      onClick={async () => {
+                        setWeatherBusy(true);
+                        try {
+                          const lang = resolveLocale(config.locale);
+                          const list = await searchWeatherCities(config, cityQuery.trim(), lang);
+                          setCityResults(list);
+                        } finally {
+                          setWeatherBusy(false);
+                        }
+                      }}
+                      className="btn-press rounded-lg border border-border bg-surface-elevated px-3 py-1.5 text-xs font-medium text-ink hover:bg-surface-hover disabled:opacity-50"
+                    >
+                      {t.weatherSearch}
+                    </button>
+                  </div>
+                  {cityResults.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {cityResults.map((loc) => (
+                        <button
+                          key={`${loc.name}-${loc.latitude}-${loc.longitude}`}
+                          type="button"
+                          disabled={weatherBusy}
+                          onClick={async () => {
+                            setWeatherBusy(true);
+                            try {
+                              await saveWeatherConfig(config, loc);
+                              setCityResults([]);
+                              setCityQuery("");
+                              await refreshWeather();
+                            } finally {
+                              setWeatherBusy(false);
+                            }
+                          }}
+                          className="btn-press rounded-full border border-border bg-surface px-2.5 py-1 text-[11px] text-ink hover:border-accent hover:text-accent-strong"
+                        >
+                          {loc.name}
+                          {loc.region ? `, ${loc.region}` : ""}
+                          {loc.country ? ` (${loc.country})` : ""}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
 
                 {testResult && (

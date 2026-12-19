@@ -173,8 +173,11 @@ import app.sarau.model.RepeatMode
 import app.sarau.model.SearchResults
 import app.sarau.model.StarredItems
 import app.sarau.model.Track
+import app.sarau.model.WeatherLocation
 import app.sarau.playback.SarauAppContainer
+import app.sarau.ui.components.MomentHeroCard
 import app.sarau.ui.components.SarauBrandLockup
+import app.sarau.ui.components.rememberLiveClock
 import app.sarau.ui.theme.DynamicTintExtractor
 import app.sarau.ui.theme.LocalSarauColors
 import app.sarau.ui.theme.accentForTint
@@ -206,7 +209,7 @@ private fun formatSampleRate(hz: Int): String {
     }
 }
 
-private fun formatAudioBadge(track: Track): String {
+internal fun formatAudioBadge(track: Track): String {
     val parts = mutableListOf<String>()
     track.suffix?.takeIf { it.isNotBlank() }?.let { parts.add(it.uppercase(Locale.US)) }
     val depth = track.bitDepth?.takeIf { it > 0 }
@@ -220,7 +223,7 @@ private fun formatAudioBadge(track: Track): String {
     return parts.joinToString(" · ")
 }
 
-private fun formatAlbumDuration(durationMs: Long): String {
+internal fun formatAlbumDuration(durationMs: Long): String {
     if (durationMs <= 0L) return ""
     val totalMinutes = (durationMs / 60_000L).toInt()
     if (totalMinutes <= 0) return ""
@@ -233,7 +236,7 @@ private fun formatAlbumDuration(durationMs: Long): String {
     }
 }
 
-private fun formatReleaseDate(releaseDate: String?, year: Int?): String? {
+internal fun formatReleaseDate(releaseDate: String?, year: Int?): String? {
     val trimmed = releaseDate?.trim().orEmpty()
     val parts = trimmed.split("-")
     val locale = Locale.getDefault()
@@ -264,7 +267,7 @@ private fun formatReleaseDate(releaseDate: String?, year: Int?): String? {
     return year?.takeIf { it > 0 }?.toString()
 }
 
-private fun formatAlbumQuality(tracks: List<Track>): String {
+internal fun formatAlbumQuality(tracks: List<Track>): String {
     if (tracks.isEmpty()) return ""
     val codec = tracks
         .mapNotNull { it.suffix?.trim()?.takeIf { s -> s.isNotEmpty() }?.uppercase(Locale.US) }
@@ -381,6 +384,7 @@ fun PhoneApp(container: SarauAppContainer) {
                     onOpenAlbum = { pushScreen(PhoneScreen.AlbumView(it)) },
                     onOpenArtist = { pushScreen(PhoneScreen.ArtistView(it)) },
                     onOpenGenre = { pushScreen(PhoneScreen.GenreView(it)) },
+                    onOpenSettings = { showSettings = true },
                 )
                 PhoneScreen.Albums -> AlbumsTab(
                     container = container,
@@ -848,7 +852,7 @@ fun PhoneApp(container: SarauAppContainer) {
 }
 
 @Composable
-private fun TopHeaderGlassButton(
+internal fun TopHeaderGlassButton(
     highlighted: Boolean = false,
     onClick: () -> Unit,
     content: @Composable () -> Unit,
@@ -874,7 +878,7 @@ private fun TopHeaderGlassButton(
     }
 }
 
-private data class HomeMixCardSpec(
+internal data class HomeMixCardSpec(
     val key: String,
     val title: String,
     val subtitle: String,
@@ -886,7 +890,7 @@ private data class HomeMixCardSpec(
 )
 
 @Composable
-private fun MixHeroCard(
+internal fun MixHeroCard(
     spec: HomeMixCardSpec,
     container: SarauAppContainer,
     config: SarauConfig,
@@ -1002,7 +1006,7 @@ private fun MixHeroCard(
 }
 
 @Composable
-private fun TopArtistsCarousel(
+internal fun TopArtistsCarousel(
     title: String,
     artists: List<Artist>,
     container: SarauAppContainer,
@@ -1084,14 +1088,18 @@ private fun HomeTab(
     onOpenAlbum: (String) -> Unit,
     onOpenArtist: (String) -> Unit,
     onOpenGenre: (String) -> Unit,
+    onOpenSettings: () -> Unit,
 ) {
     val colors = LocalSarauColors.current
     val scope = rememberCoroutineScope()
+    val weather by container.weather.collectAsState()
+    val clock = rememberLiveClock()
     var shelf by remember { mutableStateOf<HomeShelf?>(null) }
     var randomAlbums by remember { mutableStateOf<List<Album>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var rerolling by remember { mutableStateOf(false) }
     var busyMixKey by remember { mutableStateOf<String?>(null) }
+    var momentSeed by remember { mutableStateOf(0) }
     var err by remember { mutableStateOf<String?>(null) }
     val emptyLibMsg = stringResource(R.string.empty_library)
 
@@ -1209,6 +1217,61 @@ private fun HomeTab(
                     contentPadding = PaddingValues(top = topInset + 8.dp, bottom = 186.dp),
                     verticalArrangement = Arrangement.spacedBy(26.dp),
                 ) {
+                    if (config.showMomentCard) {
+                        item {
+                            MomentHeroCard(
+                                clock = clock,
+                                weather = weather,
+                                busy = busyMixKey == "moment",
+                                rerollSeed = momentSeed,
+                                onPlayMoment = {
+                                    busyMixKey = "moment"
+                                    scope.launch {
+                                        runCatching {
+                                            container.api.getMix(
+                                                config = config,
+                                                kind = "moment",
+                                                hour = clock.hour,
+                                                weekday = clock.weekday,
+                                                condition = weather?.current?.condition,
+                                                tempC = weather?.current?.temperatureC,
+                                                size = 40,
+                                            )
+                                        }.onSuccess { mix ->
+                                            if (mix.tracks.isNotEmpty()) {
+                                                container.playTracks(mix.tracks, 0)
+                                            }
+                                        }
+                                        busyMixKey = null
+                                    }
+                                },
+                                onReroll = {
+                                    momentSeed += 1
+                                    busyMixKey = "moment"
+                                    scope.launch {
+                                        runCatching {
+                                            container.api.getMix(
+                                                config = config,
+                                                kind = "moment",
+                                                hour = clock.hour,
+                                                weekday = clock.weekday,
+                                                condition = weather?.current?.condition,
+                                                tempC = weather?.current?.temperatureC,
+                                                size = 40,
+                                            )
+                                        }.onSuccess { mix ->
+                                            if (mix.tracks.isNotEmpty()) {
+                                                container.playTracks(mix.tracks, 0)
+                                            }
+                                        }
+                                        busyMixKey = null
+                                    }
+                                },
+                                onConfigureCity = onOpenSettings,
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                            )
+                        }
+                    }
                     item {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text(
@@ -1374,7 +1437,7 @@ private fun HomeTab(
 }
 
 @Composable
-private fun AlbumCarousel(
+internal fun AlbumCarousel(
     title: String,
     albums: List<Album>,
     container: SarauAppContainer,
@@ -1428,7 +1491,7 @@ private fun AlbumCarousel(
     }
 }
 
-private val ALBUM_SORT_OPTIONS = listOf(
+internal val ALBUM_SORT_OPTIONS = listOf(
     "by_year_desc" to "Lançamento ↓",
     "by_year_asc" to "Ano ↑",
     "newest" to "Adicionados",
@@ -1440,7 +1503,7 @@ private val ALBUM_SORT_OPTIONS = listOf(
 )
 
 @Composable
-private fun AlbumCatalogGrid(
+internal fun AlbumCatalogGrid(
     albums: List<Album>,
     container: SarauAppContainer,
     config: SarauConfig,
@@ -2422,7 +2485,7 @@ private fun PlaylistDetailScreen(container: SarauAppContainer, config: SarauConf
 }
 
 @Composable
-private fun TrackRowItem(track: Track, index: Int, all: List<Track>, container: SarauAppContainer) {
+internal fun TrackRowItem(track: Track, index: Int, all: List<Track>, container: SarauAppContainer) {
     val colors = LocalSarauColors.current
     val scope = rememberCoroutineScope()
     val config by container.config.collectAsState()
@@ -2486,7 +2549,7 @@ private fun TrackRowItem(track: Track, index: Int, all: List<Track>, container: 
 }
 
 @Composable
-private fun MiniPlayerProgressBar(container: SarauAppContainer, durationMs: Long) {
+internal fun MiniPlayerProgressBar(container: SarauAppContainer, durationMs: Long) {
     val colors = LocalSarauColors.current
     val positionMs by container.positionMs.collectAsState()
     val progress = if (durationMs > 0) {
@@ -2503,7 +2566,7 @@ private fun MiniPlayerProgressBar(container: SarauAppContainer, durationMs: Long
 }
 
 @Composable
-private fun NowPlayingScrubSection(container: SarauAppContainer, track: Track) {
+internal fun NowPlayingScrubSection(container: SarauAppContainer, track: Track) {
     val colors = LocalSarauColors.current
     val positionMs by container.positionMs.collectAsState()
     var isDragging by remember { mutableStateOf(false) }
@@ -2540,7 +2603,7 @@ private fun NowPlayingScrubSection(container: SarauAppContainer, track: Track) {
 }
 
 @Composable
-private fun NowPlayingLyricsBox(
+internal fun NowPlayingLyricsBox(
     container: SarauAppContainer,
     lyrics: Lyrics?,
     loadingLyrics: Boolean,
@@ -2656,9 +2719,12 @@ private fun NowPlayingFullScreen(
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val dismissThresholdPx = remember(density) { with(density) { 100.dp.toPx() } }
+    val queueThresholdPx = remember(density) { with(density) { 72.dp.toPx() } }
     val skipThresholdPx = remember(density) { with(density) { 76.dp.toPx() } }
     val dragOffsetY = remember { Animatable(0f) }
     var lastDragDown by remember { mutableStateOf(0f) }
+    var dragUpTotal by remember { mutableStateOf(0f) }
+    var lastDragY by remember { mutableStateOf(0f) }
     val coverDragX = remember { Animatable(0f) }
     var lastDragX by remember { mutableStateOf(0f) }
     var swipeDirection by remember { mutableStateOf(0) }
@@ -2712,33 +2778,82 @@ private fun NowPlayingFullScreen(
         )
     }
 
-    val swipeModifier = Modifier.pointerInput(onDismiss) {
+    val swipeModifier = Modifier.pointerInput(onDismiss, onOpenQueue) {
         detectVerticalDragGestures(
-            onDragStart = { lastDragDown = 0f },
+            onDragStart = {
+                lastDragDown = 0f
+                dragUpTotal = 0f
+                lastDragY = 0f
+            },
             onVerticalDrag = { change, dragAmount ->
-                if (dragOffsetY.value > 0f || dragAmount > 0f) {
+                if (dragOffsetY.value > 0f || dragAmount > 0f && dragUpTotal == 0f) {
                     change.consume()
                     lastDragDown = dragAmount
+                    lastDragY = dragAmount
                     val next = (dragOffsetY.value + dragAmount).coerceAtLeast(0f)
                     scope.launch { dragOffsetY.snapTo(next) }
+                } else if (dragOffsetY.value == 0f && dragAmount < 0f || dragUpTotal < 0f) {
+                    change.consume()
+                    lastDragY = dragAmount
+                    dragUpTotal = (dragUpTotal + dragAmount).coerceAtMost(0f)
                 }
             },
             onDragEnd = {
                 scope.launch {
-                    if (dragOffsetY.value > dismissThresholdPx || lastDragDown > 28f) {
-                        dragOffsetY.animateTo(1800f, tween(200, easing = FastOutSlowInEasing))
-                        onDismiss()
-                    } else {
-                        dragOffsetY.animateTo(0f, spring(dampingRatio = 0.78f, stiffness = 420f))
+                    when {
+                        dragOffsetY.value > dismissThresholdPx || lastDragDown > 28f -> {
+                            dragOffsetY.animateTo(1800f, tween(200, easing = FastOutSlowInEasing))
+                            onDismiss()
+                        }
+                        dragUpTotal < -queueThresholdPx || lastDragY < -24f -> {
+                            dragOffsetY.animateTo(0f, spring(dampingRatio = 0.78f, stiffness = 420f))
+                            onOpenQueue()
+                        }
+                        else -> {
+                            dragOffsetY.animateTo(0f, spring(dampingRatio = 0.78f, stiffness = 420f))
+                        }
                     }
                     lastDragDown = 0f
+                    dragUpTotal = 0f
+                    lastDragY = 0f
                 }
             },
             onDragCancel = {
                 scope.launch {
                     lastDragDown = 0f
+                    dragUpTotal = 0f
+                    lastDragY = 0f
                     dragOffsetY.animateTo(0f, spring(dampingRatio = 0.78f, stiffness = 420f))
                 }
+            },
+        )
+    }
+
+    val swipeUpQueueModifier = Modifier.pointerInput(onOpenQueue) {
+        var totalUp = 0f
+        var lastY = 0f
+        detectVerticalDragGestures(
+            onDragStart = {
+                totalUp = 0f
+                lastY = 0f
+            },
+            onVerticalDrag = { change, dragAmount ->
+                if (dragAmount < 0f || totalUp < 0f) {
+                    change.consume()
+                    lastY = dragAmount
+                    totalUp = (totalUp + dragAmount).coerceAtMost(0f)
+                }
+            },
+            onDragEnd = {
+                if (totalUp < -queueThresholdPx || lastY < -24f) {
+                    onOpenQueue()
+                }
+                totalUp = 0f
+                lastY = 0f
+            },
+            onDragCancel = {
+                totalUp = 0f
+                lastY = 0f
             },
         )
     }
@@ -3022,6 +3137,7 @@ private fun NowPlayingFullScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .then(swipeUpQueueModifier)
                     .padding(horizontal = 6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
@@ -3123,7 +3239,7 @@ private fun NowPlayingFullScreen(
 }
 
 @Composable
-private fun DeviceSheetContent(
+internal fun DeviceSheetContent(
     devices: List<DeviceInfo>,
     activeDeviceId: String?,
     myDeviceId: String,
@@ -3173,14 +3289,18 @@ private fun DeviceSheetContent(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SettingsSheet(container: SarauAppContainer, config: SarauConfig, onDismiss: () -> Unit) {
+internal fun SettingsSheet(container: SarauAppContainer, config: SarauConfig, onDismiss: () -> Unit) {
     val colors = LocalSarauColors.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val dynamicAccent by container.dynamicAccent.collectAsState()
+    val weather by container.weather.collectAsState()
     var hubUrl by remember { mutableStateOf(config.hubUrl) }
     var deviceName by remember { mutableStateOf(config.deviceName) }
     var authToken by remember { mutableStateOf(config.authToken) }
+    var cityQuery by remember { mutableStateOf("") }
+    var cityResults by remember { mutableStateOf<List<WeatherLocation>>(emptyList()) }
+    var weatherBusy by remember { mutableStateOf(false) }
     var alexaStatus by remember { mutableStateOf<AlexaRemoteStatusResponse?>(null) }
     var alexaBusy by remember { mutableStateOf(false) }
     var alexaError by remember { mutableStateOf<String?>(null) }
@@ -3268,6 +3388,120 @@ private fun SettingsSheet(container: SarauAppContainer, config: SarauConfig, onD
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text("Salvar e conectar")
+            }
+
+            Spacer(Modifier.height(6.dp))
+            Text(stringResource(R.string.weather_section), color = colors.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(colors.surface)
+                    .clickable { container.setShowMomentCard(!config.showMomentCard) }
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(stringResource(R.string.weather_show_card), color = colors.ink, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                if (config.showMomentCard) {
+                    Icon(Icons.Default.Check, contentDescription = null, tint = colors.accent, modifier = Modifier.size(18.dp))
+                }
+            }
+            weather?.location?.let { loc ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(colors.accent.copy(alpha = 0.14f))
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        buildString {
+                            append(loc.name)
+                            loc.region?.takeIf { it.isNotBlank() }?.let { append(", $it") }
+                            append(" · ")
+                        } + stringResource(R.string.weather_synced),
+                        color = colors.accentStrong,
+                        fontSize = 12.sp,
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(
+                        enabled = !weatherBusy,
+                        onClick = {
+                            weatherBusy = true
+                            scope.launch {
+                                runCatching { container.api.clearWeatherConfig(config) }
+                                    .onSuccess { container.refreshWeather(force = true) }
+                                weatherBusy = false
+                            }
+                        },
+                        modifier = Modifier.size(28.dp),
+                    ) {
+                        Icon(Icons.Default.Close, contentDescription = stringResource(R.string.weather_clear), tint = colors.accentStrong, modifier = Modifier.size(16.dp))
+                    }
+                }
+            }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                OutlinedTextField(
+                    value = cityQuery,
+                    onValueChange = { cityQuery = it },
+                    label = { Text(stringResource(R.string.weather_city_hint)) },
+                    singleLine = true,
+                    colors = fieldColors,
+                    modifier = Modifier.weight(1f),
+                )
+                OutlinedButton(
+                    enabled = !weatherBusy && cityQuery.trim().length >= 2,
+                    onClick = {
+                        weatherBusy = true
+                        scope.launch {
+                            val lang = java.util.Locale.getDefault().language
+                            runCatching { container.api.searchWeatherCities(config, cityQuery.trim(), lang) }
+                                .onSuccess { cityResults = it }
+                            weatherBusy = false
+                        }
+                    },
+                ) {
+                    Text(stringResource(R.string.weather_search))
+                }
+            }
+            if (cityResults.isNotEmpty()) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(cityResults, key = { "${it.name}-${it.latitude}-${it.longitude}" }) { loc ->
+                        Text(
+                            buildString {
+                                append(loc.name)
+                                loc.region?.takeIf { it.isNotBlank() }?.let { append(", $it") }
+                                loc.country?.takeIf { it.isNotBlank() }?.let { append(" ($it)") }
+                            },
+                            color = colors.ink,
+                            fontSize = 12.sp,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(colors.surface)
+                                .border(1.dp, colors.border, CircleShape)
+                                .clickable(enabled = !weatherBusy) {
+                                    weatherBusy = true
+                                    scope.launch {
+                                        runCatching { container.api.saveWeatherConfig(config, loc) }
+                                            .onSuccess {
+                                                cityResults = emptyList()
+                                                cityQuery = ""
+                                                container.refreshWeather(force = true)
+                                            }
+                                        weatherBusy = false
+                                    }
+                                }
+                                .padding(horizontal = 12.dp, vertical = 7.dp),
+                        )
+                    }
+                }
             }
 
             Spacer(Modifier.height(6.dp))
@@ -3408,7 +3642,7 @@ private fun SarauScrubBar(
 }
 
 @Composable
-private fun rememberCoverRequest(url: String?): ImageRequest {
+internal fun rememberCoverRequest(url: String?): ImageRequest {
     val context = LocalContext.current
     return remember(context, url) {
         ImageRequest.Builder(context)
@@ -3419,7 +3653,7 @@ private fun rememberCoverRequest(url: String?): ImageRequest {
 }
 
 @Composable
-private fun CoverThumb(url: String?, size: androidx.compose.ui.unit.Dp) {
+internal fun CoverThumb(url: String?, size: androidx.compose.ui.unit.Dp) {
     val colors = LocalSarauColors.current
     AsyncImage(
         model = rememberCoverRequest(url),
@@ -3433,7 +3667,7 @@ private fun CoverThumb(url: String?, size: androidx.compose.ui.unit.Dp) {
 }
 
 @Composable
-private fun LoadingBox() {
+internal fun LoadingBox() {
     val colors = LocalSarauColors.current
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         CircularProgressIndicator(color = colors.accent)
@@ -3441,7 +3675,7 @@ private fun LoadingBox() {
 }
 
 @Composable
-private fun MessageBox(text: String) {
+internal fun MessageBox(text: String) {
     val colors = LocalSarauColors.current
     Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
         Text(text, color = colors.inkMuted, textAlign = TextAlign.Center)

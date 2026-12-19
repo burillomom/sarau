@@ -26,6 +26,7 @@ export interface SarauConfig {
   authToken: string;
   tint: AccentTint;
   locale: AppLocale;
+  showMomentCard: boolean;
 }
 
 export function applyTint(tint: AccentTint): void {
@@ -91,6 +92,7 @@ export function loadConfig(): SarauConfig {
     authToken: "",
     tint: "brass",
     locale: "auto",
+    showMomentCard: true,
   };
 
   try {
@@ -113,6 +115,10 @@ export function loadConfig(): SarauConfig {
       authToken: parsed.authToken || "",
       tint,
       locale,
+      showMomentCard:
+        typeof parsed.showMomentCard === "boolean"
+          ? parsed.showMomentCard
+          : defaults.showMomentCard,
     };
   } catch {
     return defaults;

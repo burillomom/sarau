@@ -27,6 +27,7 @@ data class SarauConfig(
     val deviceKind: DeviceKind,
     val authToken: String,
     val tint: AccentTint,
+    val showMomentCard: Boolean = true,
 )
 
 class SarauConfigStore(context: Context) {
@@ -62,6 +63,7 @@ class SarauConfigStore(context: Context) {
             deviceKind = defaultKind,
             authToken = prefs.getString(KEY_AUTH_TOKEN, "") ?: "",
             tint = AccentTint.fromId(prefs.getString(KEY_TINT, AccentTint.DYNAMIC.id)),
+            showMomentCard = prefs.getBoolean(KEY_SHOW_MOMENT, true),
         )
     }
 
@@ -77,6 +79,7 @@ class SarauConfigStore(context: Context) {
             .putString(KEY_DEVICE_NAME, clean.deviceName)
             .putString(KEY_AUTH_TOKEN, clean.authToken)
             .putString(KEY_TINT, clean.tint.id)
+            .putBoolean(KEY_SHOW_MOMENT, clean.showMomentCard)
             .apply()
         return clean
     }
@@ -88,5 +91,6 @@ class SarauConfigStore(context: Context) {
         private const val KEY_DEVICE_NAME = "device_name"
         private const val KEY_AUTH_TOKEN = "auth_token"
         private const val KEY_TINT = "tint"
+        private const val KEY_SHOW_MOMENT = "show_moment_card"
     }
 }

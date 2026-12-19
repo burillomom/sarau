@@ -6,6 +6,7 @@ pub mod config;
 pub mod coordinator;
 pub mod routes;
 pub mod store;
+pub mod weather;
 
 use std::sync::Arc;
 
@@ -17,6 +18,7 @@ use crate::alexa_remote::AlexaRemoteConfig;
 use crate::config::HubConfig;
 use crate::coordinator::SessionCoordinator;
 use crate::store::SessionStore;
+use crate::weather::WeatherService;
 
 #[derive(Clone)]
 pub struct AppState {
@@ -25,6 +27,7 @@ pub struct AppState {
     pub subsonic: OpenSubsonicClient,
     pub alexa: Arc<AlexaAdapter>,
     pub alexa_auth: Arc<AlexaAuthManager>,
+    pub weather: Arc<WeatherService>,
     pub auth_token: Option<String>,
     pub web_dir: Option<std::path::PathBuf>,
 }
@@ -55,6 +58,7 @@ pub fn build_app_state(
     });
     alexa.bootstrap(&coordinator, &store, env_remote);
     let alexa_auth = Arc::new(AlexaAuthManager::new());
+    let weather = Arc::new(WeatherService::new());
 
     Ok(AppState {
         coordinator,
@@ -62,6 +66,7 @@ pub fn build_app_state(
         subsonic,
         alexa,
         alexa_auth,
+        weather,
         auth_token: config.auth_token.clone(),
         web_dir: config.web_dir.clone(),
     })

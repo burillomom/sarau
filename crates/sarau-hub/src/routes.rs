@@ -14,7 +14,7 @@ use futures_util::future::join_all;
 use futures_util::{SinkExt, StreamExt};
 use rand::seq::SliceRandom;
 use sarau_core::{
-    Album, AlbumDetail, AlbumListKind, Artist, ClientMessage, DeviceInfo, HomeShelf, Lyrics,
+    Album, AlbumDetail, AlbumListKind, Artist, ClientMessage, DeviceInfo, Genre, HomeShelf, Lyrics,
     MixPlaylist, ServerMessage, SubsonicError, Track, PROTOCOL_VERSION,
 };
 use serde::{Deserialize, Serialize};
@@ -25,6 +25,7 @@ use tower_http::trace::TraceLayer;
 use tracing::{debug, info, warn};
 
 use crate::coordinator::now_ms;
+use crate::weather::{WeatherConfigResponse, WeatherCurrentResponse, WeatherLocation};
 use crate::AppState;
 
 pub fn build_router(state: AppState) -> Router {
@@ -56,6 +57,14 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/library/search", get(library_search))
         .route("/api/library/lyrics/{id}", get(library_lyrics))
         .route("/api/library/scrobble/{id}", post(library_scrobble))
+        .route("/api/weather/search", get(weather_search))
+        .route(
+            "/api/weather/config",
+            get(weather_get_config)
+                .put(weather_save_config)
+                .delete(weather_clear_config),
+        )
+        .route("/api/weather/current", get(weather_current))
         .route("/api/media/stream/{track_id}", get(media_stream))
         .route("/api/media/cover/{cover_id}", get(media_cover))
         .route("/api/alexa/health", get(alexa_health))
@@ -474,6 +483,138 @@ fn dedup_and_shuffle(tracks: Vec<Track>, limit: usize) -> Vec<Track> {
     unique
 }
 
+fn classify_moment_vibe(
+    hour: u8,
+    weekday: u8,
+    condition: Option<&str>,
+    temp_c: Option<f32>,
+) -> &'static str {
+    let cond = condition.unwrap_or("").trim().to_lowercase();
+    let rainy = matches!(cond.as_str(), "rain" | "drizzle" | "storm" | "fog");
+    let bright = matches!(cond.as_str(), "clear" | "partly_cloudy");
+    let weekend_night = matches!(weekday, 5 | 6) && (19..=23).contains(&hour);
+
+    if (0..=5).contains(&hour) {
+        "late_night"
+    } else if rainy {
+        "rainy_cozy"
+    } else if (6..=11).contains(&hour) && (bright || temp_c.is_some_and(|t| t >= 20.0)) {
+        "sunny_morning"
+    } else if weekend_night {
+        "energetic_night"
+    } else if (12..=18).contains(&hour) {
+        "focus_afternoon"
+    } else {
+        "late_night"
+    }
+}
+
+fn match_genres_for_vibe(vibe: &str, library_genres: &[Genre]) -> Vec<String> {
+    let keywords: &[&str] = match vibe {
+        "late_night" => &[
+            "acoustic",
+            "ambient",
+            "jazz",
+            "indie",
+            "alternative",
+            "shoegaze",
+            "post-rock",
+            "lo-fi",
+            "lofi",
+            "trip hop",
+            "trip-hop",
+            "soul",
+            "blues",
+            "mpb",
+            "folk",
+            "downtempo",
+        ],
+        "rainy_cozy" => &[
+            "acoustic",
+            "indie",
+            "folk",
+            "jazz",
+            "blues",
+            "mpb",
+            "bossa",
+            "ambient",
+            "soul",
+            "alternative",
+            "soft",
+            "chamber",
+            "grunge",
+            "post-rock",
+        ],
+        "sunny_morning" => &[
+            "pop",
+            "indie",
+            "bossa",
+            "mpb",
+            "samba",
+            "funk",
+            "soul",
+            "disco",
+            "surf",
+            "reggae",
+            "folk",
+            "classic rock",
+            "soft rock",
+        ],
+        "energetic_night" => &[
+            "rock",
+            "metal",
+            "punk",
+            "electronic",
+            "dance",
+            "house",
+            "hip hop",
+            "hip-hop",
+            "rap",
+            "funk",
+            "garage",
+            "hard",
+            "nu metal",
+        ],
+        _ => &[
+            "rock",
+            "alternative",
+            "indie",
+            "electronic",
+            "jazz",
+            "instrumental",
+            "synth",
+            "pop rock",
+            "post-punk",
+            "new wave",
+            "ambient",
+        ],
+    };
+
+    let mut scored: Vec<(usize, String)> = library_genres
+        .iter()
+        .filter_map(|g| {
+            let name = g.name.trim();
+            if name.is_empty() {
+                return None;
+            }
+            let lower = name.to_lowercase();
+            let hits = keywords.iter().filter(|kw| lower.contains(**kw)).count();
+            if hits > 0 {
+                let score = hits * 100 + g.song_count.min(99) as usize;
+                Some((score, name.to_owned()))
+            } else {
+                None
+            }
+        })
+        .collect();
+
+    scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+    let mut top: Vec<String> = scored.into_iter().take(6).map(|(_, name)| name).collect();
+    top.shuffle(&mut rand::thread_rng());
+    top.truncate(3);
+    top
+}
+
 #[derive(Debug, Deserialize)]
 struct MixQuery {
     kind: Option<String>,
@@ -481,6 +622,10 @@ struct MixQuery {
     genre: Option<String>,
     from_year: Option<u32>,
     to_year: Option<u32>,
+    hour: Option<u8>,
+    weekday: Option<u8>,
+    condition: Option<String>,
+    temp_c: Option<f32>,
     size: Option<u32>,
     token: Option<String>,
 }
@@ -647,6 +792,42 @@ async fn library_mix(
                 dedup_and_shuffle(pool, size as usize),
             )
         }
+        "moment" => {
+            let hour = query.hour.unwrap_or(12).min(23);
+            let weekday = query.weekday.unwrap_or(1).min(6);
+            let vibe =
+                classify_moment_vibe(hour, weekday, query.condition.as_deref(), query.temp_c);
+            let all_genres = state.subsonic.get_genres().await.unwrap_or_default();
+            let matched = match_genres_for_vibe(vibe, &all_genres);
+            let mut pool = Vec::new();
+            if !matched.is_empty() {
+                let per_genre = (size / matched.len() as u32).max(10);
+                let batches = join_all(matched.iter().map(|g| {
+                    state
+                        .subsonic
+                        .get_random_songs_filtered(per_genre, Some(g), None, None)
+                }))
+                .await;
+                for batch in batches.into_iter().flatten() {
+                    pool.extend(batch);
+                }
+            }
+            if pool.len() < 12 {
+                if let Ok(extra) = state.subsonic.get_random_songs(size).await {
+                    pool.extend(extra);
+                }
+            }
+            let subtitle = if matched.is_empty() {
+                Some("Curated for the moment".to_owned())
+            } else {
+                Some(matched.join(" · "))
+            };
+            (
+                "Moment Mix".to_owned(),
+                subtitle,
+                dedup_and_shuffle(pool, size as usize),
+            )
+        }
         _ => {
             let tracks = match state.subsonic.get_random_songs(size).await {
                 Ok(list) => list,
@@ -677,6 +858,147 @@ struct AlbumsQuery {
     to_year: Option<u32>,
     genre: Option<String>,
     token: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct WeatherSearchQuery {
+    q: Option<String>,
+    lang: Option<String>,
+    token: Option<String>,
+}
+
+async fn weather_search(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<WeatherSearchQuery>,
+) -> Response {
+    if let Err(resp) = check_auth(&state, &headers, query.token.as_deref()) {
+        return resp;
+    }
+    let q = query.q.as_deref().unwrap_or("").trim();
+    if q.len() < 2 {
+        return Json(Vec::<WeatherLocation>::new()).into_response();
+    }
+    let lang = query.lang.as_deref().unwrap_or("en");
+    match state.weather.search_cities(q, lang).await {
+        Ok(list) => Json(list).into_response(),
+        Err(err) => {
+            warn!(error = %err, "weather city search failed");
+            (
+                StatusCode::BAD_GATEWAY,
+                Json(serde_json::json!({ "error": err.to_string() })),
+            )
+                .into_response()
+        }
+    }
+}
+
+async fn weather_get_config(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(auth): Query<AuthQuery>,
+) -> Response {
+    if let Err(resp) = check_auth(&state, &headers, auth.token.as_deref()) {
+        return resp;
+    }
+    Json(WeatherConfigResponse {
+        location: state.weather.get_saved_location(&state.store),
+    })
+    .into_response()
+}
+
+async fn weather_save_config(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(auth): Query<AuthQuery>,
+    Json(loc): Json<WeatherLocation>,
+) -> Response {
+    if let Err(resp) = check_auth(&state, &headers, auth.token.as_deref()) {
+        return resp;
+    }
+    match state.weather.save_location(&state.store, &loc) {
+        Ok(()) => Json(WeatherConfigResponse {
+            location: state.weather.get_saved_location(&state.store),
+        })
+        .into_response(),
+        Err(err) => (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": err.to_string() })),
+        )
+            .into_response(),
+    }
+}
+
+async fn weather_clear_config(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(auth): Query<AuthQuery>,
+) -> Response {
+    if let Err(resp) = check_auth(&state, &headers, auth.token.as_deref()) {
+        return resp;
+    }
+    match state.weather.clear_location(&state.store) {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(err) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({ "error": err.to_string() })),
+        )
+            .into_response(),
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct WeatherCurrentQuery {
+    lat: Option<f64>,
+    lon: Option<f64>,
+    token: Option<String>,
+}
+
+async fn weather_current(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<WeatherCurrentQuery>,
+) -> Response {
+    if let Err(resp) = check_auth(&state, &headers, query.token.as_deref()) {
+        return resp;
+    }
+
+    let (location, coords) = match (query.lat, query.lon) {
+        (Some(lat), Some(lon)) => (None, Some((lat, lon))),
+        _ => match state.weather.get_saved_location(&state.store) {
+            Some(loc) => {
+                let c = (loc.latitude, loc.longitude);
+                (Some(loc), Some(c))
+            }
+            None => (None, None),
+        },
+    };
+
+    let Some((lat, lon)) = coords else {
+        return Json(WeatherCurrentResponse {
+            configured: false,
+            location: None,
+            current: None,
+        })
+        .into_response();
+    };
+
+    match state.weather.current_for(lat, lon).await {
+        Ok(current) => Json(WeatherCurrentResponse {
+            configured: true,
+            location,
+            current: Some(current),
+        })
+        .into_response(),
+        Err(err) => {
+            warn!(error = %err, "weather forecast fetch failed");
+            (
+                StatusCode::BAD_GATEWAY,
+                Json(serde_json::json!({ "error": err.to_string() })),
+            )
+                .into_response()
+        }
+    }
 }
 
 async fn library_albums(
@@ -1576,5 +1898,60 @@ mod tests {
             .count();
         assert_eq!(transitions, 1);
         assert!(first_album == Some("a1") || first_album == Some("a2"));
+    }
+
+    #[test]
+    fn classifies_moment_vibes_and_matches_library_genres() {
+        assert_eq!(
+            classify_moment_vibe(3, 6, Some("clear"), Some(20.0)),
+            "late_night"
+        );
+        assert_eq!(
+            classify_moment_vibe(14, 2, Some("rain"), Some(18.0)),
+            "rainy_cozy"
+        );
+        assert_eq!(
+            classify_moment_vibe(9, 1, Some("clear"), Some(24.0)),
+            "sunny_morning"
+        );
+        assert_eq!(
+            classify_moment_vibe(21, 5, Some("cloudy"), Some(21.0)),
+            "energetic_night"
+        );
+        assert_eq!(
+            classify_moment_vibe(15, 3, Some("cloudy"), Some(22.0)),
+            "focus_afternoon"
+        );
+
+        let lib = vec![
+            Genre {
+                name: "Alternative Rock".into(),
+                album_count: 10,
+                song_count: 80,
+            },
+            Genre {
+                name: "Acoustic".into(),
+                album_count: 4,
+                song_count: 32,
+            },
+            Genre {
+                name: "Death Metal".into(),
+                album_count: 8,
+                song_count: 60,
+            },
+            Genre {
+                name: "Jazz".into(),
+                album_count: 3,
+                song_count: 25,
+            },
+        ];
+        let late = match_genres_for_vibe("late_night", &lib);
+        assert!(!late.is_empty());
+        assert!(late.iter().all(|g| g != "Death Metal"));
+
+        let energetic = match_genres_for_vibe("energetic_night", &lib);
+        assert!(energetic
+            .iter()
+            .any(|g| g == "Death Metal" || g == "Alternative Rock"));
     }
 }

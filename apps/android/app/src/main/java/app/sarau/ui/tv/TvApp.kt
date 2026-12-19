@@ -40,8 +40,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Album
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.GraphicEq
@@ -49,8 +52,8 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Style
@@ -102,9 +105,19 @@ import app.sarau.model.Lyrics
 import app.sarau.model.PlaybackStatus
 import app.sarau.model.Track
 import app.sarau.playback.SarauAppContainer
+import app.sarau.ui.components.AudioVisualizerCanvas
+import app.sarau.ui.components.MomentAmbientCorner
 import app.sarau.ui.components.SarauBrandLockup
+import app.sarau.ui.components.VisualizerStyle
+import app.sarau.ui.components.buildMomentMetaLine
+import app.sarau.ui.components.pickMomentPhrase
+import app.sarau.ui.components.rememberLiveClock
 import app.sarau.ui.phone.EqualizerBars
 import app.sarau.ui.phone.SarauMotion
+import app.sarau.ui.phone.formatAlbumDuration
+import app.sarau.ui.phone.formatAlbumQuality
+import app.sarau.ui.phone.formatAudioBadge
+import app.sarau.ui.phone.formatReleaseDate
 import app.sarau.ui.theme.LocalSarauColors
 import app.sarau.ui.theme.accentForTint
 import app.sarau.ui.theme.formatDuration
@@ -439,13 +452,23 @@ private fun TvAlbumCard(
 @Composable
 private fun TvHomeSection(container: SarauAppContainer, config: SarauConfig, onStarted: () -> Unit) {
     val colors = LocalSarauColors.current
+    val scope = rememberCoroutineScope()
+    val weather by container.weather.collectAsState()
+    val clock = rememberLiveClock()
     var shelf by remember { mutableStateOf<HomeShelf?>(null) }
+    var randomAlbums by remember { mutableStateOf<List<Album>>(emptyList()) }
     var selectedAlbumId by remember { mutableStateOf<String?>(null) }
+    var busyKey by remember { mutableStateOf<String?>(null) }
+    var momentSeed by remember { mutableStateOf(0) }
+    var rerolling by remember { mutableStateOf(false) }
 
     BackHandler(enabled = selectedAlbumId != null) { selectedAlbumId = null }
 
     LaunchedEffect(config.hubUrl, config.authToken) {
-        runCatching { container.api.getHome(config) }.onSuccess { shelf = it }
+        runCatching { container.api.getHome(config) }.onSuccess {
+            shelf = it
+            randomAlbums = it.random
+        }
     }
 
     selectedAlbumId?.let { albumId ->
@@ -467,13 +490,271 @@ private fun TvHomeSection(container: SarauAppContainer, config: SarauConfig, onS
         return
     }
 
+    val playMix: (String, String, String?, String?, Boolean) -> Unit = { key, kind, id, genre, ordered ->
+        if (busyKey == null) {
+            busyKey = key
+            scope.launch {
+                runCatching {
+                    container.api.getMix(
+                        config = config,
+                        kind = kind,
+                        id = id,
+                        genre = genre,
+                        hour = if (kind == "moment") clock.hour else null,
+                        weekday = if (kind == "moment") clock.weekday else null,
+                        condition = if (kind == "moment") weather?.current?.condition else null,
+                        tempC = if (kind == "moment") weather?.current?.temperatureC else null,
+                        size = 40,
+                    )
+                }.onSuccess { mix ->
+                    if (mix.tracks.isNotEmpty()) {
+                        if (ordered) {
+                            container.sendCommand(ClientCommand.SetShuffle(false))
+                        }
+                        container.sendCommand(ClientCommand.SetQueueAndPlay(mix.tracks, 0, config.deviceId))
+                        onStarted()
+                    }
+                }
+                busyKey = null
+            }
+        }
+    }
+
+    val meta = remember(clock.timeText, weather) { buildMomentMetaLine(clock, weather) }
+    val phrase = remember(clock.dayOfMonth, clock.hour, clock.weekday, weather?.current?.condition, weather?.current?.temperatureC, momentSeed) {
+        pickMomentPhrase(clock, weather?.current?.condition, weather?.current?.temperatureC, momentSeed)
+    }
+
     LazyColumn(
-        contentPadding = PaddingValues(horizontal = 32.dp, vertical = 28.dp),
+        contentPadding = PaddingValues(horizontal = 32.dp, vertical = 26.dp),
         verticalArrangement = Arrangement.spacedBy(26.dp),
     ) {
-        item { TvAlbumRow("Tocados recentemente", data.recent, container, config) { selectedAlbumId = it.id } }
-        item { TvAlbumRow("Adicionados por último", data.newest, container, config) { selectedAlbumId = it.id } }
-        item { TvAlbumRow("Mais ouvidos", data.frequent, container, config) { selectedAlbumId = it.id } }
+        if (config.showMomentCard) {
+            item {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(
+                            Brush.linearGradient(
+                                listOf(
+                                    lerp(colors.surfaceElevated, colors.accent, 0.24f),
+                                    lerp(colors.surface, colors.accent, 0.08f),
+                                ),
+                            ),
+                        )
+                        .border(1.dp, colors.accent.copy(alpha = 0.30f), RoundedCornerShape(22.dp))
+                        .padding(horizontal = 28.dp, vertical = 22.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f).padding(end = 24.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            meta,
+                            color = colors.accentStrong,
+                            fontSize = 13.sp,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        Text(
+                            phrase,
+                            color = colors.ink,
+                            fontSize = 23.sp,
+                            lineHeight = 29.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        var playFocused by remember { mutableStateOf(false) }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(colors.accent)
+                                .border(if (playFocused) 3.dp else 0.dp, colors.ink, CircleShape)
+                                .onFocusChanged { playFocused = it.isFocused }
+                                .focusable()
+                                .clickable { playMix("moment", "moment", null, null, false) }
+                                .padding(horizontal = 20.dp, vertical = 12.dp),
+                        ) {
+                            if (busyKey == "moment") {
+                                CircularProgressIndicator(color = colors.accentInk, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+                            } else {
+                                Icon(Icons.Default.PlayArrow, contentDescription = null, tint = colors.accentInk, modifier = Modifier.size(20.dp))
+                            }
+                            Text(
+                                stringResource(R.string.moment_play),
+                                color = colors.accentInk,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+
+                        var rerollFocused by remember { mutableStateOf(false) }
+                        Box(
+                            modifier = Modifier
+                                .size(46.dp)
+                                .clip(CircleShape)
+                                .background(colors.surfaceElevated)
+                                .border(if (rerollFocused) 3.dp else 1.dp, if (rerollFocused) colors.ink else colors.border, CircleShape)
+                                .onFocusChanged { rerollFocused = it.isFocused }
+                                .focusable()
+                                .clickable {
+                                    momentSeed += 1
+                                    playMix("moment", "moment", null, null, false)
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.action_reroll), tint = colors.ink)
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            val tvMixes = listOf(
+                Triple("random", stringResource(R.string.mix_discovery), stringResource(R.string.mix_discovery_sub)),
+                Triple("albums", stringResource(R.string.mix_albums), stringResource(R.string.mix_albums_sub)),
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(stringResource(R.string.section_mixes), color = colors.ink, fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    items(tvMixes, key = { it.first }) { (kind, title, sub) ->
+                        var focused by remember { mutableStateOf(false) }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            modifier = Modifier
+                                .width(270.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(if (focused) lerp(colors.surfaceElevated, colors.accent, 0.28f) else lerp(colors.surfaceElevated, colors.accent, 0.14f))
+                                .border(if (focused) 3.dp else 1.dp, if (focused) colors.accentStrong else colors.border.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+                                .onFocusChanged { focused = it.isFocused }
+                                .focusable()
+                                .clickable { playMix(kind, kind, null, null, kind == "albums") }
+                                .padding(horizontal = 18.dp, vertical = 16.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier.size(42.dp).clip(CircleShape).background(colors.accent),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (busyKey == kind) {
+                                    CircularProgressIndicator(color = colors.accentInk, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+                                } else {
+                                    Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = colors.accentInk, modifier = Modifier.size(20.dp))
+                                }
+                            }
+                            Column {
+                                Text(title, color = colors.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                Text(sub, color = colors.inkMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (data.topArtists.isNotEmpty()) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(stringResource(R.string.section_top_artists), color = colors.ink, fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                        items(data.topArtists, key = { it.id }) { artist ->
+                            var focused by remember { mutableStateOf(false) }
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier
+                                    .width(126.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .border(if (focused) 2.dp else 0.dp, if (focused) colors.accent else colors.bg, RoundedCornerShape(14.dp))
+                                    .background(if (focused) colors.surfaceElevated else colors.bg.copy(alpha = 0f))
+                                    .onFocusChanged { focused = it.isFocused }
+                                    .focusable()
+                                    .clickable { playMix("artist-${artist.id}", "artist", artist.id, null, true) }
+                                    .padding(8.dp),
+                            ) {
+                                val coverUrl = container.api.coverUrl(config, artist.coverArtId, 320)
+                                if (coverUrl != null) {
+                                    AsyncImage(
+                                        model = rememberTvCover(coverUrl),
+                                        contentDescription = artist.name,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.size(106.dp).clip(CircleShape).background(colors.surfaceElevated),
+                                    )
+                                } else {
+                                    Box(
+                                        modifier = Modifier.size(106.dp).clip(CircleShape).background(lerp(colors.surfaceElevated, colors.accent, 0.16f)),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(artist.name.firstOrNull()?.uppercaseChar()?.toString() ?: "?", color = colors.accentStrong, fontSize = 30.sp, fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
+                                Spacer(Modifier.height(7.dp))
+                                Text(artist.name, color = colors.ink, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        item { TvAlbumRow(stringResource(R.string.section_recently_played), data.recent, container, config) { selectedAlbumId = it.id } }
+
+        if (randomAlbums.isNotEmpty()) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text(stringResource(R.string.section_random_albums), color = colors.ink, fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
+                        var rerollFocused by remember { mutableStateOf(false) }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(colors.surfaceElevated)
+                                .border(if (rerollFocused) 2.dp else 1.dp, if (rerollFocused) colors.accent else colors.border, CircleShape)
+                                .onFocusChanged { rerollFocused = it.isFocused }
+                                .focusable()
+                                .clickable {
+                                    if (!rerolling) {
+                                        rerolling = true
+                                        scope.launch {
+                                            runCatching { container.api.getAlbums(config, kind = "random", size = 14) }
+                                                .onSuccess { if (it.isNotEmpty()) randomAlbums = it }
+                                            rerolling = false
+                                        }
+                                    }
+                                }
+                                .padding(horizontal = 14.dp, vertical = 7.dp),
+                        ) {
+                            Icon(Icons.Default.Refresh, contentDescription = null, tint = colors.accentStrong, modifier = Modifier.size(16.dp))
+                            Text(stringResource(R.string.action_reroll), color = colors.inkMuted, fontSize = 12.sp)
+                        }
+                    }
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        items(randomAlbums, key = { it.id }) { album ->
+                            TvAlbumCard(
+                                album = album,
+                                container = container,
+                                config = config,
+                                modifier = Modifier.width(166.dp),
+                                onClick = { selectedAlbumId = album.id },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        item { TvAlbumRow(stringResource(R.string.section_recently_added), data.newest, container, config) { selectedAlbumId = it.id } }
+        item { TvAlbumRow(stringResource(R.string.section_most_played), data.frequent, container, config) { selectedAlbumId = it.id } }
     }
 }
 
@@ -865,10 +1146,15 @@ private fun TvAlbumDetail(
     onStarted: () -> Unit,
 ) {
     val colors = LocalSarauColors.current
+    val scope = rememberCoroutineScope()
     var detail by remember(albumId) { mutableStateOf<AlbumDetail?>(null) }
+    var starred by remember(albumId) { mutableStateOf(false) }
 
     LaunchedEffect(albumId) {
-        runCatching { container.api.getAlbumDetail(config, albumId) }.onSuccess { detail = it }
+        runCatching { container.api.getAlbumDetail(config, albumId) }.onSuccess {
+            detail = it
+            starred = it.album.starred
+        }
     }
 
     val d = detail
@@ -879,6 +1165,22 @@ private fun TvAlbumDetail(
         return
     }
 
+    val trackCount = if (d.tracks.isNotEmpty()) d.tracks.size else d.album.songCount
+    val durMs = if (d.album.durationMs > 0L) d.album.durationMs else d.tracks.sumOf { it.durationMs }
+    val metaLine = listOfNotNull(
+        formatReleaseDate(d.album.releaseDate, d.album.year),
+        when {
+            trackCount == 1 -> stringResource(R.string.album_tracks_one)
+            trackCount > 1 -> stringResource(R.string.album_tracks_many, trackCount)
+            else -> null
+        },
+        formatAlbumDuration(durMs).takeIf { it.isNotEmpty() },
+    ).joinToString(" · ")
+    val quality = remember(d.tracks) { formatAlbumQuality(d.tracks) }
+    val genres = remember(d.album.genres, d.album.genre) {
+        d.album.genres.ifEmpty { listOfNotNull(d.album.genre?.takeIf { it.isNotBlank() }) }
+    }
+
     Row(
         modifier = Modifier
             .fillMaxSize()
@@ -886,8 +1188,8 @@ private fun TvAlbumDetail(
         horizontalArrangement = Arrangement.spacedBy(34.dp),
     ) {
         Column(
-            modifier = Modifier.width(280.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.width(300.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             AsyncImage(
                 model = rememberTvCover(container.api.coverUrl(config, d.album.coverArtId, 800)),
@@ -899,44 +1201,74 @@ private fun TvAlbumDetail(
                     .background(colors.surfaceElevated),
             )
             Text(d.album.name, color = colors.ink, fontSize = 24.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(
-                buildString {
-                    append(d.album.artist)
-                    if (d.album.year != null && d.album.year > 0) {
-                        append(" · ")
-                        append(d.album.year)
-                    }
-                },
-                color = colors.inkMuted,
-                fontSize = 15.sp,
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(d.album.artist, color = colors.inkMuted, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+            if (metaLine.isNotEmpty()) {
+                Text(metaLine, color = colors.inkSubtle, fontSize = 12.sp)
+            }
+            if (quality.isNotEmpty()) {
+                Text(
+                    quality,
+                    color = colors.inkMuted,
+                    fontSize = 11.sp,
+                    fontFamily = FontFamily.Monospace,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(colors.surfaceElevated)
+                        .border(1.dp, colors.border.copy(alpha = 0.45f), CircleShape)
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                )
+            }
+            if (genres.isNotEmpty()) {
+                Text(
+                    genres.take(4).joinToString(" · "),
+                    color = colors.accentStrong,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(Modifier.height(2.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Button(
                     onClick = {
                         if (d.tracks.isNotEmpty()) {
+                            container.sendCommand(ClientCommand.SetShuffle(false))
                             container.sendCommand(ClientCommand.SetQueueAndPlay(d.tracks, 0, config.deviceId))
                             onStarted()
                         }
                     },
+                    shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.accentInk),
+                    contentPadding = PaddingValues(horizontal = 22.dp, vertical = 10.dp),
                 ) {
                     Icon(Icons.Default.PlayArrow, contentDescription = null)
                     Spacer(Modifier.width(6.dp))
-                    Text("Tocar")
+                    Text(stringResource(R.string.action_play), fontWeight = FontWeight.SemiBold)
                 }
-                Button(
-                    onClick = {
-                        if (d.tracks.isNotEmpty()) {
-                            container.sendCommand(ClientCommand.SetShuffle(true))
-                            container.sendCommand(ClientCommand.SetQueueAndPlay(d.tracks, d.tracks.indices.random(), config.deviceId))
-                            onStarted()
-                        }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = colors.surfaceElevated, contentColor = colors.ink),
+                var favFocused by remember { mutableStateOf(false) }
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(if (starred) colors.accent.copy(alpha = 0.20f) else colors.surfaceElevated)
+                        .border(if (favFocused) 2.dp else 1.dp, if (favFocused) colors.ink else if (starred) colors.accent else colors.border, CircleShape)
+                        .onFocusChanged { favFocused = it.isFocused }
+                        .focusable()
+                        .clickable {
+                            val next = !starred
+                            starred = next
+                            scope.launch {
+                                runCatching { container.api.setStarred(config, d.album.id, next) }.onFailure { starred = !next }
+                            }
+                        },
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Icon(Icons.Default.Shuffle, contentDescription = null)
-                    Spacer(Modifier.width(6.dp))
-                    Text("Aleatório")
+                    Icon(
+                        if (starred) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                        contentDescription = stringResource(R.string.action_favorite_album),
+                        tint = if (starred) colors.accent else colors.inkMuted,
+                        modifier = Modifier.size(20.dp),
+                    )
                 }
             }
             Text(
@@ -1117,6 +1449,11 @@ private fun TvNowPlayingStage(
 ) {
     val colors = LocalSarauColors.current
     val snapshot by container.snapshot.collectAsState()
+    val spectrum by container.spectrum.collectAsState()
+    val weather by container.weather.collectAsState()
+    val clock = rememberLiveClock()
+    val isLocalAudio = container.isThisDeviceActive()
+    var visStyle by remember { mutableStateOf(VisualizerStyle.AURORA) }
     val track = snapshot?.let { container.currentTrack(it) }
 
     if (track == null) {
@@ -1133,17 +1470,13 @@ private fun TvNowPlayingStage(
     }
 
     val coverScale by animateFloatAsState(
-        targetValue = if (isPlaying) 1f else 0.92f,
+        targetValue = if (isPlaying) 1f else 0.93f,
         animationSpec = SarauMotion.CoverScaleSpring,
         label = "tvCoverScale",
     )
 
     val audioBadge = buildString {
-        track.suffix?.takeIf { it.isNotBlank() }?.let { append(it.lowercase()) }
-        track.bitRate?.takeIf { it > 0 }?.let {
-            if (isNotEmpty()) append(" ")
-            append("$it kbps")
-        }
+        append(formatAudioBadge(track))
         track.year?.takeIf { it > 0 }?.let {
             if (isNotEmpty()) append(" · ")
             append(it)
@@ -1151,105 +1484,165 @@ private fun TvNowPlayingStage(
     }
 
     if (fullscreen) {
-        // Immersive 16:9 Cover Visualizer
+        // Immersive 16:9 Living-Room Ambient Visualizer ("Modo Sala")
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(
-                    Brush.linearGradient(
-                        listOf(
-                            lerp(colors.bg, colors.accent, 0.34f),
-                            lerp(colors.bg, colors.accent, 0.14f),
-                            colors.bg,
-                        )
-                    )
-                ),
+                .background(colors.bg),
         ) {
-            Row(
+            AsyncImage(
+                model = rememberTvCover(container.api.coverUrl(config, track.coverArtId, 800)),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 56.dp, vertical = 40.dp),
-                horizontalArrangement = Arrangement.spacedBy(52.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                var coverFocused by remember { mutableStateOf(false) }
-                AsyncImage(
-                    model = rememberTvCover(container.api.coverUrl(config, track.coverArtId, 1000)),
-                    contentDescription = track.album,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .size(430.dp)
-                        .graphicsLayer {
-                            scaleX = coverScale
-                            scaleY = coverScale
-                        }
-                        .clip(RoundedCornerShape(24.dp))
-                        .border(
-                            width = if (coverFocused) 3.dp else 1.dp,
-                            color = if (coverFocused) colors.accentStrong else colors.accent.copy(alpha = 0.25f),
-                            shape = RoundedCornerShape(24.dp),
-                        )
-                        .background(colors.surfaceElevated)
-                        .onFocusChanged { coverFocused = it.isFocused }
-                        .focusable()
-                        .clickable { onToggleFullscreen() },
-                )
+                    .graphicsLayer { alpha = 0.22f },
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.radialGradient(
+                            listOf(
+                                lerp(colors.bg, colors.accent, 0.34f).copy(alpha = 0.72f),
+                                colors.bg.copy(alpha = 0.90f),
+                            ),
+                        ),
+                    ),
+            )
+            AudioVisualizerCanvas(
+                bands = spectrum,
+                isPlaying = isPlaying,
+                isLocalAudio = isLocalAudio,
+                style = visStyle,
+                primaryColor = colors.accent,
+                secondaryColor = colors.accentStrong,
+                modifier = Modifier.fillMaxSize(),
+            )
 
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 52.dp, vertical = 30.dp),
+                verticalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Top,
                 ) {
-                    Text(
-                        track.title,
-                        color = colors.ink,
-                        fontSize = 36.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
+                    SarauBrandLockup(
+                        iconSize = 26.dp,
+                        wordmarkHeight = 16.dp,
+                        spacing = 8.dp,
+                        inkColor = colors.ink.copy(alpha = 0.78f),
+                        accentColor = colors.accentStrong,
+                        tileColor = colors.surfaceElevated.copy(alpha = 0.65f),
                     )
-                    Text(
-                        track.artist,
-                        color = colors.inkMuted,
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                    MomentAmbientCorner(clock = clock, weather = weather, showPhrase = true)
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(52.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    var coverFocused by remember { mutableStateOf(false) }
+                    val coverShape = if (visStyle == VisualizerStyle.VINYL) CircleShape else RoundedCornerShape(24.dp)
+                    AsyncImage(
+                        model = rememberTvCover(container.api.coverUrl(config, track.coverArtId, 1000)),
+                        contentDescription = track.album,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(410.dp)
+                            .graphicsLayer {
+                                scaleX = coverScale
+                                scaleY = coverScale
+                            }
+                            .clip(coverShape)
+                            .border(
+                                width = if (coverFocused) 3.dp else 1.dp,
+                                color = if (coverFocused) colors.accentStrong else colors.accent.copy(alpha = 0.30f),
+                                shape = coverShape,
+                            )
+                            .background(colors.surfaceElevated)
+                            .onFocusChanged { coverFocused = it.isFocused }
+                            .focusable()
+                            .clickable { onToggleFullscreen() },
                     )
-                    Text(
-                        track.album,
-                        color = colors.inkSubtle,
-                        fontSize = 16.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (audioBadge.isNotEmpty()) {
-                        Text(
-                            audioBadge,
-                            color = colors.inkSubtle,
-                            fontSize = 13.sp,
-                            fontFamily = FontFamily.Monospace,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(colors.surfaceElevated.copy(alpha = 0.7f))
-                                .padding(horizontal = 10.dp, vertical = 4.dp),
-                        )
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    TvActiveLyricLine(container = container, lyrics = lyrics)
-                    Spacer(Modifier.height(8.dp))
-                    TvProgressSection(container = container, track = track)
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
-                        TvControlButton(Icons.Default.SkipPrevious, "Anterior") { container.previousTrack() }
-                        TvControlButton(
-                            if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                            if (isPlaying) "Pausar" else "Tocar",
-                            primary = true,
-                        ) { container.togglePlayPause() }
-                        TvControlButton(Icons.Default.SkipNext, "Próxima") { container.nextTrack() }
-                        TvControlButton(Icons.Default.FullscreenExit, "Sair da tela cheia") { onToggleFullscreen() }
+                        Text(
+                            track.title,
+                            color = colors.ink,
+                            fontSize = 38.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            track.artist,
+                            color = colors.inkMuted,
+                            fontSize = 22.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            track.album,
+                            color = colors.inkSubtle,
+                            fontSize = 16.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (audioBadge.isNotEmpty()) {
+                            Text(
+                                audioBadge,
+                                color = colors.inkSubtle,
+                                fontSize = 13.sp,
+                                fontFamily = FontFamily.Monospace,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(colors.surfaceElevated.copy(alpha = 0.72f))
+                                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                            )
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        TvActiveLyricLine(container = container, lyrics = lyrics)
+                        Spacer(Modifier.height(6.dp))
+                        TvProgressSection(container = container, track = track)
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            TvControlButton(Icons.Default.SkipPrevious, stringResource(R.string.action_previous)) { container.previousTrack() }
+                            TvControlButton(
+                                if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                stringResource(if (isPlaying) R.string.action_pause else R.string.action_play),
+                                primary = true,
+                            ) { container.togglePlayPause() }
+                            TvControlButton(Icons.Default.SkipNext, stringResource(R.string.action_next)) { container.nextTrack() }
+                            var styleFocused by remember { mutableStateOf(false) }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(colors.surfaceElevated.copy(alpha = 0.85f))
+                                    .border(if (styleFocused) 2.dp else 1.dp, if (styleFocused) colors.ink else colors.border, CircleShape)
+                                    .onFocusChanged { styleFocused = it.isFocused }
+                                    .focusable()
+                                    .clickable { visStyle = visStyle.next() }
+                                    .padding(horizontal = 16.dp, vertical = 11.dp),
+                            ) {
+                                Icon(Icons.Default.GraphicEq, contentDescription = null, tint = colors.accentStrong, modifier = Modifier.size(18.dp))
+                                Text(stringResource(visStyle.labelRes), color = colors.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                            }
+                            TvControlButton(Icons.Default.FullscreenExit, stringResource(R.string.action_exit_fullscreen)) { onToggleFullscreen() }
+                        }
                     }
                 }
             }
@@ -1258,65 +1651,73 @@ private fun TvNowPlayingStage(
     }
 
     // Standard 10-foot stage with larger cover + lyrics/queue side panel
-    Row(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 38.dp, vertical = 28.dp),
-        horizontalArrangement = Arrangement.spacedBy(34.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            var coverFocused by remember { mutableStateOf(false) }
-            AsyncImage(
-                model = rememberTvCover(container.api.coverUrl(config, track.coverArtId, 900)),
-                contentDescription = track.album,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .size(340.dp)
-                    .graphicsLayer {
-                        scaleX = coverScale
-                        scaleY = coverScale
-                    }
-                    .clip(RoundedCornerShape(20.dp))
-                    .border(
-                        width = if (coverFocused) 3.dp else 1.dp,
-                        color = if (coverFocused) colors.accentStrong else colors.border.copy(alpha = 0.4f),
-                        shape = RoundedCornerShape(20.dp),
-                    )
-                    .background(colors.surfaceElevated)
-                    .onFocusChanged { coverFocused = it.isFocused }
-                    .focusable()
-                    .clickable { onToggleFullscreen() },
-            )
-            Text(track.title, color = colors.ink, fontSize = 27.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text("${track.artist}  —  ${track.album}", color = colors.inkMuted, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (activeDeviceName != null) {
-                Text("Tocando em $activeDeviceName", color = colors.accentStrong, fontSize = 13.sp)
-            }
-            TvProgressSection(container = container, track = track)
-            Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                TvControlButton(Icons.Default.SkipPrevious, "Anterior") { container.previousTrack() }
-                TvControlButton(
-                    if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                    if (isPlaying) "Pausar" else "Tocar",
-                    primary = true,
-                ) { container.togglePlayPause() }
-                TvControlButton(Icons.Default.SkipNext, "Próxima") { container.nextTrack() }
-                TvControlButton(Icons.Default.Fullscreen, "Tela cheia") { onToggleFullscreen() }
-            }
-        }
-
-        TvLyricsOrQueuePanel(
-            container = container,
-            lyrics = lyrics,
-            queue = snapshot?.queue.orEmpty(),
-            currentIndex = snapshot?.currentIndex,
-            isPlaying = isPlaying,
-            modifier = Modifier.weight(0.9f),
+    Box(modifier = Modifier.fillMaxSize()) {
+        MomentAmbientCorner(
+            clock = clock,
+            weather = weather,
+            showPhrase = false,
+            modifier = Modifier.align(Alignment.TopEnd).padding(top = 20.dp, end = 36.dp),
         )
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 38.dp, vertical = 28.dp),
+            horizontalArrangement = Arrangement.spacedBy(34.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                var coverFocused by remember { mutableStateOf(false) }
+                AsyncImage(
+                    model = rememberTvCover(container.api.coverUrl(config, track.coverArtId, 900)),
+                    contentDescription = track.album,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(340.dp)
+                        .graphicsLayer {
+                            scaleX = coverScale
+                            scaleY = coverScale
+                        }
+                        .clip(RoundedCornerShape(20.dp))
+                        .border(
+                            width = if (coverFocused) 3.dp else 1.dp,
+                            color = if (coverFocused) colors.accentStrong else colors.border.copy(alpha = 0.4f),
+                            shape = RoundedCornerShape(20.dp),
+                        )
+                        .background(colors.surfaceElevated)
+                        .onFocusChanged { coverFocused = it.isFocused }
+                        .focusable()
+                        .clickable { onToggleFullscreen() },
+                )
+                Text(track.title, color = colors.ink, fontSize = 27.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text("${track.artist}  —  ${track.album}", color = colors.inkMuted, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (activeDeviceName != null) {
+                    Text("Tocando em $activeDeviceName", color = colors.accentStrong, fontSize = 13.sp)
+                }
+                TvProgressSection(container = container, track = track)
+                Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    TvControlButton(Icons.Default.SkipPrevious, stringResource(R.string.action_previous)) { container.previousTrack() }
+                    TvControlButton(
+                        if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                        stringResource(if (isPlaying) R.string.action_pause else R.string.action_play),
+                        primary = true,
+                    ) { container.togglePlayPause() }
+                    TvControlButton(Icons.Default.SkipNext, stringResource(R.string.action_next)) { container.nextTrack() }
+                    TvControlButton(Icons.Default.Fullscreen, stringResource(R.string.action_fullscreen)) { onToggleFullscreen() }
+                }
+            }
+
+            TvLyricsOrQueuePanel(
+                container = container,
+                lyrics = lyrics,
+                queue = snapshot?.queue.orEmpty(),
+                currentIndex = snapshot?.currentIndex,
+                isPlaying = isPlaying,
+                modifier = Modifier.weight(0.9f).padding(top = 36.dp),
+            )
+        }
     }
 }
 
@@ -1394,6 +1795,7 @@ private fun TvDevicesSection(container: SarauAppContainer, config: SarauConfig) 
 private fun TvSettingsSection(container: SarauAppContainer, config: SarauConfig) {
     val colors = LocalSarauColors.current
     val dynamicAccent by container.dynamicAccent.collectAsState()
+    val weather by container.weather.collectAsState()
     var hubUrl by remember { mutableStateOf(config.hubUrl) }
     var deviceName by remember { mutableStateOf(config.deviceName) }
     val fieldColors = OutlinedTextFieldDefaults.colors(
@@ -1409,6 +1811,32 @@ private fun TvSettingsSection(container: SarauAppContainer, config: SarauConfig)
         Text("Ajustes", color = colors.ink, fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
         OutlinedTextField(value = hubUrl, onValueChange = { hubUrl = it }, label = { Text("Endereço do Hub") }, singleLine = true, colors = fieldColors)
         OutlinedTextField(value = deviceName, onValueChange = { deviceName = it }, label = { Text("Nome do dispositivo") }, singleLine = true, colors = fieldColors)
+        Text(stringResource(R.string.weather_section), color = colors.ink, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+        val cityText = weather?.location?.let { loc ->
+            buildString {
+                append(loc.name)
+                loc.region?.takeIf { it.isNotBlank() }?.let { append(", $it") }
+            }
+        } ?: stringResource(R.string.moment_set_city_hint)
+        Text(cityText, color = colors.inkMuted, fontSize = 13.sp)
+        var toggleFocused by remember { mutableStateOf(false) }
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(10.dp))
+                .background(colors.surface)
+                .border(if (toggleFocused) 2.dp else 1.dp, if (toggleFocused) colors.accent else colors.border, RoundedCornerShape(10.dp))
+                .onFocusChanged { toggleFocused = it.isFocused }
+                .focusable()
+                .clickable { container.setShowMomentCard(!config.showMomentCard) }
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(stringResource(R.string.weather_show_card), color = colors.ink, fontSize = 14.sp)
+            if (config.showMomentCard) {
+                Icon(Icons.Default.Check, contentDescription = null, tint = colors.accent)
+            }
+        }
         Text("Cor de destaque", color = colors.ink, fontSize = 16.sp, fontWeight = FontWeight.Medium)
         LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             items(AccentTint.entries) { tint ->

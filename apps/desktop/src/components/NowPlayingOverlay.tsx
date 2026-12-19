@@ -12,19 +12,25 @@ import {
   Shuffle,
   SkipBack,
   SkipForward,
+  Waves,
 } from "lucide-react";
 import type { Lyrics } from "../types/protocol";
 import { getLyrics } from "../lib/api";
 import { formatAudioSpec, formatDuration } from "../lib/format";
+import { resolveLocale, useStrings } from "../lib/i18n";
+import { formatConditionLabel, useLiveClock } from "../lib/moment";
 import { useSarauStore } from "../store/useSarauStore";
 import { Artwork } from "./Artwork";
+import { AudioVisualizerCanvas, type VisualizerStyle } from "./AudioVisualizerCanvas";
 import { ScrubSlider } from "./ScrubSlider";
 
 export function NowPlayingOverlay() {
+  const t = useStrings();
   const open = useSarauStore((s) => s.nowPlayingOpen);
   const setOpen = useSarauStore((s) => s.setNowPlayingOpen);
   const config = useSarauStore((s) => s.config);
   const snapshot = useSarauStore((s) => s.snapshot);
+  const weather = useSarauStore((s) => s.weather);
   const positionMs = useSarauStore((s) => s.positionMs);
   const togglePlayPause = useSarauStore((s) => s.togglePlayPause);
   const nextTrack = useSarauStore((s) => s.nextTrack);
@@ -35,7 +41,10 @@ export function NowPlayingOverlay() {
   const setDevicePickerOpen = useSarauStore((s) => s.setDevicePickerOpen);
   const navigate = useSarauStore((s) => s.navigate);
 
-  const [tab, setTab] = useState<"cover" | "lyrics">("cover");
+  const [tab, setTab] = useState<"cover" | "visualizer" | "lyrics">("cover");
+  const [visStyle, setVisStyle] = useState<VisualizerStyle>("aurora");
+  const clock = useLiveClock();
+  const locale = resolveLocale(config.locale);
   const [lyrics, setLyrics] = useState<Lyrics | null>(null);
   const [lyricsLoading, setLyricsLoading] = useState(false);
   const [lyricsTrackId, setLyricsTrackId] = useState<string | null>(null);
@@ -107,7 +116,13 @@ export function NowPlayingOverlay() {
           transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
           className="ambient-overlay fixed inset-0 z-50 flex flex-col justify-between px-6 py-6 md:px-12 md:py-8"
         >
-          <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-3">
+          {tab === "visualizer" && (
+            <div className="pointer-events-none absolute inset-0 overflow-hidden">
+              <AudioVisualizerCanvas style={visStyle} isPlaying={isPlaying} />
+            </div>
+          )}
+
+          <div className="relative z-10 mx-auto flex w-full max-w-6xl items-center justify-between gap-3">
             <button
               type="button"
               onClick={() => setOpen(false)}
@@ -115,7 +130,7 @@ export function NowPlayingOverlay() {
               className="btn-press flex items-center gap-2 rounded-full bg-surface/70 px-3 py-1.5 text-sm text-ink-muted hover:bg-surface-hover hover:text-ink"
             >
               <ChevronDown className="h-4 w-4" />
-              <span className="hidden sm:inline">Voltar</span>
+              <span className="hidden sm:inline">{t.back}</span>
             </button>
 
             <div
@@ -135,7 +150,21 @@ export function NowPlayingOverlay() {
                 }`}
               >
                 <Disc3 className="h-3.5 w-3.5" />
-                <span>Capa</span>
+                <span>{t.cover}</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === "visualizer"}
+                onClick={() => setTab("visualizer")}
+                className={`btn-press flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium ${
+                  tab === "visualizer"
+                    ? "bg-accent text-accent-ink"
+                    : "text-ink-muted hover:text-ink"
+                }`}
+              >
+                <Waves className="h-3.5 w-3.5" />
+                <span>{t.visualizer}</span>
               </button>
               <button
                 type="button"
@@ -149,23 +178,93 @@ export function NowPlayingOverlay() {
                 }`}
               >
                 <FileText className="h-3.5 w-3.5" />
-                <span>Letra</span>
+                <span>{t.lyrics}</span>
               </button>
             </div>
 
-            <button
-              type="button"
-              onClick={() => setDevicePickerOpen(true)}
-              className="btn-press flex items-center gap-2 rounded-full bg-surface/70 px-3.5 py-1.5 text-sm text-ink hover:bg-surface-hover"
-            >
-              <MonitorSpeaker className="h-4 w-4 text-accent" />
-              <span className="hidden max-w-36 truncate sm:inline">
-                {activeDevice?.name ?? "Dispositivos"}
-              </span>
-            </button>
+            <div className="flex items-center gap-2">
+              {tab === "visualizer" && (
+                <div className="hidden items-center gap-1.5 rounded-full bg-surface/65 px-3 py-1.5 font-mono text-xs text-ink-muted backdrop-blur md:flex">
+                  <span className="text-ink">{clock.timeText}</span>
+                  {weather?.current && (
+                    <>
+                      <span className="opacity-50">·</span>
+                      <span>
+                        {Math.round(weather.current.temperature_c)}°C{" "}
+                        {formatConditionLabel(weather.current.condition, locale)}
+                      </span>
+                    </>
+                  )}
+                </div>
+              )}
+              <button
+                type="button"
+                onClick={() => setDevicePickerOpen(true)}
+                className="btn-press flex items-center gap-2 rounded-full bg-surface/70 px-3.5 py-1.5 text-sm text-ink hover:bg-surface-hover"
+              >
+                <MonitorSpeaker className="h-4 w-4 text-accent" />
+                <span className="hidden max-w-36 truncate sm:inline">
+                  {activeDevice?.name ?? t.connectedDevices}
+                </span>
+              </button>
+            </div>
           </div>
 
-          {tab === "cover" ? (
+          {tab === "visualizer" ? (
+            <div className="relative z-10 mx-auto flex w-full max-w-4xl flex-1 flex-col items-center justify-center gap-6 py-4">
+              <div
+                className={`aspect-square w-full max-w-xs overflow-hidden bg-surface-elevated transition-all duration-500 ${
+                  visStyle === "vinyl" ? "rounded-full" : "rounded-2xl"
+                }`}
+                style={{ boxShadow: "var(--shadow-cover)" }}
+              >
+                <Artwork
+                  coverId={track.cover_art_id}
+                  alt={track.album}
+                  size={800}
+                  className="h-full w-full"
+                />
+              </div>
+
+              <div className="flex max-w-lg flex-col items-center text-center">
+                <h1 className="text-2xl font-semibold tracking-tight text-ink md:text-3xl">
+                  {track.title}
+                </h1>
+                <p className="mt-1 text-base text-ink-muted">
+                  {track.artist}
+                  {track.album ? ` · ${track.album}` : ""}
+                </p>
+                {audioSpec && (
+                  <span className="mt-2 rounded bg-surface-elevated/80 px-2 py-0.5 font-mono text-xs text-ink-subtle">
+                    {audioSpec}
+                  </span>
+                )}
+              </div>
+
+              <div className="flex items-center gap-1.5 rounded-full bg-surface/70 p-1 backdrop-blur">
+                {(
+                  [
+                    ["aurora", t.visAurora],
+                    ["bars", t.visBars],
+                    ["vinyl", t.visVinyl],
+                  ] as Array<[VisualizerStyle, string]>
+                ).map(([id, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setVisStyle(id)}
+                    className={`btn-press rounded-full px-3 py-1 text-xs font-medium ${
+                      visStyle === id
+                        ? "bg-accent text-accent-ink"
+                        : "text-ink-muted hover:text-ink"
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : tab === "cover" ? (
             <div className="mx-auto flex w-full max-w-4xl flex-1 flex-col items-center justify-center gap-8 py-6">
               <div
                 className="aspect-square w-full max-w-sm overflow-hidden rounded-2xl bg-surface-elevated"

@@ -22,14 +22,68 @@ export class AudioEngine {
   private scrobbledTrackId: string | null = null;
   private nowPlayingSentId: string | null = null;
   private heartbeatTimer: number | null = null;
+  private audioCtx: AudioContext | null = null;
+  private analyser: AnalyserNode | null = null;
+  private freqBuf: Uint8Array<ArrayBuffer> | null = null;
+  private analyserDisabled = false;
 
   constructor(config: SarauConfig, callbacks: AudioEngineCallbacks) {
     this.config = config;
     this.callbacks = callbacks;
     this.audio = new Audio();
+    this.audio.crossOrigin = "anonymous";
     this.audio.preload = "auto";
     this.bindAudioEvents();
     this.bindMediaSession();
+  }
+
+  private ensureAnalyser(): void {
+    if (this.analyser || this.analyserDisabled || typeof window === "undefined") return;
+    try {
+      const Ctor =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!Ctor) {
+        this.analyserDisabled = true;
+        return;
+      }
+      const ctx = new Ctor();
+      const source = ctx.createMediaElementSource(this.audio);
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 256;
+      analyser.smoothingTimeConstant = 0.82;
+      source.connect(analyser);
+      analyser.connect(ctx.destination);
+      this.audioCtx = ctx;
+      this.analyser = analyser;
+      this.freqBuf = new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount));
+    } catch {
+      this.analyserDisabled = true;
+    }
+  }
+
+  getFrequencyBands(count = 32): Float32Array | null {
+    if (!this.isActiveDevice || !this.analyser || !this.freqBuf || this.audio.paused) {
+      return null;
+    }
+    try {
+      this.analyser.getByteFrequencyData(this.freqBuf);
+      const out = new Float32Array(count);
+      const bins = Math.min(this.freqBuf.length, 64);
+      const step = bins / count;
+      for (let i = 0; i < count; i += 1) {
+        const start = Math.floor(i * step);
+        const end = Math.max(start + 1, Math.floor((i + 1) * step));
+        let sum = 0;
+        for (let j = start; j < end && j < this.freqBuf.length; j += 1) {
+          sum += this.freqBuf[j];
+        }
+        out[i] = Math.min(1, sum / ((end - start) * 255));
+      }
+      return out;
+    } catch {
+      return null;
+    }
   }
 
   updateConfig(config: SarauConfig): void {
@@ -55,6 +109,10 @@ export class AudioEngine {
         this.updateMediaMetadata(directive.track);
 
         if (directive.playing) {
+          this.ensureAnalyser();
+          if (this.audioCtx?.state === "suspended") {
+            void this.audioCtx.resume().catch(() => undefined);
+          }
           void this.audio.play().catch(() => {
             this.callbacks.onPlaybackError(
               "O navegador bloqueou a reprodução automática. Clique em Play para liberar o áudio.",
@@ -81,6 +139,10 @@ export class AudioEngine {
 
       case "play": {
         if (!this.isActiveDevice) return;
+        this.ensureAnalyser();
+        if (this.audioCtx?.state === "suspended") {
+          void this.audioCtx.resume().catch(() => undefined);
+        }
         if (Math.abs(this.audio.currentTime * 1000 - directive.position_ms) > 1500) {
           this.seekSafely(directive.position_ms);
         }
@@ -133,6 +195,12 @@ export class AudioEngine {
     this.stopHeartbeat();
     this.audio.pause();
     this.audio.src = "";
+    if (this.audioCtx) {
+      void this.audioCtx.close().catch(() => undefined);
+      this.audioCtx = null;
+      this.analyser = null;
+      this.freqBuf = null;
+    }
   }
 
   private seekSafely(positionMs: number): void {

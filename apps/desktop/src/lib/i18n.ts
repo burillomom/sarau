@@ -90,6 +90,27 @@ export interface Strings {
   alexaConnected: string;
   alexaNotConnected: string;
   alexaManualCookie: string;
+  // Visualizer & Moment
+  visualizer: string;
+  visAurora: string;
+  visBars: string;
+  visVinyl: string;
+  visClean: string;
+  momentPlay: string;
+  momentReroll: string;
+  momentSetCityHint: string;
+  weatherSection: string;
+  weatherShowCard: string;
+  weatherCityPlaceholder: string;
+  weatherSearch: string;
+  weatherClear: string;
+  weatherSaved: string;
+  mixesTitle: string;
+  mixDiscovery: string;
+  mixDiscoverySub: string;
+  mixAlbums: string;
+  mixAlbumsSub: string;
+  topArtistsTitle: string;
 }
 
 const EN: Strings = {
@@ -154,6 +175,26 @@ const EN: Strings = {
   alexaConnected: "Amazon account connected",
   alexaNotConnected: "Not connected",
   alexaManualCookie: "Use cookie manually (advanced)",
+  visualizer: "Visualizer",
+  visAurora: "Aurora",
+  visBars: "Bars",
+  visVinyl: "Vinyl",
+  visClean: "Clean",
+  momentPlay: "Play moment mix",
+  momentReroll: "Shuffle",
+  momentSetCityHint: "Set city in Settings for weather",
+  weatherSection: "Clock & Weather",
+  weatherShowCard: "Show clock & weather card on Home",
+  weatherCityPlaceholder: "Search city…",
+  weatherSearch: "Search",
+  weatherClear: "Clear",
+  weatherSaved: "Synced across all devices",
+  mixesTitle: "Mixes for you",
+  mixDiscovery: "Discovery",
+  mixDiscoverySub: "Fresh picks from your library",
+  mixAlbums: "Album Mix",
+  mixAlbumsSub: "Full albums in order",
+  topArtistsTitle: "Most played artists",
 };
 
 const PT_BR: Strings = {
@@ -218,6 +259,26 @@ const PT_BR: Strings = {
   alexaConnected: "Conta Amazon conectada",
   alexaNotConnected: "Desconectado",
   alexaManualCookie: "Usar cookie manualmente (avançado)",
+  visualizer: "Visualizador",
+  visAurora: "Aurora",
+  visBars: "Barras",
+  visVinyl: "Vinil",
+  visClean: "Limpo",
+  momentPlay: "Tocar mix do momento",
+  momentReroll: "Sortear",
+  momentSetCityHint: "Defina a cidade em Ajustes pro clima",
+  weatherSection: "Relógio & Clima",
+  weatherShowCard: "Mostrar card de relógio e clima na Home",
+  weatherCityPlaceholder: "Buscar cidade…",
+  weatherSearch: "Buscar",
+  weatherClear: "Limpar",
+  weatherSaved: "Sincronizado em todos os dispositivos",
+  mixesTitle: "Mixes para você",
+  mixDiscovery: "Descoberta",
+  mixDiscoverySub: "Faixas sortidas da biblioteca",
+  mixAlbums: "Mix de álbuns",
+  mixAlbumsSub: "Álbuns inteiros em ordem",
+  topArtistsTitle: "Artistas mais ouvidos",
 };
 
 const ES: Strings = {
@@ -282,6 +343,26 @@ const ES: Strings = {
   alexaConnected: "Cuenta de Amazon conectada",
   alexaNotConnected: "Desconectado",
   alexaManualCookie: "Usar cookie manualmente (avanzado)",
+  visualizer: "Visualizador",
+  visAurora: "Aurora",
+  visBars: "Barras",
+  visVinyl: "Vinilo",
+  visClean: "Limpio",
+  momentPlay: "Reproducir mix del momento",
+  momentReroll: "Mezclar",
+  momentSetCityHint: "Configura tu ciudad en Ajustes para el clima",
+  weatherSection: "Reloj y Clima",
+  weatherShowCard: "Mostrar tarjeta de reloj y clima en Inicio",
+  weatherCityPlaceholder: "Buscar ciudad…",
+  weatherSearch: "Buscar",
+  weatherClear: "Quitar",
+  weatherSaved: "Sincronizado en todos tus dispositivos",
+  mixesTitle: "Mixes para ti",
+  mixDiscovery: "Descubrimiento",
+  mixDiscoverySub: "Mezcla fresca de tu biblioteca",
+  mixAlbums: "Mix de álbumes",
+  mixAlbumsSub: "Álbumes completos en orden",
+  topArtistsTitle: "Artistas más escuchados",
 };
 
 const DICTS: Record<ResolvedLocale, Strings> = {

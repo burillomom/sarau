@@ -8,7 +8,9 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.LocalConfiguration
 import app.sarau.ui.phone.PhoneApp
+import app.sarau.ui.tablet.TabletApp
 import app.sarau.ui.theme.SarauTheme
 import app.sarau.ui.tv.TvApp
 
@@ -27,10 +29,12 @@ class MainActivity : ComponentActivity() {
             val config by container.config.collectAsState()
             val dynamicAccent by container.dynamicAccent.collectAsState()
             SarauTheme(tint = config.tint, dynamicAccent = dynamicAccent) {
-                if (isTv) {
-                    TvApp(container)
-                } else {
-                    PhoneApp(container)
+                val screenCfg = LocalConfiguration.current
+                val isTablet = screenCfg.smallestScreenWidthDp >= 600 || screenCfg.screenWidthDp >= 840
+                when {
+                    isTv -> TvApp(container)
+                    isTablet -> TabletApp(container)
+                    else -> PhoneApp(container)
                 }
             }
         }

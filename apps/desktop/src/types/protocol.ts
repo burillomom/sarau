@@ -37,6 +37,8 @@ export interface Track {
   content_type: string | null;
   suffix: string | null;
   bit_rate: number | null;
+  bit_depth?: number | null;
+  sampling_rate?: number | null;
   starred: boolean;
 }
 
@@ -46,10 +48,12 @@ export interface Album {
   artist: string;
   artist_id: string | null;
   year: number | null;
+  release_date?: string | null;
   song_count: number;
   duration_ms: number;
   cover_art_id: string | null;
   genre: string | null;
+  genres?: string[];
   starred: boolean;
 }
 
@@ -97,11 +101,53 @@ export interface StarredItems {
   tracks: Track[];
 }
 
+export interface Genre {
+  name: string;
+  album_count: number;
+  song_count: number;
+}
+
+export interface MixPlaylist {
+  title: string;
+  subtitle: string | null;
+  tracks: Track[];
+}
+
+export interface WeatherLocation {
+  name: string;
+  region?: string | null;
+  country?: string | null;
+  latitude: number;
+  longitude: number;
+}
+
+export interface CurrentWeather {
+  temperature_c: number;
+  apparent_c: number;
+  weather_code: number;
+  condition: string;
+  is_day: boolean;
+  wind_kmh: number;
+  updated_at_ms: number;
+}
+
+export interface WeatherCurrentResponse {
+  configured: boolean;
+  location: WeatherLocation | null;
+  current: CurrentWeather | null;
+}
+
+export interface WeatherConfigResponse {
+  location: WeatherLocation | null;
+}
+
 export interface HomeShelf {
   recent: Album[];
   newest: Album[];
   frequent: Album[];
   random: Album[];
+  top_artists?: Artist[];
+  top_genres?: Genre[];
 }
 
 export interface LyricsLine {

@@ -15,8 +15,12 @@ import app.sarau.model.Playlist
 import app.sarau.model.PlaylistDetail
 import app.sarau.model.SearchResults
 import app.sarau.model.StarredItems
+import app.sarau.model.WeatherConfigResponse
+import app.sarau.model.WeatherCurrentResponse
+import app.sarau.model.WeatherLocation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -82,6 +86,10 @@ class SarauApi(
         genre: String? = null,
         fromYear: Int? = null,
         toYear: Int? = null,
+        hour: Int? = null,
+        weekday: Int? = null,
+        condition: String? = null,
+        tempC: Double? = null,
         size: Int = 40,
     ): MixPlaylist {
         val params = buildList {
@@ -91,8 +99,54 @@ class SarauApi(
             if (!genre.isNullOrBlank()) add("genre=${enc(genre)}")
             if (fromYear != null) add("from_year=$fromYear")
             if (toYear != null) add("to_year=$toYear")
+            if (hour != null) add("hour=$hour")
+            if (weekday != null) add("weekday=$weekday")
+            if (!condition.isNullOrBlank()) add("condition=${enc(condition)}")
+            if (tempC != null) add("temp_c=$tempC")
         }.joinToString("&")
         return getJson(config, "/api/library/mix?$params")
+    }
+
+    suspend fun getCurrentWeather(config: SarauConfig): WeatherCurrentResponse =
+        getJson(config, "/api/weather/current")
+
+    suspend fun searchWeatherCities(
+        config: SarauConfig,
+        query: String,
+        lang: String = "en",
+    ): List<WeatherLocation> =
+        getJson(config, "/api/weather/search?q=${enc(query)}&lang=${enc(lang)}")
+
+    suspend fun saveWeatherConfig(
+        config: SarauConfig,
+        location: WeatherLocation,
+    ): WeatherConfigResponse = withContext(Dispatchers.IO) {
+        val body = json.encodeToString(location)
+            .toRequestBody("application/json".toMediaType())
+        val req = Request.Builder()
+            .url("${config.hubUrl}/api/weather/config")
+            .withAuth(config)
+            .put(body)
+            .build()
+        http.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) {
+                throw IllegalStateException("Hub retornou ${resp.code}")
+            }
+            json.decodeFromString(resp.body?.string().orEmpty())
+        }
+    }
+
+    suspend fun clearWeatherConfig(config: SarauConfig) = withContext(Dispatchers.IO) {
+        val req = Request.Builder()
+            .url("${config.hubUrl}/api/weather/config")
+            .withAuth(config)
+            .delete()
+            .build()
+        http.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) {
+                throw IllegalStateException("Hub retornou ${resp.code}")
+            }
+        }
     }
 
     suspend fun getAlbums(

@@ -68,4 +68,19 @@
     <string name="album_tracks_one">1 pista</string>
     <string name="album_tracks_many">%1$d pistas</string>
     <string name="action_favorite_album">Añadir álbum a favoritos</string>
+
+    <!-- Moment, Weather & Visualizer -->
+    <string name="moment_play">Reproducir mix del momento</string>
+    <string name="moment_set_city_hint">Configura tu ciudad en Ajustes</string>
+    <string name="weather_section">Reloj y Clima</string>
+    <string name="weather_show_card">Mostrar reloj y clima en Inicio</string>
+    <string name="weather_city_hint">Buscar ciudad</string>
+    <string name="weather_search">Buscar</string>
+    <string name="weather_clear">Quitar</string>
+    <string name="weather_synced">Sincronizado por el Hub</string>
+    <string name="vis_aurora">Aurora</string>
+    <string name="vis_bars">Barras</string>
+    <string name="vis_vinyl">Vinilo</string>
+    <string name="vis_clean">Limpio</string>
+    <string name="vis_mode_label">Visual</string>
 </resources>

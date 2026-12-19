@@ -6,10 +6,14 @@ import type {
   HealthResponse,
   HomeShelf,
   Lyrics,
+  MixPlaylist,
   Playlist,
   PlaylistDetail,
   SearchResults,
   StarredItems,
+  WeatherConfigResponse,
+  WeatherCurrentResponse,
+  WeatherLocation,
 } from "../types/protocol";
 import type { SarauConfig } from "./config";
 
@@ -55,6 +59,66 @@ export async function checkHealth(hubUrl: string): Promise<HealthResponse> {
 
 export function getHome(config: SarauConfig): Promise<HomeShelf> {
   return fetchJson<HomeShelf>(config, "/api/library/home");
+}
+
+export interface MixOptions {
+  kind: "random" | "albums" | "artist" | "genre" | "moment";
+  id?: string;
+  genre?: string;
+  hour?: number;
+  weekday?: number;
+  condition?: string;
+  tempC?: number;
+  size?: number;
+}
+
+export function getMix(config: SarauConfig, opts: MixOptions): Promise<MixPlaylist> {
+  const params = new URLSearchParams({ kind: opts.kind });
+  if (opts.size) params.set("size", String(opts.size));
+  if (opts.id) params.set("id", opts.id);
+  if (opts.genre) params.set("genre", opts.genre);
+  if (typeof opts.hour === "number") params.set("hour", String(opts.hour));
+  if (typeof opts.weekday === "number") params.set("weekday", String(opts.weekday));
+  if (opts.condition) params.set("condition", opts.condition);
+  if (typeof opts.tempC === "number") params.set("temp_c", String(opts.tempC));
+  return fetchJson<MixPlaylist>(config, `/api/library/mix?${params.toString()}`);
+}
+
+export function searchWeatherCities(
+  config: SarauConfig,
+  query: string,
+  lang = "en",
+): Promise<WeatherLocation[]> {
+  const params = new URLSearchParams({ q: query, lang });
+  return fetchJson<WeatherLocation[]>(config, `/api/weather/search?${params.toString()}`);
+}
+
+export function getWeatherConfig(config: SarauConfig): Promise<WeatherConfigResponse> {
+  return fetchJson<WeatherConfigResponse>(config, "/api/weather/config");
+}
+
+export function saveWeatherConfig(
+  config: SarauConfig,
+  location: WeatherLocation,
+): Promise<WeatherConfigResponse> {
+  return fetchJson<WeatherConfigResponse>(config, "/api/weather/config", {
+    method: "PUT",
+    body: JSON.stringify(location),
+  });
+}
+
+export async function clearWeatherConfig(config: SarauConfig): Promise<void> {
+  const resp = await fetch(`${config.hubUrl}/api/weather/config`, {
+    method: "DELETE",
+    headers: buildHeaders(config),
+  });
+  if (!resp.ok) {
+    throw new Error(`Falha ao limpar cidade (${resp.status})`);
+  }
+}
+
+export function getCurrentWeather(config: SarauConfig): Promise<WeatherCurrentResponse> {
+  return fetchJson<WeatherCurrentResponse>(config, "/api/weather/current");
 }
 
 export function getAlbums(
