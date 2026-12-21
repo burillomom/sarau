@@ -1,5 +1,7 @@
 mod island;
 mod media_controls;
+#[cfg(target_os = "linux")]
+mod wayland_layer;
 
 use tauri::Manager;
 

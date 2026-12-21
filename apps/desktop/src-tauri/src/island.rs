@@ -5,12 +5,12 @@ use tauri::{
     AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, WebviewUrl, WebviewWindowBuilder,
 };
 
-const COLLAPSED_W: f64 = 248.0;
-const COLLAPSED_H: f64 = 44.0;
-const EXPANDED_W: f64 = 384.0;
-const EXPANDED_H: f64 = 148.0;
-const EDGE_MARGIN_X: f64 = 20.0;
-const EDGE_MARGIN_Y: f64 = 12.0;
+const COLLAPSED_W: f64 = 148.0;
+const COLLAPSED_H: f64 = 38.0;
+const EXPANDED_W: f64 = 368.0;
+const EXPANDED_H: f64 = 144.0;
+const EDGE_MARGIN_X: f64 = 16.0;
+const EDGE_MARGIN_Y: f64 = 8.0;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -78,7 +78,7 @@ impl Default for IslandManager {
     }
 }
 
-fn ensure_island_window(app: &AppHandle) -> Option<tauri::WebviewWindow> {
+fn ensure_island_window(app: &AppHandle, position: &str) -> Option<tauri::WebviewWindow> {
     if let Some(win) = app.get_webview_window("island") {
         return Some(win);
     }
@@ -92,13 +92,30 @@ fn ensure_island_window(app: &AppHandle) -> Option<tauri::WebviewWindow> {
     .transparent(true)
     .always_on_top(true)
     .skip_taskbar(true)
+    .focused(false)
     .resizable(false)
     .shadow(false)
     .visible(false)
     .inner_size(COLLAPSED_W, COLLAPSED_H);
 
     match builder.build() {
-        Ok(win) => Some(win),
+        Ok(win) => {
+            #[cfg(target_os = "linux")]
+            {
+                let pos = position.to_owned();
+                let win_clone = win.clone();
+                let _ = app.run_on_main_thread(move || {
+                    crate::wayland_layer::attach_island_layer(
+                        &win_clone,
+                        &pos,
+                        COLLAPSED_W as u32,
+                        COLLAPSED_H as u32,
+                    );
+                });
+            }
+            let _ = position;
+            Some(win)
+        }
         Err(err) => {
             eprintln!("[sarau] failed to create island window: {err:?}");
             None
@@ -110,6 +127,30 @@ fn position_island_window(app: &AppHandle, position: &str, width: f64, height: f
     let Some(win) = app.get_webview_window("island") else {
         return;
     };
+
+    #[cfg(target_os = "linux")]
+    {
+        let pos = position.to_owned();
+        let win_clone = win.clone();
+        let _ = app.run_on_main_thread(move || {
+            if crate::wayland_layer::update_island_layer(
+                &win_clone,
+                &pos,
+                width as u32,
+                height as u32,
+            ) {
+                return;
+            }
+            position_window_fallback(&win_clone, &pos, width, height);
+        });
+        return;
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    position_window_fallback(&win, position, width, height);
+}
+
+fn position_window_fallback(win: &tauri::WebviewWindow, position: &str, width: f64, height: f64) {
     let _ = win.set_size(LogicalSize::new(width, height));
 
     let monitor = win
@@ -134,15 +175,42 @@ fn position_island_window(app: &AppHandle, position: &str, width: f64, height: f
     let _ = win.set_position(LogicalPosition::new(x, y));
 }
 
-fn sync_visibility(app: &AppHandle, position: &str, visibility: &str, state: &IslandStatePayload) {
+fn sync_visibility(
+    app: &AppHandle,
+    mgr: &IslandManager,
+    position: &str,
+    visibility: &str,
+    state: &IslandStatePayload,
+) {
     let should_show = position != "off"
         && (visibility == "always" || (visibility == "playing" && state.has_track));
     if should_show {
-        if let Some(win) = ensure_island_window(app) {
-            let _ = win.show();
+        let existed = app.get_webview_window("island").is_some();
+        if let Some(win) = ensure_island_window(app, position) {
+            let was_hidden = !existed || !win.is_visible().unwrap_or(false);
+            if was_hidden {
+                {
+                    let mut inner = mgr.inner.lock().expect("island lock poisoned");
+                    inner.expanded = false;
+                }
+                position_island_window(app, position, COLLAPSED_W, COLLAPSED_H);
+                let _ = app.emit_to("island", "sarau://island-collapse", ());
+                let win_show = win.clone();
+                let _ = app.run_on_main_thread(move || {
+                    let _ = win_show.show();
+                });
+            }
         }
     } else if let Some(win) = app.get_webview_window("island") {
-        let _ = win.hide();
+        {
+            let mut inner = mgr.inner.lock().expect("island lock poisoned");
+            inner.expanded = false;
+        }
+        let _ = app.emit_to("island", "sarau://island-collapse", ());
+        let win_hide = win.clone();
+        let _ = app.run_on_main_thread(move || {
+            let _ = win_hide.hide();
+        });
     }
 }
 
@@ -153,27 +221,26 @@ pub fn configure_island(
     position: String,
     visibility: String,
 ) {
-    let (expanded, state_snapshot) = {
+    let state_snapshot = {
         let mut inner = mgr.inner.lock().expect("island lock poisoned");
         inner.position = position.clone();
         inner.visibility = visibility.clone();
-        (inner.expanded, inner.state.clone())
+        inner.expanded = false;
+        inner.state.clone()
     };
     if position == "off" {
         if let Some(win) = app.get_webview_window("island") {
-            let _ = win.hide();
+            let _ = app.emit_to("island", "sarau://island-collapse", ());
+            let _ = app.run_on_main_thread(move || {
+                let _ = win.hide();
+            });
         }
         return;
     }
-    if ensure_island_window(&app).is_some() {
-        let (w, h) = if expanded {
-            (EXPANDED_W, EXPANDED_H)
-        } else {
-            (COLLAPSED_W, COLLAPSED_H)
-        };
-        position_island_window(&app, &position, w, h);
+    if ensure_island_window(&app, &position).is_some() {
+        position_island_window(&app, &position, COLLAPSED_W, COLLAPSED_H);
     }
-    sync_visibility(&app, &position, &visibility, &state_snapshot);
+    sync_visibility(&app, &mgr, &position, &visibility, &state_snapshot);
 }
 
 #[tauri::command]
@@ -209,7 +276,7 @@ pub fn broadcast_island_state(
         inner.state = state.clone();
         (inner.position.clone(), inner.visibility.clone())
     };
-    sync_visibility(&app, &position, &visibility, &state);
+    sync_visibility(&app, &mgr, &position, &visibility, &state);
     let _ = app.emit_to("island", "sarau://island-state", state);
 }
 

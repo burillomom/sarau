@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type MouseEvent } from "react";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import { ExternalLink, Music2, Pause, Play, SkipBack, SkipForward } from "lucide-react";
 import {
@@ -10,6 +10,7 @@ import {
 } from "../lib/tauriBridge";
 import { applyTint, type AccentTint } from "../lib/config";
 import { formatDuration } from "../lib/format";
+import { extractCoverPalette, loadCoverImage } from "../lib/storyCard";
 
 const DEFAULT_STATE: IslandStatePayload = {
   title: "Sarau",
@@ -24,10 +25,47 @@ const DEFAULT_STATE: IslandStatePayload = {
   tint: "brass",
 };
 
+const HOVER_OPEN_DELAY_MS = 70;
+const HOVER_CLOSE_DELAY_MS = 200;
+
 export function IslandApp() {
   const [state, setState] = useState<IslandStatePayload>(DEFAULT_STATE);
   const [expanded, setExpanded] = useState(false);
-  const leaveTimerRef = useRef<number | null>(null);
+  const [accentColor, setAccentColor] = useState<string | null>(null);
+  const openTimerRef = useRef<number | null>(null);
+  const closeTimerRef = useRef<number | null>(null);
+  const lastCoverRef = useRef<string | null>(null);
+
+  const clearTimers = useCallback(() => {
+    if (openTimerRef.current !== null) {
+      window.clearTimeout(openTimerRef.current);
+      openTimerRef.current = null;
+    }
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+  }, []);
+
+  const collapseNow = useCallback(() => {
+    clearTimers();
+    setExpanded((prev) => {
+      if (prev) {
+        setIslandExpanded(false);
+      }
+      return false;
+    });
+  }, [clearTimers]);
+
+  const expandNow = useCallback(() => {
+    clearTimers();
+    setExpanded((prev) => {
+      if (!prev) {
+        setIslandExpanded(true);
+      }
+      return true;
+    });
+  }, [clearTimers]);
 
   useEffect(() => {
     void getInitialIslandState().then((initial) => {
@@ -37,93 +75,165 @@ export function IslandApp() {
       }
     });
 
-    let unlisten: (() => void) | null = null;
+    let unlistenState: (() => void) | null = null;
+    let unlistenCollapse: (() => void) | null = null;
+
     void tauriListen<IslandStatePayload>("sarau://island-state", (payload) => {
       setState(payload);
       applyTint((payload.tint as AccentTint) || "brass");
     }).then((fn) => {
-      unlisten = fn;
+      unlistenState = fn;
     });
 
+    void tauriListen("sarau://island-collapse", () => {
+      collapseNow();
+    }).then((fn) => {
+      unlistenCollapse = fn;
+    });
+
+    const handleBlur = () => collapseNow();
+    const handleMouseLeave = () => collapseNow();
+    window.addEventListener("blur", handleBlur);
+    document.addEventListener("mouseleave", handleMouseLeave);
+
     return () => {
-      unlisten?.();
-      if (leaveTimerRef.current !== null) window.clearTimeout(leaveTimerRef.current);
+      unlistenState?.();
+      unlistenCollapse?.();
+      window.removeEventListener("blur", handleBlur);
+      document.removeEventListener("mouseleave", handleMouseLeave);
+      clearTimers();
     };
-  }, []);
+  }, [clearTimers, collapseNow]);
+
+  useEffect(() => {
+    if (state.coverUrl === lastCoverRef.current) return;
+    lastCoverRef.current = state.coverUrl;
+    if (!state.coverUrl) {
+      setAccentColor(null);
+      return;
+    }
+    let cancelled = false;
+    void loadCoverImage(state.coverUrl).then((img) => {
+      if (cancelled) return;
+      if (!img) {
+        setAccentColor(null);
+        return;
+      }
+      const { accent } = extractCoverPalette(img);
+      setAccentColor(`rgb(${accent.r}, ${accent.g}, ${accent.b})`);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [state.coverUrl]);
 
   const handleEnter = () => {
-    if (leaveTimerRef.current !== null) {
-      window.clearTimeout(leaveTimerRef.current);
-      leaveTimerRef.current = null;
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
     }
-    if (!expanded) {
+    if (expanded || openTimerRef.current !== null) return;
+    openTimerRef.current = window.setTimeout(() => {
+      openTimerRef.current = null;
       setExpanded(true);
       setIslandExpanded(true);
-    }
+    }, HOVER_OPEN_DELAY_MS);
   };
 
   const handleLeave = () => {
-    if (leaveTimerRef.current !== null) window.clearTimeout(leaveTimerRef.current);
-    leaveTimerRef.current = window.setTimeout(() => {
+    if (openTimerRef.current !== null) {
+      window.clearTimeout(openTimerRef.current);
+      openTimerRef.current = null;
+    }
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current);
+    }
+    closeTimerRef.current = window.setTimeout(() => {
+      closeTimerRef.current = null;
       setExpanded(false);
       setIslandExpanded(false);
-      leaveTimerRef.current = null;
-    }, 220);
+    }, HOVER_CLOSE_DELAY_MS);
+  };
+
+  const handleSeek = (e: MouseEvent<HTMLDivElement>) => {
+    if (state.durationMs <= 0) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const ratio = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
+    sendIslandCommand("seek", Math.round(ratio * state.durationMs));
   };
 
   const progress =
     state.durationMs > 0 ? Math.min(1, Math.max(0, state.positionMs / state.durationMs)) : 0;
 
+  const styleVars = (
+    accentColor ? { "--island-accent": accentColor } : {}
+  ) as CSSProperties;
+
   return (
     <MotionConfig reducedMotion="user">
       <div
-        className="flex h-screen w-screen items-start justify-center bg-transparent p-1 select-none"
-        onPointerEnter={handleEnter}
-        onPointerLeave={handleLeave}
+        className="flex h-screen w-screen items-start justify-center bg-transparent pt-[2px] select-none"
+        style={styleVars}
       >
         <motion.div
           layout
-          transition={{ type: "spring", stiffness: 460, damping: 34 }}
-          className={`relative overflow-hidden border border-white/12 bg-[#0d0d12]/92 text-ink shadow-[0_14px_38px_rgba(0,0,0,0.55)] backdrop-blur-xl ${
-            expanded ? "w-full rounded-2xl p-3" : "flex h-[36px] w-full items-center gap-2.5 rounded-full px-2.5"
+          onPointerEnter={handleEnter}
+          onPointerLeave={handleLeave}
+          onClick={!expanded ? expandNow : undefined}
+          transition={{ type: "spring", stiffness: 500, damping: 36 }}
+          className={`relative overflow-hidden border bg-[#09090d]/95 text-ink backdrop-blur-xl ${
+            expanded
+              ? "w-[356px] rounded-[22px] p-3 shadow-[0_18px_44px_rgba(0,0,0,0.62)]"
+              : "flex h-[30px] w-[136px] cursor-pointer items-center justify-between rounded-full px-[7px] shadow-[0_6px_18px_rgba(0,0,0,0.52)]"
           }`}
           style={{
-            borderColor: state.playing ? "color-mix(in oklch, var(--color-accent) 45%, transparent)" : undefined,
+            borderColor: state.playing
+              ? "color-mix(in oklch, var(--island-accent, var(--color-accent)) 38%, rgba(255,255,255,0.10))"
+              : "rgba(255,255,255,0.11)",
           }}
         >
           <AnimatePresence mode="wait" initial={false}>
             {!expanded ? (
               <motion.div
                 key="pill"
-                initial={{ opacity: 0, scale: 0.96 }}
+                initial={{ opacity: 0, scale: 0.92 }}
                 animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.96 }}
+                exit={{ opacity: 0, scale: 0.92 }}
                 transition={{ duration: 0.14 }}
-                className="flex w-full items-center gap-2.5"
-                data-tauri-drag-region
+                className="flex w-full items-center justify-between"
               >
-                {state.coverUrl ? (
-                  <img
-                    src={state.coverUrl}
-                    alt=""
-                    className="h-6 w-6 shrink-0 rounded-full object-cover"
-                    draggable={false}
-                  />
-                ) : (
-                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-accent-soft text-accent">
-                    <Music2 className="h-3 w-3" />
-                  </span>
-                )}
-                <span className="min-w-0 flex-1 truncate text-xs font-medium text-ink">
-                  {state.hasTrack ? state.title : "Sarau"}
-                </span>
+                <div className="relative flex h-5 w-5 shrink-0 items-center justify-center">
+                  {state.playing && (
+                    <span
+                      className="pointer-events-none absolute -inset-[3px] rounded-full opacity-45 blur-[5px]"
+                      style={{ backgroundColor: "var(--island-accent, var(--color-accent))" }}
+                    />
+                  )}
+                  {state.coverUrl ? (
+                    <img
+                      src={state.coverUrl}
+                      alt=""
+                      className="relative h-5 w-5 rounded-[6px] object-cover ring-1 ring-white/15"
+                      draggable={false}
+                    />
+                  ) : (
+                    <span className="relative flex h-5 w-5 items-center justify-center rounded-[6px] bg-white/10 text-[var(--island-accent,var(--color-accent))]">
+                      <Music2 className="h-3 w-3" />
+                    </span>
+                  )}
+                </div>
+
                 <span
-                  className={`flex items-end gap-[2px] ${state.playing ? "" : "eq-paused opacity-55"}`}
+                  className={`flex items-center gap-[3px] pr-1 ${
+                    state.playing ? "" : "island-wave-paused"
+                  }`}
                   aria-hidden="true"
                 >
-                  <span className="eq-bar !h-3 !w-[2px]" />
-                  <span className="eq-bar !h-3 !w-[2px]" />
-                  <span className="eq-bar !h-3 !w-[2px]" />
+                  <span className="island-wave-bar" />
+                  <span className="island-wave-bar" />
+                  <span className="island-wave-bar" />
+                  <span className="island-wave-bar" />
+                  <span className="island-wave-bar" />
                 </span>
               </motion.div>
             ) : (
@@ -139,7 +249,7 @@ export function IslandApp() {
                   <button
                     type="button"
                     onClick={() => sendIslandCommand("focus_main")}
-                    className="group relative h-14 w-14 shrink-0 overflow-hidden rounded-xl bg-surface-elevated"
+                    className="group relative h-[52px] w-[52px] shrink-0 overflow-hidden rounded-[12px] bg-surface-elevated ring-1 ring-white/12"
                     title="Abrir Sarau"
                   >
                     {state.coverUrl ? (
@@ -159,38 +269,42 @@ export function IslandApp() {
                     onClick={() => sendIslandCommand("focus_main")}
                     className="min-w-0 flex-1 text-left"
                   >
-                    <div className="truncate text-sm font-semibold text-ink">
+                    <div className="truncate text-[13px] font-semibold leading-tight text-ink">
                       {state.hasTrack ? state.title : "Nada tocando"}
                     </div>
-                    <div className="truncate text-xs text-ink-muted">
+                    <div className="truncate text-[11px] text-ink-muted">
                       {state.hasTrack ? state.artist : "Abra o Sarau para começar"}
                     </div>
                     {state.deviceName && (
-                      <div className="mt-0.5 truncate text-[10px] font-medium tracking-wide text-accent uppercase">
-                        {state.deviceName}
+                      <div
+                        className="mt-1 inline-flex max-w-full items-center truncate rounded-full bg-white/8 px-2 py-[1px] text-[9px] font-semibold tracking-wider uppercase"
+                        style={{ color: "var(--island-accent, var(--color-accent))" }}
+                      >
+                        <span className="truncate">{state.deviceName}</span>
                       </div>
                     )}
                   </button>
 
-                  <div className="flex shrink-0 items-center gap-1">
+                  <div className="flex shrink-0 items-center gap-0.5">
                     <button
                       type="button"
                       onClick={() => sendIslandCommand("previous")}
                       aria-label="Anterior"
                       className="btn-press rounded-full p-1.5 text-ink-muted hover:bg-white/10 hover:text-ink"
                     >
-                      <SkipBack className="h-4 w-4 fill-current" />
+                      <SkipBack className="h-3.5 w-3.5 fill-current" />
                     </button>
                     <button
                       type="button"
                       onClick={() => sendIslandCommand("toggle_play_pause")}
                       aria-label={state.playing ? "Pausar" : "Tocar"}
-                      className="btn-press flex h-9 w-9 items-center justify-center rounded-full bg-accent text-accent-ink hover:bg-accent-strong"
+                      className="btn-press flex h-8 w-8 items-center justify-center rounded-full text-black transition-transform hover:brightness-110"
+                      style={{ backgroundColor: "var(--island-accent, var(--color-accent))" }}
                     >
                       {state.playing ? (
-                        <Pause className="h-4 w-4 fill-current" />
+                        <Pause className="h-3.5 w-3.5 fill-current" />
                       ) : (
-                        <Play className="h-4 w-4 translate-x-0.5 fill-current" />
+                        <Play className="h-3.5 w-3.5 translate-x-[1px] fill-current" />
                       )}
                     </button>
                     <button
@@ -199,21 +313,34 @@ export function IslandApp() {
                       aria-label="Próxima"
                       className="btn-press rounded-full p-1.5 text-ink-muted hover:bg-white/10 hover:text-ink"
                     >
-                      <SkipForward className="h-4 w-4 fill-current" />
+                      <SkipForward className="h-3.5 w-3.5 fill-current" />
                     </button>
                   </div>
                 </div>
 
-                {/* Progress bar */}
+                {/* Clickable seek bar */}
                 <div className="flex items-center gap-2">
                   <span className="w-8 text-right font-mono text-[10px] text-ink-subtle tabular-nums">
                     {formatDuration(state.positionMs)}
                   </span>
-                  <div className="h-1 flex-1 overflow-hidden rounded-full bg-white/12">
-                    <div
-                      className="h-full origin-left rounded-full bg-accent transition-transform duration-200"
-                      style={{ transform: `scaleX(${progress})` }}
-                    />
+                  <div
+                    role="slider"
+                    aria-label="Progresso"
+                    aria-valuemin={0}
+                    aria-valuemax={Math.round(state.durationMs / 1000)}
+                    aria-valuenow={Math.round(state.positionMs / 1000)}
+                    onClick={handleSeek}
+                    className="group relative flex h-4 flex-1 cursor-pointer items-center"
+                  >
+                    <div className="h-1 w-full overflow-hidden rounded-full bg-white/14 transition-all group-hover:h-[5px]">
+                      <div
+                        className="h-full origin-left rounded-full transition-transform duration-200"
+                        style={{
+                          transform: `scaleX(${progress})`,
+                          backgroundColor: "var(--island-accent, var(--color-accent))",
+                        }}
+                      />
+                    </div>
                   </div>
                   <span className="w-8 font-mono text-[10px] text-ink-subtle tabular-nums">
                     {formatDuration(state.durationMs)}

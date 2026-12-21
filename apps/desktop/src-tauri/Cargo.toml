@@ -23,6 +23,13 @@ serde = { version = "1", features = ["derive"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 souvlaki = { version = "0.9", default-features = false, features = ["use_zbus"] }
+gtk = "0.19"
+gdk = "0.19"
+gdkwayland-sys = "0.19"
+glib = "0.22"
+wayland-client = { version = "0.31", features = ["system"] }
+wayland-sys = { version = "0.31", features = ["client"] }
+wayland-protocols-wlr = { version = "0.3", features = ["client"] }
 
 [target.'cfg(not(target_os = "linux"))'.dependencies]
 souvlaki = "0.9"
