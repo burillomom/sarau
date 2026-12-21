@@ -325,7 +325,15 @@ impl SlskdManager {
         } else {
             clean_album.as_str()
         };
-        let queries = {
+        let is_self_titled = !match_artist.is_empty()
+            && fold_search_text(match_artist) == fold_search_text(match_album);
+        let queries = if is_self_titled {
+            if let Some(y) = job.year {
+                vec![format!("{match_artist} {y}"), match_artist.to_owned()]
+            } else {
+                vec![match_artist.to_owned()]
+            }
+        } else {
             let q1 = format!("{match_artist} {match_album}").trim().to_owned();
             let mut list = vec![q1.clone()];
             if match_album.len() >= 4 && match_album.to_lowercase() != q1.to_lowercase() {
@@ -355,6 +363,7 @@ impl SlskdManager {
                         match_artist,
                         match_album,
                         expected_tracks,
+                        job.year,
                     );
                     info!(
                         job = %id,
@@ -975,6 +984,7 @@ pub struct RankedCandidate {
     pub tier: QualityTier,
     pub files: Vec<SlskdSearchFile>,
     pub exact_1644: bool,
+    pub year_match: bool,
     pub has_free_slot: bool,
     pub queue_length: u64,
     pub upload_speed: u64,
@@ -1130,24 +1140,178 @@ fn significant_words(raw: &str) -> Vec<String> {
         .collect()
 }
 
-fn path_matches_album(directory: &str, artist: &str, album: &str) -> bool {
+fn is_disc_or_format_subfolder(norm: &str) -> bool {
+    matches!(
+        norm,
+        "cd" | "cd1"
+            | "cd2"
+            | "cd3"
+            | "cd4"
+            | "cd5"
+            | "cd6"
+            | "cd7"
+            | "cd8"
+            | "cd9"
+            | "cd 1"
+            | "cd 2"
+            | "cd 3"
+            | "cd 4"
+            | "cd 5"
+            | "cd 6"
+            | "cd 7"
+            | "cd 8"
+            | "cd 9"
+            | "disc"
+            | "disc1"
+            | "disc2"
+            | "disc3"
+            | "disc4"
+            | "disc5"
+            | "disc6"
+            | "disc7"
+            | "disc8"
+            | "disc9"
+            | "disc 1"
+            | "disc 2"
+            | "disc 3"
+            | "disc 4"
+            | "disc 5"
+            | "disc 6"
+            | "disc 7"
+            | "disc 8"
+            | "disc 9"
+            | "flac"
+            | "mp3"
+            | "320"
+            | "16 44"
+            | "16bit"
+            | "web"
+            | "audio"
+            | "tracks"
+    )
+}
+
+fn effective_album_folder(directory: &str) -> &str {
+    let segs: Vec<&str> = directory
+        .split(['\\', '/'])
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .collect();
+    if segs.is_empty() {
+        return directory;
+    }
+    let last = segs[segs.len() - 1];
+    if segs.len() >= 2 && is_disc_or_format_subfolder(&fold_search_text(last)) {
+        segs[segs.len() - 2]
+    } else {
+        last
+    }
+}
+
+fn extract_years(text: &str) -> Vec<u32> {
+    text.split_whitespace()
+        .filter(|tok| tok.len() == 4 && tok.bytes().all(|b| b.is_ascii_digit()))
+        .filter_map(|tok| tok.parse::<u32>().ok())
+        .filter(|y| (1900..=2099).contains(y))
+        .collect()
+}
+
+fn path_matches_album(
+    directory: &str,
+    artist: &str,
+    album: &str,
+    expected_year: Option<u32>,
+) -> bool {
+    const SELF_TITLED_NOISE: &[&str] = &[
+        "flac",
+        "mp3",
+        "320",
+        "kbps",
+        "cd",
+        "cd1",
+        "cd2",
+        "disc",
+        "web",
+        "vinyl",
+        "lp",
+        "16",
+        "44",
+        "16bit",
+        "24bit",
+        "44khz",
+        "44100",
+        "48khz",
+        "deluxe",
+        "edition",
+        "remaster",
+        "remastered",
+        "expanded",
+        "special",
+        "bonus",
+        "self",
+        "titled",
+        "st",
+        "album",
+        "japan",
+        "jp",
+        "us",
+        "uk",
+        "eu",
+        "reissue",
+        "anniversary",
+        "explicit",
+        "clean",
+        "original",
+        "version",
+        "ripped",
+        "lossless",
+        "khz",
+        "bit",
+        "hi",
+        "res",
+        "complete",
+        "discography",
+    ];
+
     let norm_dir = fold_search_text(directory);
+    let norm_leaf = fold_search_text(effective_album_folder(directory));
     let album_words = significant_words(album);
     let artist_words = significant_words(artist);
+    let self_titled = !album_words.is_empty() && album_words == artist_words;
+
     if album_words.is_empty() {
         return !artist_words.is_empty() && artist_words.iter().any(|w| norm_dir.contains(w));
     }
     let album_hits = album_words
         .iter()
-        .filter(|w| norm_dir.contains(w.as_str()))
+        .filter(|w| norm_leaf.contains(w.as_str()))
         .count();
     let min_album_hits = if album_words.len() >= 3 { 2 } else { 1 };
     if album_hits < min_album_hits {
         return false;
     }
-    if album_words.len() == 1 && !artist_words.is_empty() {
+    if album_words.len() == 1 && !artist_words.is_empty() && !norm_dir.contains(&artist_words[0]) {
         return artist_words.iter().any(|w| norm_dir.contains(w.as_str()));
     }
+
+    if self_titled {
+        for tok in norm_leaf.split_whitespace() {
+            if tok.len() <= 1 || tok.bytes().all(|b| b.is_ascii_digit()) {
+                continue;
+            }
+            if artist_words.iter().any(|w| w == tok) || SELF_TITLED_NOISE.contains(&tok) {
+                continue;
+            }
+            return false;
+        }
+        if let Some(exp_year) = expected_year {
+            let years = extract_years(&norm_leaf);
+            if !years.is_empty() && years.iter().all(|&y| y.abs_diff(exp_year) > 1) {
+                return false;
+            }
+        }
+    }
+
     true
 }
 
@@ -1159,6 +1323,7 @@ pub fn rank_album_candidates(
     artist: &str,
     album: &str,
     mb_expected_tracks: Option<u32>,
+    expected_year: Option<u32>,
 ) -> Vec<RankedCandidate> {
     let mut grouped: HashMap<(String, String), (RankedCandidateInfo, Vec<SlskdSearchFile>)> =
         HashMap::new();
@@ -1179,7 +1344,7 @@ pub fn rank_album_candidates(
                 continue;
             }
             let dir = parent_directory(&file.filename);
-            if !path_matches_album(dir, artist, album) {
+            if !path_matches_album(dir, artist, album, expected_year) {
                 continue;
             }
             let key = (resp.username.clone(), dir.to_owned());
@@ -1252,12 +1417,19 @@ pub fn rank_album_candidates(
             continue;
         };
 
+        let year_match = expected_year.is_some_and(|y| {
+            extract_years(&fold_search_text(effective_album_folder(&directory)))
+                .iter()
+                .any(|&fy| fy.abs_diff(y) <= 1)
+        });
+
         ranked.push(RankedCandidate {
             username,
             directory,
             tier,
             files,
             exact_1644,
+            year_match,
             has_free_slot: info.has_free_slot,
             queue_length: info.queue_length,
             upload_speed: info.upload_speed,
@@ -1276,6 +1448,7 @@ pub fn rank_album_candidates(
                 }
                 None => b.files.len().cmp(&a.files.len()),
             })
+            .then_with(|| b.year_match.cmp(&a.year_match))
             .then_with(|| b.has_free_slot.cmp(&a.has_free_slot))
             .then_with(|| a.queue_length.cmp(&b.queue_length))
             .then_with(|| b.upload_speed.cmp(&a.upload_speed))
@@ -1419,7 +1592,8 @@ mod tests {
             },
         ];
 
-        let ranked = rank_album_candidates(&responses, "Incubus", "Morning View", Some(13));
+        let ranked =
+            rank_album_candidates(&responses, "Incubus", "Morning View", Some(13), Some(2001));
         assert_eq!(ranked.len(), 3);
         assert_eq!(ranked[0].username, "fast_flac");
         assert_eq!(ranked[0].tier, QualityTier::Flac1644);
@@ -1448,9 +1622,44 @@ mod tests {
                 None,
             ),
         }];
-        let ranked = rank_album_candidates(&responses, "Caetano Veloso", &clean, Some(7));
+        let ranked =
+            rank_album_candidates(&responses, "Caetano Veloso", &clean, Some(7), Some(1972));
         assert_eq!(ranked.len(), 1);
         assert_eq!(ranked[0].username, "mpb_peer");
+    }
+
+    #[test]
+    fn self_titled_rejects_other_albums_and_wrong_years() {
+        assert!(!path_matches_album(
+            "Music\\Evanescence\\Sanctuary (2026)",
+            "Evanescence",
+            "Evanescence",
+            Some(2011)
+        ));
+        assert!(!path_matches_album(
+            "Music\\Evanescence\\2003 - Fallen",
+            "Evanescence",
+            "Evanescence",
+            Some(2011)
+        ));
+        assert!(!path_matches_album(
+            "Music\\Evanescence\\Evanescence (2003)",
+            "Evanescence",
+            "Evanescence",
+            Some(2011)
+        ));
+        assert!(path_matches_album(
+            "Music\\Evanescence\\2011 - Evanescence [FLAC]",
+            "Evanescence",
+            "Evanescence",
+            Some(2011)
+        ));
+        assert!(path_matches_album(
+            "Music\\Evanescence\\Evanescence (Deluxe Edition)\\CD 1",
+            "Evanescence",
+            "Evanescence",
+            Some(2011)
+        ));
     }
 
     #[test]
