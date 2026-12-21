@@ -15,7 +15,8 @@ use futures_util::{SinkExt, StreamExt};
 use rand::seq::SliceRandom;
 use sarau_core::{
     Album, AlbumDetail, AlbumListKind, Artist, ClientCommand, ClientMessage, DeviceInfo, Genre,
-    HomeShelf, Lyrics, MixPlaylist, ServerMessage, SubsonicError, Track, PROTOCOL_VERSION,
+    HomeShelf, Lyrics, LyricsSearchResponse, MixPlaylist, ServerMessage, SubsonicError, Track,
+    PROTOCOL_VERSION,
 };
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
@@ -24,11 +25,12 @@ use tower_http::services::{ServeDir, ServeFile};
 use tower_http::trace::TraceLayer;
 use tracing::{debug, info, warn};
 
+use crate::album_meta::fetch_album_liner_notes;
 use crate::artist_meta::{fetch_artist_discography, format_album_audio_label};
 use crate::coordinator::now_ms;
 use crate::listenbrainz::ListenBrainzSaveRequest;
 use crate::party::{qr_matrix, qr_svg, render_guest_html};
-use crate::stats::parse_range;
+use crate::stats::{parse_month, parse_range};
 use crate::weather::{WeatherConfigResponse, WeatherCurrentResponse, WeatherLocation};
 use crate::AppState;
 
@@ -48,6 +50,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/library/mix", get(library_mix))
         .route("/api/library/albums", get(library_albums))
         .route("/api/library/albums/{id}", get(library_album_detail))
+        .route("/api/library/albums/{id}/notes", get(library_album_notes))
         .route("/api/library/artists", get(library_artists))
         .route("/api/library/artists/{id}", get(library_artist_detail))
         .route(
@@ -63,6 +66,12 @@ pub fn build_router(state: AppState) -> Router {
             post(library_star).delete(library_unstar),
         )
         .route("/api/library/search", get(library_search))
+        .route("/api/library/lyrics/search", get(library_lyrics_search))
+        .route("/api/library/lyrics/index", post(library_lyrics_index))
+        .route(
+            "/api/library/lyrics/index/status",
+            get(library_lyrics_index_status),
+        )
         .route("/api/library/lyrics/{id}", get(library_lyrics))
         .route("/api/library/scrobble/{id}", post(library_scrobble))
         .route("/api/weather/search", get(weather_search))
@@ -74,6 +83,7 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route("/api/weather/current", get(weather_current))
         .route("/api/stats", get(stats_get))
+        .route("/api/stats/months", get(stats_months))
         .route(
             "/api/listenbrainz/config",
             get(listenbrainz_get_config)
@@ -1233,6 +1243,30 @@ async fn library_album_detail(
     }
 }
 
+#[derive(Debug, Deserialize, Default)]
+struct AlbumNotesQuery {
+    lang: Option<String>,
+    token: Option<String>,
+}
+
+async fn library_album_notes(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Query(query): Query<AlbumNotesQuery>,
+) -> Response {
+    if let Err(resp) = check_auth(&state, &headers, query.token.as_deref()) {
+        return resp;
+    }
+    let detail = match state.subsonic.get_album(&id).await {
+        Ok(d) => d,
+        Err(err) => return map_subsonic_error(err),
+    };
+    let lang = query.lang.as_deref().unwrap_or("pt");
+    let notes = fetch_album_liner_notes(&state.store, &state.subsonic, &detail, lang).await;
+    Json(notes).into_response()
+}
+
 async fn library_artists(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -1494,6 +1528,63 @@ struct LyricsQuery {
     token: Option<String>,
 }
 
+#[derive(Debug, Deserialize)]
+struct LyricsSearchQuery {
+    q: Option<String>,
+    limit: Option<usize>,
+    token: Option<String>,
+}
+
+async fn library_lyrics_search(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<LyricsSearchQuery>,
+) -> Response {
+    if let Err(resp) = check_auth(&state, &headers, query.token.as_deref()) {
+        return resp;
+    }
+    let q = query.q.unwrap_or_default();
+    let trimmed = q.trim();
+    let limit = query.limit.unwrap_or(15).clamp(1, 50);
+    let indexed_count = state.store.count_lyrics_cache();
+    let hits = if trimmed.chars().count() < 2 {
+        Vec::new()
+    } else {
+        state.store.search_lyrics_cache(trimmed, limit)
+    };
+    Json(LyricsSearchResponse {
+        query: trimmed.to_owned(),
+        indexed_count,
+        hits,
+    })
+    .into_response()
+}
+
+async fn library_lyrics_index(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(auth): Query<AuthQuery>,
+) -> Response {
+    if let Err(resp) = check_auth(&state, &headers, auth.token.as_deref()) {
+        return resp;
+    }
+    let _started = state
+        .lyrics_indexer
+        .start_indexing(state.subsonic.clone(), state.store.clone());
+    Json(state.lyrics_indexer.status(&state.store)).into_response()
+}
+
+async fn library_lyrics_index_status(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(auth): Query<AuthQuery>,
+) -> Response {
+    if let Err(resp) = check_auth(&state, &headers, auth.token.as_deref()) {
+        return resp;
+    }
+    Json(state.lyrics_indexer.status(&state.store)).into_response()
+}
+
 async fn library_lyrics(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -1508,7 +1599,24 @@ async fn library_lyrics(
         .get_lyrics(&id, query.artist.as_deref(), query.title.as_deref())
         .await
     {
-        Ok(Some(lyrics)) => Json(lyrics).into_response(),
+        Ok(Some(lyrics)) => {
+            let state_clone = state.clone();
+            let track_id = id.clone();
+            let lyrics_clone = lyrics.clone();
+            tokio::spawn(async move {
+                let snap = state_clone.coordinator.snapshot();
+                let track = match snap.queue.into_iter().find(|t| t.id == track_id) {
+                    Some(t) => Some(t),
+                    None => state_clone.subsonic.get_song(&track_id).await.ok(),
+                };
+                if let Some(t) = track {
+                    state_clone
+                        .store
+                        .upsert_lyrics_cache(&t, &lyrics_clone, now_ms());
+                }
+            });
+            Json(lyrics).into_response()
+        }
         Ok(None) => Json(Lyrics::default()).into_response(),
         Err(err) => map_subsonic_error(err),
     }
@@ -1632,8 +1740,22 @@ async fn maybe_refill_radio(state: &AppState) {
 #[derive(Debug, Deserialize, Default)]
 struct StatsQuery {
     range: Option<String>,
+    month: Option<String>,
     tz_offset_min: Option<i32>,
     token: Option<String>,
+}
+
+async fn stats_months(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<StatsQuery>,
+) -> Response {
+    if let Err(resp) = check_auth(&state, &headers, query.token.as_deref()) {
+        return resp;
+    }
+    let tz = query.tz_offset_min.unwrap_or(0).clamp(-840, 840);
+    let months = state.store.available_stat_months(tz, now_ms());
+    Json(serde_json::json!({ "months": months })).into_response()
 }
 
 async fn stats_get(
@@ -1645,8 +1767,27 @@ async fn stats_get(
         return resp;
     }
     let tz = query.tz_offset_min.unwrap_or(0).clamp(-840, 840);
-    let (label, since_ms) = parse_range(query.range.as_deref(), now_ms(), tz);
-    match state.store.query_stats(label, since_ms, tz) {
+    let now = now_ms();
+    let res = if let Some(month_str) = query.month.as_deref().filter(|m| !m.trim().is_empty()) {
+        match parse_month(month_str, tz) {
+            Some((label, since, until)) => {
+                state
+                    .store
+                    .query_stats(&label, Some(since), Some(until), tz)
+            }
+            None => {
+                return (
+                    StatusCode::BAD_REQUEST,
+                    Json(serde_json::json!({ "error": "invalid month format, expected YYYY-MM" })),
+                )
+                    .into_response();
+            }
+        }
+    } else {
+        let (label, since_ms) = parse_range(query.range.as_deref(), now, tz);
+        state.store.query_stats(label, since_ms, None, tz)
+    };
+    match res {
         Ok(stats) => Json(stats).into_response(),
         Err(err) => (
             StatusCode::INTERNAL_SERVER_ERROR,

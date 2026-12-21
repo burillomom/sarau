@@ -209,10 +209,66 @@ data class LyricsLine(
 )
 
 @Serializable
+data class AlbumCredit(
+    val role: String = "",
+    val name: String = "",
+)
+
+@Serializable
+data class AlbumLinerNotes(
+    @SerialName("album_id") val albumId: String = "",
+    val notes: String? = null,
+    @SerialName("notes_source") val notesSource: String? = null,
+    val label: String? = null,
+    @SerialName("catalog_number") val catalogNumber: String? = null,
+    val country: String? = null,
+    @SerialName("release_date") val releaseDate: String? = null,
+    @SerialName("musicbrainz_id") val musicbrainzId: String? = null,
+    val credits: List<AlbumCredit> = emptyList(),
+)
+
+@Serializable
 data class Lyrics(
     val synced: Boolean = false,
     val lines: List<LyricsLine> = emptyList(),
     val source: String? = null,
+)
+
+@Serializable
+data class LyricsSearchHit(
+    @SerialName("track_id") val trackId: String,
+    val title: String,
+    val artist: String,
+    @SerialName("artist_id") val artistId: String? = null,
+    val album: String,
+    @SerialName("album_id") val albumId: String? = null,
+    @SerialName("cover_art_id") val coverArtId: String? = null,
+    @SerialName("matched_line") val matchedLine: String,
+    @SerialName("prev_line") val prevLine: String? = null,
+    @SerialName("next_line") val nextLine: String? = null,
+    val synced: Boolean = false,
+)
+
+@Serializable
+data class LyricsSearchResponse(
+    val query: String = "",
+    @SerialName("indexed_count") val indexedCount: Long = 0,
+    val hits: List<LyricsSearchHit> = emptyList(),
+)
+
+@Serializable
+data class LyricsIndexStatus(
+    val running: Boolean = false,
+    @SerialName("indexed_count") val indexedCount: Long = 0,
+    @SerialName("checked_count") val checkedCount: Long = 0,
+    @SerialName("total_albums") val totalAlbums: Long = 0,
+    @SerialName("processed_albums") val processedAlbums: Long = 0,
+    @SerialName("last_error") val lastError: String? = null,
+)
+
+@Serializable
+data class StatMonthsResponse(
+    val months: List<String> = emptyList(),
 )
 
 @Serializable

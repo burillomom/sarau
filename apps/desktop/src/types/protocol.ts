@@ -178,10 +178,56 @@ export interface LyricsLine {
   text: string;
 }
 
+export interface AlbumCredit {
+  role: string;
+  name: string;
+}
+
+export interface AlbumLinerNotes {
+  album_id: string;
+  notes?: string | null;
+  notes_source?: string | null;
+  label?: string | null;
+  catalog_number?: string | null;
+  country?: string | null;
+  release_date?: string | null;
+  musicbrainz_id?: string | null;
+  credits: AlbumCredit[];
+}
+
 export interface Lyrics {
   synced: boolean;
   lines: LyricsLine[];
   source: string | null;
+}
+
+export interface LyricsSearchHit {
+  track_id: string;
+  title: string;
+  artist: string;
+  artist_id?: string | null;
+  album: string;
+  album_id?: string | null;
+  cover_art_id?: string | null;
+  matched_line: string;
+  prev_line?: string | null;
+  next_line?: string | null;
+  synced: boolean;
+}
+
+export interface LyricsSearchResponse {
+  query: string;
+  indexed_count: number;
+  hits: LyricsSearchHit[];
+}
+
+export interface LyricsIndexStatus {
+  running: boolean;
+  indexed_count: number;
+  checked_count: number;
+  total_albums: number;
+  processed_albums: number;
+  last_error?: string | null;
 }
 
 export type RepeatMode = "off" | "all" | "one";

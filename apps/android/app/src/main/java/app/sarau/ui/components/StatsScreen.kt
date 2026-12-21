@@ -22,6 +22,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -33,11 +36,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -45,6 +50,8 @@ import androidx.compose.ui.unit.sp
 import app.sarau.model.ListeningStats
 import app.sarau.playback.SarauAppContainer
 import coil.compose.AsyncImage
+import kotlinx.coroutines.launch
+import java.util.Calendar
 
 private fun formatHoursMins(ms: Long): String {
     val totalMin = (ms / 60_000L).coerceAtLeast(0L)
@@ -61,18 +68,50 @@ fun StatsScreen(
     onBack: (() -> Unit)? = null,
 ) {
     val cfg = container.config.value
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val defaultMonth = remember {
+        val cal = Calendar.getInstance()
+        "%04d-%02d".format(cal.get(Calendar.YEAR), cal.get(Calendar.MONTH) + 1)
+    }
     var range by remember { mutableStateOf("30d") }
+    var months by remember { mutableStateOf(listOf(defaultMonth)) }
+    var selectedMonth by remember { mutableStateOf(defaultMonth) }
     var stats by remember { mutableStateOf<ListeningStats?>(null) }
+    var sharing by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(cfg.hubUrl, range) {
+    LaunchedEffect(cfg.hubUrl) {
+        runCatching { container.api.getStatsMonths(cfg) }
+            .onSuccess { list ->
+                if (list.isNotEmpty()) {
+                    months = list
+                    if (selectedMonth !in list) selectedMonth = list.first()
+                }
+            }
+    }
+
+    LaunchedEffect(cfg.hubUrl, range, selectedMonth) {
         error = null
-        runCatching { container.api.getStats(cfg, range) }
+        val apiRange = if (range == "month") "30d" else range
+        val monthParam = if (range == "month") selectedMonth else null
+        runCatching { container.api.getStats(cfg, apiRange, monthParam) }
             .onSuccess { stats = it }
             .onFailure { error = it.message }
     }
 
-    val ranges = listOf("7d" to "7 dias", "30d" to "30 dias", "year" to "Ano", "all" to "Tudo")
+    val ranges = listOf(
+        "7d" to "7 dias",
+        "30d" to "30 dias",
+        "month" to "Mensal",
+        "year" to "Ano",
+        "all" to "Tudo",
+    )
+    val periodLabel = if (range == "month") {
+        formatStatMonthLabel(selectedMonth)
+    } else {
+        ranges.firstOrNull { it.first == range }?.second ?: "30 dias"
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -105,13 +144,60 @@ fun StatsScreen(
         }
 
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ranges.forEach { (id, label) ->
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                itemsIndexed(ranges) { _, (id, label) ->
                     FilterChip(
                         selected = range == id,
                         onClick = { range = id },
                         label = { Text(label) },
                     )
+                }
+            }
+        }
+
+        if (range == "month" && months.isNotEmpty()) {
+            item {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    itemsIndexed(months) { _, mKey ->
+                        FilterChip(
+                            selected = selectedMonth == mKey,
+                            onClick = { selectedMonth = mKey },
+                            label = { Text(formatStatMonthLabel(mKey)) },
+                        )
+                    }
+                }
+            }
+        }
+
+        if (stats != null && stats!!.totalPlays > 0L) {
+            item {
+                Button(
+                    onClick = {
+                        val snap = stats ?: return@Button
+                        sharing = true
+                        scope.launch {
+                            runCatching {
+                                shareMonthlyWrappedCard(
+                                    context = context,
+                                    api = container.api,
+                                    config = cfg,
+                                    stats = snap,
+                                    periodLabel = periodLabel,
+                                    fileSuffix = if (range == "month") selectedMonth else range,
+                                )
+                            }.onFailure { error = it.message }
+                            sharing = false
+                        }
+                    },
+                    enabled = !sharing,
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                    ),
+                ) {
+                    Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(if (sharing) "Gerando card..." else "Compartilhar Card ($periodLabel)")
                 }
             }
         }

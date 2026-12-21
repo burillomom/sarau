@@ -111,6 +111,48 @@ pub fn parse_range(
     }
 }
 
+/// Formats the local calendar month key (`YYYY-MM`) for `now_ms`.
+pub fn current_month_key(now_ms: u64, tz_offset_min: i32) -> String {
+    const DAY_MS: i64 = 24 * 60 * 60 * 1000;
+    let local_ms = (now_ms as i64) - (tz_offset_min as i64 * 60_000);
+    let local_days = local_ms.div_euclid(DAY_MS);
+    let (year, month, _) = civil_from_days(local_days);
+    format!("{year:04}-{month:02}")
+}
+
+/// Converts an epoch millisecond timestamp to its local calendar month key (`YYYY-MM`).
+pub fn month_key_for_ms(ts_ms: u64, tz_offset_min: i32) -> String {
+    current_month_key(ts_ms, tz_offset_min)
+}
+
+/// Parses `YYYY-MM` into `(canonical_label, since_ms_inclusive, until_ms_exclusive)` in UTC epoch ms.
+pub fn parse_month(month: &str, tz_offset_min: i32) -> Option<(String, u64, u64)> {
+    const DAY_MS: i64 = 24 * 60 * 60 * 1000;
+    let trimmed = month.trim();
+    let (y_str, m_str) = trimmed.split_once('-')?;
+    if y_str.len() != 4 || m_str.len() != 2 {
+        return None;
+    }
+    let year: i64 = y_str.parse().ok()?;
+    let m: u32 = m_str.parse().ok()?;
+    if !(1970..=2200).contains(&year) || !(1..=12).contains(&m) {
+        return None;
+    }
+    let (next_year, next_m) = if m == 12 {
+        (year + 1, 1)
+    } else {
+        (year, m + 1)
+    };
+    let offset_ms = tz_offset_min as i64 * 60_000;
+    let start_ms = days_from_civil(year, m, 1) * DAY_MS + offset_ms;
+    let end_ms = days_from_civil(next_year, next_m, 1) * DAY_MS + offset_ms;
+    Some((
+        format!("{year:04}-{m:02}"),
+        start_ms.max(0) as u64,
+        end_ms.max(0) as u64,
+    ))
+}
+
 /// Howard Hinnant's civil-from-days algorithm (epoch 1970-01-01).
 fn civil_from_days(z: i64) -> (i64, u32, u32) {
     let z = z + 719_468;
@@ -133,4 +175,30 @@ fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
     let doy = (153 * mp + 2) / 5 + i64::from(d) - 1;
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
     era * 146_097 + doe - 719_468
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_month_bounds_with_timezone_and_year_rollover() {
+        // 2026-12 in UTC-3 (JS getTimezoneOffset = 180)
+        let (label, start, end) = parse_month("2026-12", 180).unwrap();
+        assert_eq!(label, "2026-12");
+        let day_ms = 24 * 60 * 60 * 1000u64;
+        assert_eq!(end - start, 31 * day_ms);
+        assert_eq!(month_key_for_ms(start, 180), "2026-12");
+        assert_eq!(month_key_for_ms(start - 1, 180), "2026-11");
+        assert_eq!(month_key_for_ms(end, 180), "2027-01");
+
+        // Feb leap year vs non-leap year
+        let (_, feb24_s, feb24_e) = parse_month("2024-02", 0).unwrap();
+        assert_eq!(feb24_e - feb24_s, 29 * day_ms);
+        let (_, feb25_s, feb25_e) = parse_month("2025-02", 0).unwrap();
+        assert_eq!(feb25_e - feb25_s, 28 * day_ms);
+
+        assert!(parse_month("2026-13", 0).is_none());
+        assert!(parse_month("bad", 0).is_none());
+    }
 }

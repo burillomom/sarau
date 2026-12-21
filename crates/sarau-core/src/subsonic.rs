@@ -7,8 +7,8 @@ use thiserror::Error;
 use url::Url;
 
 use crate::domain::{
-    Album, AlbumDetail, Artist, ArtistDetail, ArtistInfo, Genre, Lyrics, LyricsLine, Playlist,
-    PlaylistDetail, SearchResults, StarredItems, Track,
+    Album, AlbumDetail, AlbumInfo, Artist, ArtistDetail, ArtistInfo, Genre, Lyrics, LyricsLine,
+    Playlist, PlaylistDetail, SearchResults, StarredItems, Track,
 };
 
 const SUBSONIC_API_VERSION: &str = "1.16.1";
@@ -166,6 +166,31 @@ impl OpenSubsonicClient {
             starred: raw.starred.is_some(),
         };
         Ok(AlbumDetail { album, tracks })
+    }
+
+    pub async fn get_album_info2(&self, id: &str) -> Result<AlbumInfo, SubsonicError> {
+        let resp: AlbumInfo2Envelope = self.get_json("getAlbumInfo2", &[("id", id)]).await?;
+        let Some(raw) = resp.album_info else {
+            return Ok(AlbumInfo::default());
+        };
+        let notes = raw
+            .notes
+            .as_deref()
+            .map(clean_biography_html)
+            .filter(|s| !s.is_empty());
+        let musicbrainz_id = raw
+            .music_brainz_id
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty());
+        let last_fm_url = raw
+            .last_fm_url
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty());
+        Ok(AlbumInfo {
+            notes,
+            musicbrainz_id,
+            last_fm_url,
+        })
     }
 
     pub async fn get_artists(&self) -> Result<Vec<Artist>, SubsonicError> {
@@ -745,6 +770,20 @@ struct RawArtistsRoot {
 struct RawArtistIndex {
     #[serde(default)]
     artist: Vec<RawArtist>,
+}
+
+#[derive(Debug, Deserialize)]
+struct AlbumInfo2Envelope {
+    #[serde(rename = "albumInfo")]
+    album_info: Option<RawAlbumInfo2>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawAlbumInfo2 {
+    notes: Option<String>,
+    music_brainz_id: Option<String>,
+    last_fm_url: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]

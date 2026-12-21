@@ -229,14 +229,14 @@ jobs:
             docker pull ghcr.io/${{ github.repository_owner }}/sarau:${{ github.ref_name }}
             ```
 
-            ### Highlights in v0.5.0
-            - **Party Mode (QR Code)** — collaborative queue with scoped guest Web app across Desktop/Web, Phone, Tablet & Fire TV Visualizer
-            - **True Gapless Lossless Playback** — zero transcoding on Desktop/Web & Android (ExoPlayer)
-            - **Offline Downloads & Auto-Cache** — lossless album downloads + LRU queue prefetch + Android Auto offline fallback
-            - **Desktop Native OS Media Controls + Floating Dynamic Island** — MPRIS (Linux), SMTC (Windows), Now Playing (macOS) + hover-expanding always-on-top mini-player
-            - **Infinite Radio & Sleep Timer** — synced across all devices via Hub (`after_ms` & `end_of_album`)
-            - **Local Listening Stats ("Wrapped") + ListenBrainz / Maloja** — SQLite history, top albums/artists/genres, peak hour & device breakdown
-            - **Android Home Screen Widget** — cover art, transport controls & 1-tap quick device handoff
+            ### Highlights in v0.6.0
+            - **Monthly "Sarau Wrapped" Share Card** — `YYYY-MM` month selector + generated `1080×1600` PNG poster with dominant cover glow, KPIs, Top 5 Albums & Top 5 Artists (Download/Copy on Desktop & Web, native Share sheet on Android)
+            - **Vinyl-Sleeve Album Liner Notes** — editorial liner notes, record label, catalog number, country, release date & MusicBrainz credits (with Wikipedia fallback, cached 14 days in SQLite) across Desktop/Web, Phone, Tablet & Fire TV
+            - **Search by Lyrics ("aquela frase...")** — accent-insensitive SQLite lyrics cache (auto-populated on playback + polite background library indexer) with matched quote, context lines & 1-tap play across Desktop/Web & Android
+
+            ### Also from v0.5.x
+            - **Artist Overhaul & Album Format Badges** (`FLAC`, `FLAC 24-bit`, `MP3`, top tracks, bio, similar artists & MusicBrainz studio discography check)
+            - **Party Mode (QR Code)**, **True Gapless Lossless Playback**, **Offline Downloads**, **Desktop Native Media Controls + Floating Dynamic Island**, **Infinite Radio & Sleep Timer**, **Local Stats + ListenBrainz/Maloja**, **Android Home Screen Widget**
 
             ### Attached Binaries
             - **`sarau-desktop-windows-x64-setup-${{ github.ref_name }}.exe`** / **`.msi`** — Native Tauri v2 desktop installers for Windows (x64)

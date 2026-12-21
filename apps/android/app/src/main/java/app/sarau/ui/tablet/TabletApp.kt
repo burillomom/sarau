@@ -132,18 +132,24 @@ import app.sarau.connect.ConnectionState
 import app.sarau.data.SarauConfig
 import app.sarau.model.Album
 import app.sarau.model.AlbumDetail
+import app.sarau.model.AlbumLinerNotes
 import app.sarau.model.Artist
 import app.sarau.model.ArtistDetail
 import app.sarau.model.ClientCommand
 import app.sarau.model.Genre
 import app.sarau.model.HomeShelf
 import app.sarau.model.Lyrics
+import app.sarau.model.LyricsIndexStatus
+import app.sarau.model.LyricsSearchHit
+import app.sarau.model.LyricsSearchResponse
 import app.sarau.model.PlaybackStatus
 import app.sarau.model.RepeatMode
 import app.sarau.model.SearchResults
 import app.sarau.model.Track
 import app.sarau.playback.SarauAppContainer
+import app.sarau.ui.components.AlbumLinerNotesCard
 import app.sarau.ui.components.AudioVisualizerCanvas
+import app.sarau.ui.components.LyricsHitsSection
 import app.sarau.ui.components.MomentAmbientCorner
 import app.sarau.ui.components.ArtistBioCard
 import app.sarau.ui.components.ArtistMissingDiscographyRow
@@ -1217,32 +1223,100 @@ private fun TabletSearchView(
     onOpenArtist: (String) -> Unit,
 ) {
     val colors = LocalSarauColors.current
+    val scope = rememberCoroutineScope()
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<SearchResults?>(null) }
+    var lyricsRes by remember { mutableStateOf<LyricsSearchResponse?>(null) }
+    var indexStatus by remember { mutableStateOf<LyricsIndexStatus?>(null) }
+
+    LaunchedEffect(config.hubUrl) {
+        runCatching { container.api.getLyricsIndexStatus(config) }.onSuccess { indexStatus = it }
+    }
 
     LaunchedEffect(query) {
         val q = query.trim()
         if (q.length < 2) {
             results = null
+            lyricsRes = null
             return@LaunchedEffect
         }
         runCatching { container.api.search(config, q) }.onSuccess { results = it }
+        if (q.length >= 3) {
+            runCatching { container.api.searchLyrics(config, q, 12) }.onSuccess { lyricsRes = it }
+        } else {
+            lyricsRes = null
+        }
     }
 
+    val playLyricHit: (LyricsSearchHit) -> Unit = { hit ->
+        scope.launch {
+            val albumId = hit.albumId
+            if (!albumId.isNullOrBlank()) {
+                val detail = runCatching { container.api.getAlbumDetail(config, albumId) }.getOrNull()
+                val idx = detail?.tracks?.indexOfFirst { it.id == hit.trackId } ?: -1
+                if (detail != null && idx >= 0) {
+                    container.playTracks(detail.tracks, idx)
+                    return@launch
+                }
+            }
+            container.playTracks(
+                listOf(
+                    Track(
+                        id = hit.trackId,
+                        title = hit.title,
+                        artist = hit.artist,
+                        artistId = hit.artistId,
+                        album = hit.album,
+                        albumId = hit.albumId,
+                        coverArtId = hit.coverArtId,
+                    ),
+                ),
+                0,
+            )
+        }
+    }
+
+    val indexedCount = indexStatus?.indexedCount ?: lyricsRes?.indexedCount ?: 0L
+
     Column(modifier = Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 24.dp, vertical = 22.dp)) {
-        OutlinedTextField(
-            value = query,
-            onValueChange = { query = it },
-            placeholder = { Text("Artistas, álbuns ou faixas...", color = colors.inkSubtle) },
-            singleLine = true,
-            shape = RoundedCornerShape(14.dp),
-            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = colors.accent, unfocusedBorderColor = colors.border, focusedTextColor = colors.ink, unfocusedTextColor = colors.ink),
-            modifier = Modifier.fillMaxWidth().widthIn(max = 540.dp),
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                placeholder = { Text("Artistas, álbuns, faixas ou trechos de letra...", color = colors.inkSubtle) },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = colors.accent, unfocusedBorderColor = colors.border, focusedTextColor = colors.ink, unfocusedTextColor = colors.ink),
+                modifier = Modifier.weight(1f).widthIn(max = 540.dp),
+            )
+            Text(
+                text = if (indexStatus?.running == true) "Indexando ($indexedCount)" else "Indexar letras ($indexedCount)",
+                color = colors.accentStrong,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(colors.surfaceElevated)
+                    .border(1.dp, colors.border.copy(alpha = 0.4f), CircleShape)
+                    .clickable(enabled = indexStatus?.running != true) {
+                        scope.launch {
+                            runCatching { container.api.startLyricsIndex(config) }
+                                .onSuccess { indexStatus = it }
+                        }
+                    }
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+            )
+        }
         Spacer(Modifier.height(16.dp))
-        results?.let { data ->
+        val hits = lyricsRes?.hits.orEmpty()
+        if (results != null || hits.isNotEmpty()) {
+            val data = results
             LazyColumn(contentPadding = PaddingValues(bottom = 128.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                if (data.artists.isNotEmpty()) {
+                if (data != null && data.artists.isNotEmpty()) {
                     item {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(data.artists, key = { it.id }) { a ->
@@ -1256,11 +1330,23 @@ private fun TabletSearchView(
                         }
                     }
                 }
-                if (data.albums.isNotEmpty()) {
+                if (data != null && data.albums.isNotEmpty()) {
                     item { AlbumCarousel(stringResource(R.string.nav_albums), data.albums, container, config, onOpenAlbum) }
                 }
-                itemsIndexed(data.tracks, key = { idx, t -> "${t.id}-$idx" }) { idx, track ->
-                    TrackRowItem(track, idx, data.tracks, container)
+                if (hits.isNotEmpty()) {
+                    item {
+                        LyricsHitsSection(
+                            hits = hits,
+                            container = container,
+                            config = config,
+                            onPlayHit = playLyricHit,
+                        )
+                    }
+                }
+                if (data != null) {
+                    itemsIndexed(data.tracks, key = { idx, t -> "${t.id}-$idx" }) { idx, track ->
+                        TrackRowItem(track, idx, data.tracks, container)
+                    }
                 }
             }
         }
@@ -1281,6 +1367,7 @@ private fun TabletAlbumDetailView(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var detail by remember(id) { mutableStateOf<AlbumDetail?>(null) }
+    var linerNotes by remember(id) { mutableStateOf<AlbumLinerNotes?>(null) }
     var starred by remember(id) { mutableStateOf(false) }
     var loading by remember(id) { mutableStateOf(true) }
     var targetGlow by remember(id) { mutableStateOf(colors.accent) }
@@ -1292,6 +1379,7 @@ private fun TabletAlbumDetailView(
 
     LaunchedEffect(id) {
         loading = true
+        linerNotes = null
         runCatching { container.api.getAlbumDetail(config, id) }.onSuccess {
             detail = it
             starred = it.album.starred
@@ -1303,6 +1391,9 @@ private fun TabletAlbumDetailView(
             }
         }
         loading = false
+        val lang = java.util.Locale.getDefault().language.ifBlank { "pt" }
+        runCatching { container.api.getAlbumNotes(config, id, lang) }
+            .onSuccess { linerNotes = it }
     }
     LaunchedEffect(detail?.album?.coverArtId) {
         val coverId = detail?.album?.coverArtId ?: return@LaunchedEffect
@@ -1454,6 +1545,13 @@ private fun TabletAlbumDetailView(
                 itemsIndexed(d.tracks, key = { idx, t -> "${t.id}-$idx" }) { idx, track ->
                     TrackRowItem(track, idx, d.tracks, container)
                 }
+                linerNotes?.let { notes ->
+                    item {
+                        Box(modifier = Modifier.padding(top = 12.dp)) {
+                            AlbumLinerNotesCard(notes = notes)
+                        }
+                    }
+                }
             }
         }
     } else {
@@ -1465,6 +1563,13 @@ private fun TabletAlbumDetailView(
             item { heroBlock(Modifier.fillMaxWidth().padding(bottom = 18.dp)) }
             itemsIndexed(d.tracks, key = { idx, t -> "${t.id}-$idx" }) { idx, track ->
                 TrackRowItem(track, idx, d.tracks, container)
+            }
+            linerNotes?.let { notes ->
+                item {
+                    Box(modifier = Modifier.padding(top = 12.dp)) {
+                        AlbumLinerNotesCard(notes = notes)
+                    }
+                }
             }
         }
     }

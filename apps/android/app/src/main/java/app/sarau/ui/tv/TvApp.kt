@@ -98,6 +98,7 @@ import app.sarau.data.AccentTint
 import app.sarau.data.SarauConfig
 import app.sarau.model.Album
 import app.sarau.model.AlbumDetail
+import app.sarau.model.AlbumLinerNotes
 import app.sarau.model.Artist
 import app.sarau.model.ArtistDetail
 import app.sarau.model.ClientCommand
@@ -112,6 +113,7 @@ import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Celebration
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Radio
+import app.sarau.ui.components.AlbumLinerNotesCard
 import app.sarau.ui.components.AudioFormatBadge
 import app.sarau.ui.components.AudioVisualizerCanvas
 import app.sarau.ui.components.MomentAmbientCorner
@@ -1234,13 +1236,18 @@ private fun TvAlbumDetail(
     val colors = LocalSarauColors.current
     val scope = rememberCoroutineScope()
     var detail by remember(albumId) { mutableStateOf<AlbumDetail?>(null) }
+    var linerNotes by remember(albumId) { mutableStateOf<AlbumLinerNotes?>(null) }
     var starred by remember(albumId) { mutableStateOf(false) }
 
     LaunchedEffect(albumId) {
+        linerNotes = null
         runCatching { container.api.getAlbumDetail(config, albumId) }.onSuccess {
             detail = it
             starred = it.album.starred
         }
+        val lang = java.util.Locale.getDefault().language.ifBlank { "pt" }
+        runCatching { container.api.getAlbumNotes(config, albumId, lang) }
+            .onSuccess { linerNotes = it }
     }
 
     val d = detail
@@ -1392,6 +1399,13 @@ private fun TvAlbumDetail(
                     Text("${track.trackNumber ?: idx + 1}", color = colors.inkSubtle, fontSize = 14.sp, modifier = Modifier.width(30.dp))
                     Text(track.title, color = colors.ink, fontSize = 15.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(formatDuration(track.durationMs), color = colors.inkMuted, fontSize = 13.sp, fontFamily = FontFamily.Monospace)
+                }
+            }
+            linerNotes?.let { notes ->
+                item {
+                    Box(modifier = Modifier.padding(top = 14.dp)) {
+                        AlbumLinerNotesCard(notes = notes)
+                    }
                 }
             }
         }

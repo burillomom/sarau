@@ -1,19 +1,41 @@
 import { useEffect, useState } from "react";
 import { LayoutGroup, motion } from "motion/react";
-import { BarChart3, Clock, Disc3, Headphones, Mic2 } from "lucide-react";
-import { getStats } from "../lib/api";
+import {
+  BarChart3,
+  Clock,
+  Copy,
+  Disc3,
+  Download,
+  Headphones,
+  Mic2,
+  Share2,
+  X,
+} from "lucide-react";
+import { getStats, getStatsMonths } from "../lib/api";
+import {
+  copyWrappedPng,
+  downloadWrappedPng,
+  formatMonthLabel,
+  renderWrappedCardCanvas,
+} from "../lib/wrappedCard";
 import type { ListeningStats } from "../types/protocol";
 import { useSarauStore } from "../store/useSarauStore";
 import { Artwork } from "../components/Artwork";
 
-type StatsRange = "7d" | "30d" | "year" | "all";
+type StatsRange = "7d" | "30d" | "month" | "year" | "all";
 
 const RANGES: Array<{ id: StatsRange; label: string }> = [
   { id: "7d", label: "7 dias" },
   { id: "30d", label: "30 dias" },
+  { id: "month", label: "Mensal" },
   { id: "year", label: "Este ano" },
   { id: "all", label: "Tudo" },
 ];
+
+function currentMonthKeyLocal(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+}
 
 function formatHoursMinutes(ms: number): string {
   const totalMin = Math.floor(ms / 60_000);
@@ -28,15 +50,44 @@ export function StatsView() {
   const navigate = useSarauStore((s) => s.navigate);
 
   const [range, setRange] = useState<StatsRange>("30d");
+  const [months, setMonths] = useState<string[]>(() => [currentMonthKeyLocal()]);
+  const [selectedMonth, setSelectedMonth] = useState<string>(() => currentMonthKeyLocal());
   const [stats, setStats] = useState<ListeningStats | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  const [cardOpen, setCardOpen] = useState(false);
+  const [cardGenerating, setCardGenerating] = useState(false);
+  const [cardCanvas, setCardCanvas] = useState<HTMLCanvasElement | null>(null);
+  const [cardPreviewUrl, setCardPreviewUrl] = useState<string | null>(null);
+  const [cardStatus, setCardStatus] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    getStatsMonths(config)
+      .then((list) => {
+        if (!cancelled && list.length > 0) {
+          setMonths(list);
+          if (!list.includes(selectedMonth)) {
+            setSelectedMonth(list[0]);
+          }
+        }
+      })
+      .catch(() => {
+        // Keep current month fallback.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [config]);
 
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
     setError(null);
-    getStats(config, range)
+    const apiRange = range === "month" ? "30d" : range;
+    const monthParam = range === "month" ? selectedMonth : undefined;
+    getStats(config, apiRange, monthParam)
       .then((data) => {
         if (!cancelled) {
           setStats(data);
@@ -52,7 +103,45 @@ export function StatsView() {
     return () => {
       cancelled = true;
     };
-  }, [config, range]);
+  }, [config, range, selectedMonth]);
+
+  const activePeriodLabel =
+    range === "month"
+      ? formatMonthLabel(selectedMonth)
+      : RANGES.find((r) => r.id === range)?.label ?? "30 dias";
+
+  const handleOpenCard = async () => {
+    if (!stats || stats.total_plays === 0) return;
+    setCardOpen(true);
+    setCardGenerating(true);
+    setCardStatus(null);
+    try {
+      const canvas = await renderWrappedCardCanvas(config, stats, activePeriodLabel);
+      setCardCanvas(canvas);
+      setCardPreviewUrl(canvas.toDataURL("image/png"));
+    } catch (err) {
+      setCardStatus(err instanceof Error ? err.message : "Erro ao gerar card.");
+    } finally {
+      setCardGenerating(false);
+    }
+  };
+
+  const handleDownloadCard = async () => {
+    if (!cardCanvas) return;
+    const suffix = range === "month" ? selectedMonth : range;
+    await downloadWrappedPng(cardCanvas, `sarau-wrapped-${suffix}.png`);
+    setCardStatus("PNG salvo!");
+  };
+
+  const handleCopyCard = async () => {
+    if (!cardCanvas) return;
+    try {
+      const ok = await copyWrappedPng(cardCanvas);
+      setCardStatus(ok ? "Copiado para a área de transferência!" : "Use Baixar PNG neste navegador.");
+    } catch {
+      setCardStatus("Não foi possível copiar — use Baixar PNG.");
+    }
+  };
 
   const maxHour = Math.max(1, ...(stats?.by_hour.map((b) => b.plays) ?? [1]));
   const maxGenre = Math.max(1, ...(stats?.top_genres.map((g) => g.plays) ?? [1]));
@@ -70,32 +159,59 @@ export function StatsView() {
           </p>
         </div>
 
-        <LayoutGroup id="stats-range">
-          <div className="flex items-center gap-1 rounded-full border border-border bg-surface p-1">
-            {RANGES.map((opt) => {
-              const active = range === opt.id;
-              return (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => setRange(opt.id)}
-                  className={`btn-press relative rounded-full px-3 py-1 text-xs font-medium ${
-                    active ? "text-accent-ink" : "text-ink-muted hover:text-ink"
-                  }`}
-                >
-                  {active && (
-                    <motion.span
-                      layoutId="stats-range-pill"
-                      transition={{ type: "spring", stiffness: 500, damping: 36 }}
-                      className="pointer-events-none absolute inset-0 rounded-full bg-accent"
-                    />
-                  )}
-                  <span className="relative z-10">{opt.label}</span>
-                </button>
-              );
-            })}
-          </div>
-        </LayoutGroup>
+        <div className="flex flex-wrap items-center gap-2.5">
+          {range === "month" && (
+            <select
+              value={selectedMonth}
+              onChange={(e) => setSelectedMonth(e.target.value)}
+              aria-label="Selecionar mês"
+              className="rounded-full border border-border bg-surface px-3 py-1.5 text-xs font-medium text-ink"
+            >
+              {months.map((m) => (
+                <option key={m} value={m}>
+                  {formatMonthLabel(m)}
+                </option>
+              ))}
+            </select>
+          )}
+
+          <LayoutGroup id="stats-range">
+            <div className="flex items-center gap-1 rounded-full border border-border bg-surface p-1">
+              {RANGES.map((opt) => {
+                const active = range === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setRange(opt.id)}
+                    className={`btn-press relative rounded-full px-3 py-1 text-xs font-medium ${
+                      active ? "text-accent-ink" : "text-ink-muted hover:text-ink"
+                    }`}
+                  >
+                    {active && (
+                      <motion.span
+                        layoutId="stats-range-pill"
+                        transition={{ type: "spring", stiffness: 500, damping: 36 }}
+                        className="pointer-events-none absolute inset-0 rounded-full bg-accent"
+                      />
+                    )}
+                    <span className="relative z-10">{opt.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </LayoutGroup>
+
+          <button
+            type="button"
+            onClick={handleOpenCard}
+            disabled={!stats || stats.total_plays === 0}
+            className="btn-press inline-flex items-center gap-1.5 rounded-full bg-accent px-3.5 py-1.5 text-xs font-semibold text-accent-ink hover:bg-accent-strong disabled:opacity-40"
+          >
+            <Share2 className="h-3.5 w-3.5" />
+            <span>{range === "month" ? "Gerar Card Mensal" : "Gerar Card"}</span>
+          </button>
+        </div>
       </div>
 
       {error && (
@@ -323,6 +439,72 @@ export function StatsView() {
             </div>
           </>
         )
+      )}
+
+      {cardOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+          onClick={() => setCardOpen(false)}
+        >
+          <div
+            className="flex max-h-[92vh] w-full max-w-md flex-col gap-4 rounded-2xl border border-border bg-surface p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="text-base font-semibold text-ink">Sarau Wrapped</h2>
+                <p className="text-xs text-ink-muted">{activePeriodLabel} · 1080×1600 PNG</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCardOpen(false)}
+                aria-label="Fechar"
+                className="btn-press rounded-full p-1.5 text-ink-muted hover:bg-surface-hover hover:text-ink"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="flex min-h-64 flex-1 items-center justify-center overflow-hidden rounded-xl border border-border-subtle bg-bg">
+              {cardGenerating ? (
+                <div className="text-xs text-ink-muted">Renderizando card...</div>
+              ) : cardPreviewUrl ? (
+                <img
+                  src={cardPreviewUrl}
+                  alt={`Sarau Wrapped ${activePeriodLabel}`}
+                  className="max-h-[60vh] w-auto object-contain"
+                />
+              ) : (
+                <div className="text-xs text-danger">{cardStatus ?? "Falha ao renderizar."}</div>
+              )}
+            </div>
+
+            {cardStatus && cardPreviewUrl && (
+              <p className="text-center text-xs font-medium text-accent">{cardStatus}</p>
+            )}
+
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={handleDownloadCard}
+                disabled={!cardCanvas || cardGenerating}
+                className="btn-press inline-flex flex-1 items-center justify-center gap-2 rounded-full bg-accent px-4 py-2 text-xs font-semibold text-accent-ink hover:bg-accent-strong disabled:opacity-40"
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span>Baixar PNG</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleCopyCard}
+                disabled={!cardCanvas || cardGenerating}
+                className="btn-press inline-flex flex-1 items-center justify-center gap-2 rounded-full border border-border bg-surface-elevated px-4 py-2 text-xs font-medium text-ink hover:bg-surface-hover disabled:opacity-40"
+              >
+                <Copy className="h-3.5 w-3.5" />
+                <span>Copiar imagem</span>
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

@@ -1,3 +1,4 @@
+pub mod album_meta;
 pub mod alexa;
 pub mod alexa_auth;
 pub mod alexa_remote;
@@ -6,6 +7,7 @@ pub mod artist_meta;
 pub mod config;
 pub mod coordinator;
 pub mod listenbrainz;
+pub mod lyrics_index;
 pub mod party;
 pub mod routes;
 pub mod stats;
@@ -22,6 +24,7 @@ use crate::alexa_remote::AlexaRemoteConfig;
 use crate::config::HubConfig;
 use crate::coordinator::SessionCoordinator;
 use crate::listenbrainz::ListenBrainzService;
+use crate::lyrics_index::LyricsIndexer;
 use crate::party::PartyManager;
 use crate::store::SessionStore;
 use crate::weather::WeatherService;
@@ -36,6 +39,7 @@ pub struct AppState {
     pub weather: Arc<WeatherService>,
     pub party: Arc<PartyManager>,
     pub listenbrainz: Arc<ListenBrainzService>,
+    pub lyrics_indexer: Arc<LyricsIndexer>,
     pub auth_token: Option<String>,
     pub web_dir: Option<std::path::PathBuf>,
 }
@@ -69,6 +73,7 @@ pub fn build_app_state(
     let weather = Arc::new(WeatherService::new());
     let party = Arc::new(PartyManager::new(store.clone()));
     let listenbrainz = Arc::new(ListenBrainzService::new(store.clone()));
+    let lyrics_indexer = Arc::new(LyricsIndexer::new());
 
     Ok(AppState {
         coordinator,
@@ -79,6 +84,7 @@ pub fn build_app_state(
         weather,
         party,
         listenbrainz,
+        lyrics_indexer,
         auth_token: config.auth_token.clone(),
         web_dir: config.web_dir.clone(),
     })

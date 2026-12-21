@@ -1,6 +1,7 @@
 import type {
   Album,
   AlbumDetail,
+  AlbumLinerNotes,
   Artist,
   ArtistDetail,
   ArtistDiscographyCheck,
@@ -9,6 +10,8 @@ import type {
   ListenBrainzStatus,
   ListeningStats,
   Lyrics,
+  LyricsIndexStatus,
+  LyricsSearchResponse,
   MixPlaylist,
   PartyStatus,
   Playlist,
@@ -131,10 +134,22 @@ export function getCurrentWeather(config: SarauConfig): Promise<WeatherCurrentRe
 export function getStats(
   config: SarauConfig,
   range: "7d" | "30d" | "year" | "all",
+  month?: string,
 ): Promise<ListeningStats> {
   const tzOffsetMin = new Date().getTimezoneOffset();
   const params = new URLSearchParams({ range, tz_offset_min: String(tzOffsetMin) });
+  if (month) params.set("month", month);
   return fetchJson<ListeningStats>(config, `/api/stats?${params.toString()}`);
+}
+
+export async function getStatsMonths(config: SarauConfig): Promise<string[]> {
+  const tzOffsetMin = new Date().getTimezoneOffset();
+  const params = new URLSearchParams({ tz_offset_min: String(tzOffsetMin) });
+  const resp = await fetchJson<{ months: string[] }>(
+    config,
+    `/api/stats/months?${params.toString()}`,
+  );
+  return resp.months ?? [];
 }
 
 export function getListenBrainzConfig(config: SarauConfig): Promise<ListenBrainzStatus> {
@@ -190,6 +205,17 @@ export function getAlbumDetail(config: SarauConfig, id: string): Promise<AlbumDe
   return fetchJson<AlbumDetail>(config, `/api/library/albums/${encodeURIComponent(id)}`);
 }
 
+export function getAlbumNotes(
+  config: SarauConfig,
+  id: string,
+  lang = "pt",
+): Promise<AlbumLinerNotes> {
+  return fetchJson<AlbumLinerNotes>(
+    config,
+    `/api/library/albums/${encodeURIComponent(id)}/notes?lang=${encodeURIComponent(lang)}`,
+  );
+}
+
 export function getArtists(config: SarauConfig): Promise<Artist[]> {
   return fetchJson<Artist[]>(config, "/api/library/artists");
 }
@@ -234,6 +260,23 @@ export async function setStarred(config: SarauConfig, id: string, starred: boole
 
 export function searchLibrary(config: SarauConfig, query: string): Promise<SearchResults> {
   return fetchJson<SearchResults>(config, `/api/library/search?q=${encodeURIComponent(query)}`);
+}
+
+export function searchLyrics(
+  config: SarauConfig,
+  query: string,
+  limit = 15,
+): Promise<LyricsSearchResponse> {
+  const params = new URLSearchParams({ q: query, limit: String(limit) });
+  return fetchJson<LyricsSearchResponse>(config, `/api/library/lyrics/search?${params.toString()}`);
+}
+
+export function startLyricsIndex(config: SarauConfig): Promise<LyricsIndexStatus> {
+  return fetchJson<LyricsIndexStatus>(config, "/api/library/lyrics/index", { method: "POST" });
+}
+
+export function getLyricsIndexStatus(config: SarauConfig): Promise<LyricsIndexStatus> {
+  return fetchJson<LyricsIndexStatus>(config, "/api/library/lyrics/index/status");
 }
 
 export function getLyrics(

@@ -2,6 +2,7 @@ package app.sarau.data
 
 import app.sarau.model.Album
 import app.sarau.model.AlbumDetail
+import app.sarau.model.AlbumLinerNotes
 import app.sarau.model.AlexaAuthStartResponse
 import app.sarau.model.AlexaRemoteStatusResponse
 import app.sarau.model.Artist
@@ -13,6 +14,8 @@ import app.sarau.model.HomeShelf
 import app.sarau.model.ListenBrainzStatus
 import app.sarau.model.ListeningStats
 import app.sarau.model.Lyrics
+import app.sarau.model.LyricsIndexStatus
+import app.sarau.model.LyricsSearchResponse
 import app.sarau.model.MixPlaylist
 import app.sarau.model.PartyStatus
 import app.sarau.model.Playlist
@@ -20,6 +23,7 @@ import app.sarau.model.PlaylistDetail
 import app.sarau.model.QrMatrix
 import app.sarau.model.SearchResults
 import app.sarau.model.StarredItems
+import app.sarau.model.StatMonthsResponse
 import app.sarau.model.WeatherConfigResponse
 import app.sarau.model.WeatherCurrentResponse
 import app.sarau.model.WeatherLocation
@@ -117,9 +121,19 @@ class SarauApi(
     suspend fun getCurrentWeather(config: SarauConfig): WeatherCurrentResponse =
         getJson(config, "/api/weather/current")
 
-    suspend fun getStats(config: SarauConfig, range: String = "30d"): ListeningStats {
+    suspend fun getStats(
+        config: SarauConfig,
+        range: String = "30d",
+        month: String? = null,
+    ): ListeningStats {
         val tzOffsetMin = -java.util.TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 60_000
-        return getJson(config, "/api/stats?range=${enc(range)}&tz_offset_min=$tzOffsetMin")
+        val monthParam = if (!month.isNullOrBlank()) "&month=${enc(month)}" else ""
+        return getJson(config, "/api/stats?range=${enc(range)}&tz_offset_min=$tzOffsetMin$monthParam")
+    }
+
+    suspend fun getStatsMonths(config: SarauConfig): List<String> {
+        val tzOffsetMin = -java.util.TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 60_000
+        return getJson<StatMonthsResponse>(config, "/api/stats/months?tz_offset_min=$tzOffsetMin").months
     }
 
     suspend fun getPartyStatus(config: SarauConfig): PartyStatus =
@@ -243,6 +257,13 @@ class SarauApi(
     suspend fun getAlbumDetail(config: SarauConfig, id: String): AlbumDetail =
         getJson(config, "/api/library/albums/${enc(id)}")
 
+    suspend fun getAlbumNotes(
+        config: SarauConfig,
+        id: String,
+        lang: String = "pt",
+    ): AlbumLinerNotes =
+        getJson(config, "/api/library/albums/${enc(id)}/notes?lang=${enc(lang)}")
+
     suspend fun getArtists(config: SarauConfig): List<Artist> =
         getJson(config, "/api/library/artists")
 
@@ -267,6 +288,28 @@ class SarauApi(
 
     suspend fun search(config: SarauConfig, query: String): SearchResults =
         getJson(config, "/api/library/search?q=${enc(query)}")
+
+    suspend fun searchLyrics(
+        config: SarauConfig,
+        query: String,
+        limit: Int = 15,
+    ): LyricsSearchResponse =
+        getJson(config, "/api/library/lyrics/search?q=${enc(query)}&limit=$limit")
+
+    suspend fun getLyricsIndexStatus(config: SarauConfig): LyricsIndexStatus =
+        getJson(config, "/api/library/lyrics/index/status")
+
+    suspend fun startLyricsIndex(config: SarauConfig): LyricsIndexStatus = withContext(Dispatchers.IO) {
+        val req = Request.Builder()
+            .url("${config.hubUrl}/api/library/lyrics/index")
+            .withAuth(config)
+            .post("".toRequestBody("application/json".toMediaType()))
+            .build()
+        http.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) throw IllegalStateException("Hub retornou ${resp.code}")
+            json.decodeFromString(resp.body?.string().orEmpty())
+        }
+    }
 
     suspend fun getLyrics(config: SarauConfig, trackId: String, artist: String, title: String): Lyrics =
         getJson(config, "/api/library/lyrics/${enc(trackId)}?artist=${enc(artist)}&title=${enc(title)}")

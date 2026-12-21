@@ -4,10 +4,11 @@ use std::sync::{Arc, Mutex};
 
 use anyhow::{Context, Result};
 use rusqlite::{params, Connection, OptionalExtension};
-use sarau_core::{DeviceInfo, PersistedSession, Track};
+use sarau_core::{DeviceInfo, Lyrics, LyricsSearchHit, PersistedSession, Track};
 
 use crate::stats::{
-    HourBucket, ListeningStats, RecentPlay, StatAlbum, StatArtist, StatDevice, StatGenre, StatTrack,
+    current_month_key, month_key_for_ms, HourBucket, ListeningStats, RecentPlay, StatAlbum,
+    StatArtist, StatDevice, StatGenre, StatTrack,
 };
 
 #[derive(Clone)]
@@ -73,7 +74,26 @@ impl SessionStore {
                 artist_id TEXT PRIMARY KEY,
                 payload TEXT NOT NULL,
                 updated_at_ms INTEGER NOT NULL
-            );",
+            );
+            CREATE TABLE IF NOT EXISTS album_notes_cache (
+                album_id TEXT PRIMARY KEY,
+                payload TEXT NOT NULL,
+                updated_at_ms INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS lyrics_cache (
+                track_id TEXT PRIMARY KEY,
+                title TEXT NOT NULL,
+                artist TEXT NOT NULL,
+                artist_id TEXT,
+                album TEXT NOT NULL,
+                album_id TEXT,
+                cover_art_id TEXT,
+                synced INTEGER NOT NULL DEFAULT 0,
+                plain_text TEXT NOT NULL,
+                search_text TEXT NOT NULL,
+                updated_at_ms INTEGER NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_lyrics_cache_updated ON lyrics_cache(updated_at_ms);",
         )?;
         Ok(Self {
             conn: Arc::new(Mutex::new(conn)),
@@ -219,6 +239,204 @@ impl SessionStore {
         );
     }
 
+    pub fn get_album_notes_cache(
+        &self,
+        cache_key: &str,
+        now_ms: u64,
+        max_age_ms: u64,
+    ) -> Option<String> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let row: Option<(String, i64)> = conn
+            .query_row(
+                "SELECT payload, updated_at_ms FROM album_notes_cache WHERE album_id = ?1",
+                params![cache_key],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()
+            .ok()
+            .flatten();
+        row.and_then(|(payload, updated_at)| {
+            let age = now_ms.saturating_sub(updated_at.max(0) as u64);
+            if age <= max_age_ms {
+                Some(payload)
+            } else {
+                None
+            }
+        })
+    }
+
+    pub fn save_album_notes_cache(&self, cache_key: &str, payload: &str, updated_at_ms: u64) {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let _ = conn.execute(
+            "INSERT INTO album_notes_cache (album_id, payload, updated_at_ms)
+             VALUES (?1, ?2, ?3)
+             ON CONFLICT(album_id) DO UPDATE SET
+               payload = excluded.payload,
+               updated_at_ms = excluded.updated_at_ms",
+            params![cache_key, payload, updated_at_ms as i64],
+        );
+    }
+
+    pub fn has_lyrics_cache(&self, track_id: &str) -> bool {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        conn.query_row(
+            "SELECT 1 FROM lyrics_cache WHERE track_id = ?1",
+            params![track_id],
+            |_| Ok(true),
+        )
+        .optional()
+        .ok()
+        .flatten()
+        .unwrap_or(false)
+    }
+
+    pub fn count_lyrics_cache(&self) -> u64 {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        conn.query_row(
+            "SELECT COUNT(*) FROM lyrics_cache WHERE plain_text != ''",
+            [],
+            |r| r.get::<_, i64>(0),
+        )
+        .unwrap_or(0)
+        .max(0) as u64
+    }
+
+    pub fn upsert_lyrics_cache(&self, track: &Track, lyrics: &Lyrics, updated_at_ms: u64) {
+        let lines: Vec<&str> = lyrics
+            .lines
+            .iter()
+            .map(|l| l.text.trim())
+            .filter(|t| !t.is_empty())
+            .collect();
+        let plain_text = lines.join("\n");
+        let search_text = if plain_text.is_empty() {
+            String::new()
+        } else {
+            fold_search_text(&plain_text)
+        };
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let _ = conn.execute(
+            "INSERT INTO lyrics_cache (
+                track_id, title, artist, artist_id, album, album_id, cover_art_id,
+                synced, plain_text, search_text, updated_at_ms
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+             ON CONFLICT(track_id) DO UPDATE SET
+               title = excluded.title,
+               artist = excluded.artist,
+               artist_id = excluded.artist_id,
+               album = excluded.album,
+               album_id = excluded.album_id,
+               cover_art_id = excluded.cover_art_id,
+               synced = excluded.synced,
+               plain_text = excluded.plain_text,
+               search_text = excluded.search_text,
+               updated_at_ms = excluded.updated_at_ms",
+            params![
+                track.id,
+                track.title,
+                track.artist,
+                track.artist_id,
+                track.album,
+                track.album_id,
+                track.cover_art_id,
+                i64::from(lyrics.synced),
+                plain_text,
+                search_text,
+                updated_at_ms as i64,
+            ],
+        );
+    }
+
+    pub fn search_lyrics_cache(&self, query: &str, limit: usize) -> Vec<LyricsSearchHit> {
+        let folded_q = fold_search_text(query);
+        if folded_q.chars().count() < 2 {
+            return Vec::new();
+        }
+        let pattern = format!("%{}%", escape_like(&folded_q));
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let Ok(mut stmt) = conn.prepare(
+            "SELECT track_id, title, artist, artist_id, album, album_id, cover_art_id,
+                    synced, plain_text
+             FROM lyrics_cache
+             WHERE plain_text != '' AND search_text LIKE ?1 ESCAPE '\\'
+             ORDER BY updated_at_ms DESC
+             LIMIT ?2",
+        ) else {
+            return Vec::new();
+        };
+        let rows = match stmt.query_map(params![pattern, (limit.max(1) * 3) as i64], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, Option<String>>(3)?,
+                r.get::<_, String>(4)?,
+                r.get::<_, Option<String>>(5)?,
+                r.get::<_, Option<String>>(6)?,
+                r.get::<_, i64>(7)? != 0,
+                r.get::<_, String>(8)?,
+            ))
+        }) {
+            Ok(iter) => iter.flatten().collect::<Vec<_>>(),
+            Err(_) => return Vec::new(),
+        };
+
+        let mut hits = Vec::new();
+        for (
+            track_id,
+            title,
+            artist,
+            artist_id,
+            album,
+            album_id,
+            cover_art_id,
+            synced,
+            plain_text,
+        ) in rows
+        {
+            let lines: Vec<&str> = plain_text.lines().collect();
+            let Some((matched_line, prev_line, next_line)) = find_matching_line(&lines, &folded_q)
+            else {
+                continue;
+            };
+            hits.push(LyricsSearchHit {
+                track_id,
+                title,
+                artist,
+                artist_id,
+                album,
+                album_id,
+                cover_art_id,
+                matched_line,
+                prev_line,
+                next_line,
+                synced,
+            });
+            if hits.len() >= limit {
+                break;
+            }
+        }
+        hits
+    }
+
+    pub fn available_stat_months(&self, tz_offset_min: i32, now_ms: u64) -> Vec<String> {
+        let mut months = HashSet::new();
+        months.insert(current_month_key(now_ms, tz_offset_min));
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        if let Ok(mut stmt) = conn.prepare("SELECT played_at_ms FROM play_history") {
+            if let Ok(rows) = stmt.query_map([], |r| r.get::<_, i64>(0)) {
+                for ts in rows.flatten() {
+                    if ts >= 0 {
+                        months.insert(month_key_for_ms(ts as u64, tz_offset_min));
+                    }
+                }
+            }
+        }
+        let mut sorted: Vec<String> = months.into_iter().collect();
+        sorted.sort_by(|a, b| b.cmp(a));
+        sorted
+    }
+
     pub fn top_track_counts_for_artist(&self, artist_name: &str) -> HashMap<String, u64> {
         let mut out = HashMap::new();
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
@@ -312,15 +530,17 @@ impl SessionStore {
         &self,
         range_label: &str,
         since_ms: Option<u64>,
+        until_ms: Option<u64>,
         tz_offset_min: i32,
     ) -> Result<ListeningStats> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let min_ts = since_ms.unwrap_or(0) as i64;
+        let max_ts = until_ms.map(|u| u as i64).unwrap_or(i64::MAX);
         let mut stmt = conn.prepare(
             "SELECT track_id, title, artist, artist_id, album, album_id, cover_art_id, genre,
                     listened_ms, device_id, device_name, device_kind, played_at_ms
              FROM play_history
-             WHERE played_at_ms >= ?1
+             WHERE played_at_ms >= ?1 AND played_at_ms < ?2
              ORDER BY played_at_ms DESC",
         )?;
 
@@ -341,7 +561,7 @@ impl SessionStore {
         }
 
         let rows = stmt
-            .query_map(params![min_ts], |r| {
+            .query_map(params![min_ts, max_ts], |r| {
                 Ok(Row {
                     track_id: r.get(0)?,
                     title: r.get(1)?,
@@ -558,6 +778,69 @@ impl SessionStore {
     }
 }
 
+/// Folds accents/diacritics and case for accent-insensitive search matching.
+pub fn fold_search_text(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for ch in raw.chars().flat_map(char::to_lowercase) {
+        let mapped = match ch {
+            'á' | 'à' | 'â' | 'ã' | 'ä' | 'å' => 'a',
+            'é' | 'è' | 'ê' | 'ë' => 'e',
+            'í' | 'ì' | 'î' | 'ï' => 'i',
+            'ó' | 'ò' | 'ô' | 'õ' | 'ö' => 'o',
+            'ú' | 'ù' | 'û' | 'ü' => 'u',
+            'ç' => 'c',
+            'ñ' => 'n',
+            'ý' | 'ÿ' => 'y',
+            c if c.is_alphanumeric() => c,
+            c if c.is_whitespace() => ' ',
+            _ => ' ',
+        };
+        if mapped == ' ' && (out.is_empty() || out.ends_with(' ')) {
+            continue;
+        }
+        out.push(mapped);
+    }
+    out.trim().to_owned()
+}
+
+fn escape_like(s: &str) -> String {
+    s.replace('\\', "\\\\")
+        .replace('%', "\\%")
+        .replace('_', "\\_")
+}
+
+fn find_matching_line(
+    lines: &[&str],
+    folded_query: &str,
+) -> Option<(String, Option<String>, Option<String>)> {
+    if folded_query.is_empty() {
+        return None;
+    }
+    for (idx, line) in lines.iter().enumerate() {
+        if fold_search_text(line).contains(folded_query) {
+            let prev = idx
+                .checked_sub(1)
+                .and_then(|i| lines.get(i))
+                .map(|s| (*s).to_owned());
+            let next = lines.get(idx + 1).map(|s| (*s).to_owned());
+            return Some(((*line).to_owned(), prev, next));
+        }
+    }
+    // Fallback for multi-line phrase matches (query spanning consecutive lines).
+    for idx in 0..lines.len().saturating_sub(1) {
+        let combined = format!("{} {}", lines[idx], lines[idx + 1]);
+        if fold_search_text(&combined).contains(folded_query) {
+            let prev = idx
+                .checked_sub(1)
+                .and_then(|i| lines.get(i))
+                .map(|s| (*s).to_owned());
+            let next = lines.get(idx + 2).map(|s| (*s).to_owned());
+            return Some((format!("{} / {}", lines[idx], lines[idx + 1]), prev, next));
+        }
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -615,7 +898,7 @@ mod tests {
             .record_play(&t2, 120_000, Some(&dev), 1_200_000)
             .unwrap());
 
-        let stats = store.query_stats("all", None, 0).unwrap();
+        let stats = store.query_stats("all", None, None, 0).unwrap();
         assert_eq!(stats.total_plays, 3);
         assert_eq!(stats.total_listened_ms, 480_000);
         assert_eq!(stats.unique_tracks, 2);
@@ -624,5 +907,80 @@ mod tests {
         assert_eq!(stats.top_albums[0].plays, 3);
         assert_eq!(stats.top_genres[0].genre, "Rock");
         assert_eq!(stats.by_device[0].device_name, "Fedora");
+    }
+
+    #[test]
+    fn monthly_stats_filters_bounds_and_lists_months() {
+        let store = SessionStore::in_memory().unwrap();
+        let t1 = sample_track("t1", "alb1", "Los Hermanos", "MPB");
+        let t2 = sample_track("t2", "alb2", "Incubus", "Rock");
+        let (_, nov_start, nov_end) = crate::stats::parse_month("2026-11", 0).unwrap();
+        let (_, dec_start, dec_end) = crate::stats::parse_month("2026-12", 0).unwrap();
+
+        store
+            .record_play(&t1, 180_000, None, nov_start + 3_600_000)
+            .unwrap();
+        store
+            .record_play(&t2, 200_000, None, dec_start + 3_600_000)
+            .unwrap();
+
+        let nov = store
+            .query_stats("2026-11", Some(nov_start), Some(nov_end), 0)
+            .unwrap();
+        assert_eq!(nov.total_plays, 1);
+        assert_eq!(nov.top_artists[0].artist, "Los Hermanos");
+
+        let dec = store
+            .query_stats("2026-12", Some(dec_start), Some(dec_end), 0)
+            .unwrap();
+        assert_eq!(dec.total_plays, 1);
+        assert_eq!(dec.top_artists[0].artist, "Incubus");
+
+        let months = store.available_stat_months(0, dec_start + 10_000);
+        assert_eq!(months, vec!["2026-12", "2026-11"]);
+    }
+
+    #[test]
+    fn lyrics_cache_search_is_accent_insensitive_and_returns_context() {
+        let store = SessionStore::in_memory().unwrap();
+        let track = sample_track("t-lyr", "alb-v", "Los Hermanos", "MPB");
+        let lyrics = Lyrics {
+            synced: true,
+            source: Some("embedded".into()),
+            lines: vec![
+                sarau_core::LyricsLine {
+                    start_ms: Some(0),
+                    text: "Quando o sol se esconder".into(),
+                },
+                sarau_core::LyricsLine {
+                    start_ms: Some(4000),
+                    text: "Meu coração vai te encontrar".into(),
+                },
+                sarau_core::LyricsLine {
+                    start_ms: Some(8000),
+                    text: "Na curva calma da manhã".into(),
+                },
+            ],
+        };
+        store.upsert_lyrics_cache(&track, &lyrics, 12345);
+        assert!(store.has_lyrics_cache("t-lyr"));
+        assert_eq!(store.count_lyrics_cache(), 1);
+
+        let hits = store.search_lyrics_cache("coracao", 10);
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].track_id, "t-lyr");
+        assert_eq!(hits[0].matched_line, "Meu coração vai te encontrar");
+        assert_eq!(
+            hits[0].prev_line.as_deref(),
+            Some("Quando o sol se esconder")
+        );
+        assert_eq!(
+            hits[0].next_line.as_deref(),
+            Some("Na curva calma da manhã")
+        );
+
+        // Multi-line phrase matching works too.
+        let hits2 = store.search_lyrics_cache("CORAÇÃO VAI", 10);
+        assert_eq!(hits2.len(), 1);
     }
 }

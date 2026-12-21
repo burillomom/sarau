@@ -6,6 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -22,7 +24,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.FormatQuote
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -38,13 +42,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.sarau.data.SarauConfig
+import app.sarau.model.AlbumLinerNotes
 import app.sarau.model.Artist
+import app.sarau.model.LyricsSearchHit
 import app.sarau.model.MissingAlbum
 import app.sarau.model.Track
 import app.sarau.playback.SarauAppContainer
@@ -415,6 +422,212 @@ fun ArtistSimilarRow(
                         overflow = TextOverflow.Ellipsis,
                         textAlign = TextAlign.Center,
                     )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun AlbumLinerNotesCard(
+    notes: AlbumLinerNotes,
+    modifier: Modifier = Modifier,
+) {
+    val hasContent = !notes.notes.isNullOrBlank() ||
+        !notes.label.isNullOrBlank() ||
+        !notes.catalogNumber.isNullOrBlank() ||
+        notes.credits.isNotEmpty()
+    if (!hasContent) return
+
+    val colors = LocalSarauColors.current
+    var expanded by remember(notes.albumId) { mutableStateOf(false) }
+    val catalogLine = listOfNotNull(
+        notes.label?.takeIf { it.isNotBlank() },
+        notes.catalogNumber?.takeIf { it.isNotBlank() }?.let { "CAT $it" },
+        notes.country?.takeIf { it.isNotBlank() },
+        notes.releaseDate?.takeIf { it.isNotBlank() },
+    ).joinToString(" · ")
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(colors.surface.copy(alpha = 0.85f))
+            .border(1.dp, Color(0x28F5D49A), RoundedCornerShape(18.dp))
+            .clickable { if (!notes.notes.isNullOrBlank()) expanded = !expanded }
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "ENCARTE & FICHA TÉCNICA",
+                fontFamily = FontFamily.Monospace,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.2.sp,
+                color = colors.accentStrong,
+            )
+            Icon(
+                Icons.Rounded.Album,
+                contentDescription = null,
+                tint = colors.inkSubtle,
+                modifier = Modifier.size(16.dp),
+            )
+        }
+        if (catalogLine.isNotEmpty()) {
+            Text(
+                text = catalogLine,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 11.sp,
+                color = colors.inkSubtle,
+            )
+        }
+        notes.notes?.takeIf { it.isNotBlank() }?.let { body ->
+            Text(
+                text = body,
+                color = colors.inkMuted,
+                fontFamily = FontFamily.Serif,
+                fontSize = 13.sp,
+                lineHeight = 20.sp,
+                maxLines = if (expanded) Int.MAX_VALUE else 4,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (body.length > 220) {
+                Text(
+                    text = if (expanded) "Mostrar menos" else "Ler encarte completo",
+                    color = colors.accentStrong,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        }
+        if (notes.credits.isNotEmpty()) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                notes.credits.forEach { credit ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(colors.bg.copy(alpha = 0.6f))
+                            .border(0.75.dp, colors.border.copy(alpha = 0.4f), CircleShape)
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                    ) {
+                        Text(
+                            text = credit.role.uppercase(),
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 9.sp,
+                            color = colors.inkSubtle,
+                        )
+                        Text(
+                            text = credit.name,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = colors.ink,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun LyricsHitsSection(
+    hits: List<LyricsSearchHit>,
+    container: SarauAppContainer,
+    config: SarauConfig,
+    onPlayHit: (LyricsSearchHit) -> Unit,
+) {
+    if (hits.isEmpty()) return
+    val colors = LocalSarauColors.current
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(
+                Icons.Rounded.FormatQuote,
+                contentDescription = null,
+                tint = colors.accentStrong,
+                modifier = Modifier.size(18.dp),
+            )
+            Text(
+                text = "Nas letras",
+                color = colors.ink,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+        hits.forEach { hit ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(colors.surface.copy(alpha = 0.85f))
+                    .border(1.dp, colors.border.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                    .clickable { onPlayHit(hit) }
+                    .padding(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(colors.surfaceElevated),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    AsyncImage(
+                        model = container.api.coverUrl(config, hit.coverArtId, 120),
+                        contentDescription = hit.album,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    Icon(
+                        Icons.Rounded.PlayArrow,
+                        contentDescription = null,
+                        tint = Color.White.copy(alpha = 0.85f),
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "${hit.title} · ${hit.artist}",
+                        color = colors.ink,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = "“${hit.matchedLine}”",
+                        color = colors.accentStrong,
+                        fontFamily = FontFamily.Serif,
+                        fontStyle = FontStyle.Italic,
+                        fontSize = 13.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    val ctx = listOfNotNull(hit.prevLine, hit.nextLine).joinToString(" · ")
+                    if (ctx.isNotBlank()) {
+                        Text(
+                            text = ctx,
+                            color = colors.inkSubtle,
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
         }

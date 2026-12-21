@@ -213,10 +213,85 @@ pub struct LyricsLine {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AlbumInfo {
+    #[serde(default)]
+    pub notes: Option<String>,
+    #[serde(default)]
+    pub musicbrainz_id: Option<String>,
+    #[serde(default)]
+    pub last_fm_url: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AlbumCredit {
+    pub role: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AlbumLinerNotes {
+    pub album_id: AlbumId,
+    #[serde(default)]
+    pub notes: Option<String>,
+    #[serde(default)]
+    pub notes_source: Option<String>,
+    #[serde(default)]
+    pub label: Option<String>,
+    #[serde(default)]
+    pub catalog_number: Option<String>,
+    #[serde(default)]
+    pub country: Option<String>,
+    #[serde(default)]
+    pub release_date: Option<String>,
+    #[serde(default)]
+    pub musicbrainz_id: Option<String>,
+    #[serde(default)]
+    pub credits: Vec<AlbumCredit>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Lyrics {
     pub synced: bool,
     pub lines: Vec<LyricsLine>,
     pub source: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LyricsSearchHit {
+    pub track_id: TrackId,
+    pub title: String,
+    pub artist: String,
+    #[serde(default)]
+    pub artist_id: Option<ArtistId>,
+    pub album: String,
+    #[serde(default)]
+    pub album_id: Option<AlbumId>,
+    #[serde(default)]
+    pub cover_art_id: Option<String>,
+    pub matched_line: String,
+    #[serde(default)]
+    pub prev_line: Option<String>,
+    #[serde(default)]
+    pub next_line: Option<String>,
+    pub synced: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LyricsSearchResponse {
+    pub query: String,
+    pub indexed_count: u64,
+    pub hits: Vec<LyricsSearchHit>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LyricsIndexStatus {
+    pub running: bool,
+    pub indexed_count: u64,
+    pub checked_count: u64,
+    pub total_albums: u64,
+    pub processed_albums: u64,
+    #[serde(default)]
+    pub last_error: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]

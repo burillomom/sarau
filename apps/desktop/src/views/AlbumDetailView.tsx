@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { ArrowLeft, Heart, ListPlus, Play, Shuffle } from "lucide-react";
-import type { AlbumDetail } from "../types/protocol";
-import { getAlbumDetail } from "../lib/api";
+import { ArrowLeft, ChevronDown, ChevronUp, Disc3, Heart, ListPlus, Play, Shuffle } from "lucide-react";
+import type { AlbumDetail, AlbumLinerNotes } from "../types/protocol";
+import { getAlbumDetail, getAlbumNotes } from "../lib/api";
 import { formatTotalDuration } from "../lib/format";
 import { useSarauStore } from "../store/useSarauStore";
 import { Artwork } from "../components/Artwork";
@@ -17,6 +17,8 @@ export function AlbumDetailView({ id }: { id: string }) {
   const goBack = useSarauStore((s) => s.goBack);
 
   const [detail, setDetail] = useState<AlbumDetail | null>(null);
+  const [notes, setNotes] = useState<AlbumLinerNotes | null>(null);
+  const [notesExpanded, setNotesExpanded] = useState(false);
   const [starred, setStarred] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -25,6 +27,8 @@ export function AlbumDetailView({ id }: { id: string }) {
     let cancelled = false;
     setLoading(true);
     setError(null);
+    setNotes(null);
+    setNotesExpanded(false);
     getAlbumDetail(config, id)
       .then((data) => {
         if (!cancelled) {
@@ -38,6 +42,13 @@ export function AlbumDetailView({ id }: { id: string }) {
           setError(err instanceof Error ? err.message : "Erro ao carregar álbum.");
           setLoading(false);
         }
+      });
+    getAlbumNotes(config, id, navigator.language?.slice(0, 2) || "pt")
+      .then((data) => {
+        if (!cancelled) setNotes(data);
+      })
+      .catch(() => {
+        // Liner notes are optional enrichment.
       });
     return () => {
       cancelled = true;
@@ -172,6 +183,74 @@ export function AlbumDetailView({ id }: { id: string }) {
           ))}
         </div>
       </div>
+
+      {notes &&
+        (notes.notes || notes.label || notes.catalog_number || notes.credits.length > 0) && (
+          <section className="relative overflow-hidden rounded-2xl border border-amber-200/15 bg-surface/90 p-6">
+            <div className="pointer-events-none absolute -top-16 -right-16 h-48 w-48 rounded-full border border-border/30 bg-bg/40" />
+            <div className="relative flex flex-col gap-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle pb-3">
+                <h2 className="flex items-center gap-2 font-mono text-xs font-semibold tracking-widest text-accent uppercase">
+                  <Disc3 className="h-4 w-4" />
+                  <span>Encarte &amp; Ficha Técnica</span>
+                </h2>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11px] text-ink-subtle">
+                  {notes.label && <span>{notes.label}</span>}
+                  {notes.catalog_number && <span>CAT {notes.catalog_number}</span>}
+                  {notes.country && <span>{notes.country}</span>}
+                  {notes.release_date && <span>{notes.release_date}</span>}
+                </div>
+              </div>
+
+              {notes.notes && (
+                <div className="max-w-3xl">
+                  <p
+                    className={`font-serif text-[15px] leading-relaxed whitespace-pre-line text-ink-muted ${
+                      notesExpanded ? "" : "line-clamp-4"
+                    }`}
+                  >
+                    {notes.notes}
+                  </p>
+                  {notes.notes.length > 260 && (
+                    <button
+                      type="button"
+                      onClick={() => setNotesExpanded((v) => !v)}
+                      className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-accent hover:underline"
+                    >
+                      {notesExpanded ? (
+                        <>
+                          <span>Mostrar menos</span>
+                          <ChevronUp className="h-3.5 w-3.5" />
+                        </>
+                      ) : (
+                        <>
+                          <span>Ler encarte completo</span>
+                          <ChevronDown className="h-3.5 w-3.5" />
+                        </>
+                      )}
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {notes.credits.length > 0 && (
+                <div className="flex flex-wrap gap-2 pt-1">
+                  {notes.credits.map((credit, idx) => (
+                    <div
+                      key={`${credit.role}-${credit.name}-${idx}`}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-border-subtle bg-bg/60 px-3 py-1 text-xs"
+                    >
+                      <span className="font-mono text-[10px] tracking-wide text-ink-subtle uppercase">
+                        {credit.role}
+                      </span>
+                      <span className="font-medium text-ink">{credit.name}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </section>
+        )}
     </div>
   );
 }
