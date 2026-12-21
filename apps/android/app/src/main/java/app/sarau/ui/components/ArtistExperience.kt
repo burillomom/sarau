@@ -1,5 +1,11 @@
 package app.sarau.ui.components
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -425,8 +431,9 @@ fun ExternalAlbumsSection(
     downloadJobs: List<DownloadJob>,
     onDownload: (ExternalAlbum) -> Unit,
     onOpenDownloadedAlbum: (String) -> Unit,
+    loading: Boolean = false,
 ) {
-    if (albums.isEmpty()) return
+    if (!loading && albums.isEmpty()) return
     val colors = LocalSarauColors.current
     val shape = RoundedCornerShape(14.dp)
 
@@ -447,6 +454,48 @@ fun ExternalAlbumsSection(
                 fontSize = 18.sp,
                 fontWeight = FontWeight.SemiBold,
             )
+        }
+        if (loading && albums.isEmpty()) {
+            val transition = rememberInfiniteTransition(label = "externalSkeleton")
+            val pulse by transition.animateFloat(
+                initialValue = 0.35f,
+                targetValue = 0.85f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 750, easing = FastOutSlowInEasing),
+                    repeatMode = RepeatMode.Reverse,
+                ),
+                label = "externalSkeletonAlpha",
+            )
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                items(5) {
+                    Column(modifier = Modifier.width(134.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(1f)
+                                .clip(shape)
+                                .background(colors.surfaceElevated.copy(alpha = pulse)),
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(0.78f)
+                                .height(12.dp)
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(colors.surfaceElevated.copy(alpha = pulse)),
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(0.52f)
+                                .height(10.dp)
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(colors.surfaceElevated.copy(alpha = pulse * 0.75f)),
+                        )
+                    }
+                }
+            }
+            return@Column
         }
         LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             items(albums, key = { it.mbid }) { ext ->

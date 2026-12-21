@@ -41,6 +41,7 @@ export function SearchView({ initialQuery = "" }: { initialQuery?: string }) {
   const [query, setQuery] = useState(initialQuery);
   const [results, setResults] = useState<SearchResults | null>(null);
   const [externalAlbums, setExternalAlbums] = useState<ExternalAlbum[]>([]);
+  const [discoverLoading, setDiscoverLoading] = useState(false);
   const [lyricsRes, setLyricsRes] = useState<LyricsSearchResponse | null>(null);
   const [indexStatus, setIndexStatus] = useState<LyricsIndexStatus | null>(null);
   const [loading, setLoading] = useState(false);
@@ -80,7 +81,6 @@ export function SearchView({ initialQuery = "" }: { initialQuery?: string }) {
     const trimmed = query.trim();
     if (!trimmed) {
       setResults(null);
-      setExternalAlbums([]);
       setLyricsRes(null);
       setError(null);
       return;
@@ -94,17 +94,12 @@ export function SearchView({ initialQuery = "" }: { initialQuery?: string }) {
         trimmed.length >= 3
           ? searchLyrics(config, trimmed, 12).catch(() => null)
           : Promise.resolve(null);
-      const discoverPromise =
-        slskdEnabled && trimmed.length >= 2
-          ? discoverExternalAlbums(config, trimmed).catch(() => [] as ExternalAlbum[])
-          : Promise.resolve([] as ExternalAlbum[]);
 
-      Promise.all([searchLibrary(config, trimmed), lyricsPromise, discoverPromise])
-        .then(([data, lyr, ext]) => {
+      Promise.all([searchLibrary(config, trimmed), lyricsPromise])
+        .then(([data, lyr]) => {
           if (!cancelled) {
             setResults(data);
             setLyricsRes(lyr);
-            setExternalAlbums(ext);
             setLoading(false);
           }
         })
@@ -114,13 +109,45 @@ export function SearchView({ initialQuery = "" }: { initialQuery?: string }) {
             setLoading(false);
           }
         });
-    }, 220);
+    }, 180);
 
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
     };
   }, [config, query]);
+
+  useEffect(() => {
+    const trimmed = query.trim();
+    if (!slskdEnabled || trimmed.length < 2) {
+      setExternalAlbums([]);
+      setDiscoverLoading(false);
+      return;
+    }
+
+    let cancelled = false;
+    setDiscoverLoading(true);
+    const timer = window.setTimeout(() => {
+      discoverExternalAlbums(config, trimmed)
+        .then((ext) => {
+          if (!cancelled) {
+            setExternalAlbums(ext);
+            setDiscoverLoading(false);
+          }
+        })
+        .catch(() => {
+          if (!cancelled) {
+            setExternalAlbums([]);
+            setDiscoverLoading(false);
+          }
+        });
+    }, 350);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [config, query, slskdEnabled]);
 
   const handleStartIndex = async () => {
     try {
@@ -176,6 +203,7 @@ export function SearchView({ initialQuery = "" }: { initialQuery?: string }) {
 
   const noMatches =
     results &&
+    !discoverLoading &&
     results.artists.length === 0 &&
     results.albums.length === 0 &&
     results.tracks.length === 0 &&
@@ -338,7 +366,7 @@ export function SearchView({ initialQuery = "" }: { initialQuery?: string }) {
               </section>
             )}
 
-            {slskdEnabled && filteredExternal.length > 0 && (
+            {slskdEnabled && (discoverLoading || filteredExternal.length > 0) && (
               <section className="flex flex-col gap-4">
                 <div>
                   <h2 className="flex items-center gap-2 text-lg font-semibold tracking-tight text-ink">
@@ -346,10 +374,22 @@ export function SearchView({ initialQuery = "" }: { initialQuery?: string }) {
                     <span>Fora da biblioteca</span>
                   </h2>
                   <p className="text-xs text-ink-muted">
-                    Clique para baixar automaticamente via slskd (FLAC 16/44 primeiro, MP3 320 como
-                    fallback).
+                    {discoverLoading
+                      ? "Buscando álbuns fora da biblioteca..."
+                      : "Clique para baixar automaticamente via slskd (FLAC 16/44 primeiro, MP3 320 como fallback)."}
                   </p>
                 </div>
+                {discoverLoading && filteredExternal.length === 0 ? (
+                  <div className="album-grid">
+                    {Array.from({ length: 6 }).map((_, idx) => (
+                      <div key={idx} className="flex min-w-0 flex-col gap-2">
+                        <div className="aspect-square w-full animate-pulse rounded-lg border border-border-subtle bg-surface-elevated" />
+                        <div className="h-3.5 w-3/4 animate-pulse rounded bg-surface-elevated" />
+                        <div className="h-3 w-1/2 animate-pulse rounded bg-surface-elevated/70" />
+                      </div>
+                    ))}
+                  </div>
+                ) : (
                 <div className="album-grid">
                   {filteredExternal.map((ext) => {
                     const job = downloadJobs.find(
@@ -433,6 +473,7 @@ export function SearchView({ initialQuery = "" }: { initialQuery?: string }) {
                     );
                   })}
                 </div>
+                )}
               </section>
             )}
           </div>

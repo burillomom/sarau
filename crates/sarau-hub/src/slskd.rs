@@ -291,10 +291,9 @@ impl SlskdManager {
             return;
         };
 
-        let expected_tracks = if let Some(ref mbid) = job.mbid {
-            fetch_expected_track_count(mbid).await
-        } else {
-            None
+        let expected_tracks = match job.mbid.as_deref() {
+            Some(mbid) if !mbid.starts_with("itunes-") => fetch_expected_track_count(mbid).await,
+            _ => None,
         };
 
         if cancel.load(Ordering::SeqCst) {

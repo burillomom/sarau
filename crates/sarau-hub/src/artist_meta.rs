@@ -873,11 +873,147 @@ struct MbMediumCount {
     track_count: u32,
 }
 
+const DISCOVER_CACHE_TTL_MS: u64 = 10 * 60 * 1000;
+const DISCOVER_CACHE_MAX: usize = 128;
+
+type DiscoverCacheMap = std::collections::HashMap<String, (u64, Vec<ExternalAlbum>)>;
+
+fn discover_cache() -> &'static std::sync::Mutex<DiscoverCacheMap> {
+    static CACHE: OnceLock<std::sync::Mutex<DiscoverCacheMap>> = OnceLock::new();
+    CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
+#[derive(Debug, Deserialize)]
+struct ItunesSearchResp {
+    #[serde(default)]
+    results: Vec<ItunesAlbumItem>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ItunesAlbumItem {
+    collection_id: u64,
+    #[serde(default)]
+    collection_name: String,
+    #[serde(default)]
+    artist_name: String,
+    #[serde(default)]
+    artwork_url100: Option<String>,
+    #[serde(default)]
+    release_date: Option<String>,
+    #[serde(default)]
+    track_count: u32,
+}
+
+fn parse_itunes_albums(items: Vec<ItunesAlbumItem>, limit: usize) -> Vec<ExternalAlbum> {
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for item in items {
+        let title = item.collection_name.trim();
+        let artist = item.artist_name.trim();
+        if title.is_empty() || artist.is_empty() {
+            continue;
+        }
+        let title_lower = title.to_ascii_lowercase();
+        if title_lower.ends_with(" - single") || title_lower.ends_with(" - ep") {
+            continue;
+        }
+        if item.track_count < 4 {
+            continue;
+        }
+        let dedup_key = format!(
+            "{}::{}",
+            normalize_album_title(artist),
+            normalize_album_title(title)
+        );
+        if !seen.insert(dedup_key) {
+            continue;
+        }
+        let release_date = item
+            .release_date
+            .as_deref()
+            .and_then(|d| d.get(0..10))
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned);
+        let year = release_date
+            .as_deref()
+            .and_then(|d| d.get(0..4))
+            .and_then(|y| y.parse::<u32>().ok());
+        let cover_url = item
+            .artwork_url100
+            .as_deref()
+            .map(|u| u.replace("100x100bb", "400x400bb"))
+            .unwrap_or_default();
+        out.push(ExternalAlbum {
+            mbid: format!("itunes-{}", item.collection_id),
+            title: title.to_owned(),
+            artist: artist.to_owned(),
+            year,
+            release_date,
+            cover_url,
+        });
+        if out.len() >= limit {
+            break;
+        }
+    }
+    out
+}
+
 pub async fn search_external_albums(query: &str, limit: usize) -> Vec<ExternalAlbum> {
     let trimmed = query.trim();
     if trimmed.chars().count() < 2 {
         return Vec::new();
     }
+    let cache_key = trimmed.to_lowercase();
+    let now = now_ms();
+    if let Ok(guard) = discover_cache().lock() {
+        if let Some((ts, cached)) = guard.get(&cache_key) {
+            if now.saturating_sub(*ts) <= DISCOVER_CACHE_TTL_MS {
+                return cached.iter().take(limit).cloned().collect();
+            }
+        }
+    }
+
+    // Primary: fast iTunes Search API (~250-380ms, no 1 req/s rate lock).
+    let mut results = Vec::new();
+    if let Ok(resp) = shared_http()
+        .get("https://itunes.apple.com/search")
+        .query(&[
+            ("term", trimmed),
+            ("media", "music"),
+            ("entity", "album"),
+            ("country", "BR"),
+            ("limit", "25"),
+        ])
+        .timeout(Duration::from_secs(4))
+        .send()
+        .await
+    {
+        if resp.status().is_success() {
+            if let Ok(parsed) = resp.json::<ItunesSearchResp>().await {
+                results = parse_itunes_albums(parsed.results, limit);
+            }
+        }
+    }
+
+    // Fallback: MusicBrainz release-group search only if iTunes returned nothing.
+    if results.is_empty() {
+        results = search_external_albums_musicbrainz(trimmed, limit).await;
+    }
+
+    if !results.is_empty() {
+        if let Ok(mut guard) = discover_cache().lock() {
+            if guard.len() >= DISCOVER_CACHE_MAX {
+                guard.clear();
+            }
+            guard.insert(cache_key, (now, results.clone()));
+        }
+    }
+
+    results
+}
+
+async fn search_external_albums_musicbrainz(trimmed: &str, limit: usize) -> Vec<ExternalAlbum> {
     let Some(resp) = mb_get_json::<MbReleaseGroupSearchResp>(
         "https://musicbrainz.org/ws/2/release-group/",
         &[("query", trimmed), ("limit", "20"), ("fmt", "json")],
@@ -1138,6 +1274,61 @@ mod tests {
         assert_eq!(
             parse_wikipedia_url("https://en.wikipedia.org/wiki/Amen_(band)"),
             Some(("en".to_owned(), "Amen (band)".to_owned()))
+        );
+    }
+
+    #[test]
+    fn filters_itunes_singles_eps_short_releases_and_upgrades_artwork() {
+        let items = vec![
+            ItunesAlbumItem {
+                collection_id: 1,
+                collection_name: "Incubus - Single".into(),
+                artist_name: "Munro".into(),
+                artwork_url100: Some("https://is1.mzstatic.com/100x100bb.jpg".into()),
+                release_date: Some("2020-01-01T00:00:00Z".into()),
+                track_count: 1,
+            },
+            ItunesAlbumItem {
+                collection_id: 2,
+                collection_name: "Deftones - EP".into(),
+                artist_name: "Someone".into(),
+                artwork_url100: Some("https://is1.mzstatic.com/100x100bb.jpg".into()),
+                release_date: Some("2021-01-01T00:00:00Z".into()),
+                track_count: 5,
+            },
+            ItunesAlbumItem {
+                collection_id: 3,
+                collection_name: "Short Release".into(),
+                artist_name: "Band".into(),
+                artwork_url100: Some("https://is1.mzstatic.com/100x100bb.jpg".into()),
+                release_date: Some("2021-01-01T00:00:00Z".into()),
+                track_count: 3,
+            },
+            ItunesAlbumItem {
+                collection_id: 42,
+                collection_name: "Morning View".into(),
+                artist_name: "Incubus".into(),
+                artwork_url100: Some("https://is1.mzstatic.com/100x100bb.jpg".into()),
+                release_date: Some("2001-10-23T07:00:00Z".into()),
+                track_count: 13,
+            },
+            ItunesAlbumItem {
+                collection_id: 43,
+                collection_name: "Morning View (Deluxe)".into(),
+                artist_name: "Incubus".into(),
+                artwork_url100: Some("https://is1.mzstatic.com/100x100bb.jpg".into()),
+                release_date: Some("2001-10-23T07:00:00Z".into()),
+                track_count: 15,
+            },
+        ];
+        let parsed = parse_itunes_albums(items, 12);
+        assert_eq!(parsed.len(), 1);
+        assert_eq!(parsed[0].mbid, "itunes-42");
+        assert_eq!(parsed[0].title, "Morning View");
+        assert_eq!(parsed[0].year, Some(2001));
+        assert_eq!(
+            parsed[0].cover_url,
+            "https://is1.mzstatic.com/400x400bb.jpg"
         );
     }
 }

@@ -2287,6 +2287,7 @@ private fun SearchTab(
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<SearchResults?>(null) }
     var externalAlbums by remember { mutableStateOf<List<ExternalAlbum>>(emptyList()) }
+    var discoverLoading by remember { mutableStateOf(false) }
     var lyricsRes by remember { mutableStateOf<LyricsSearchResponse?>(null) }
     var indexStatus by remember { mutableStateOf<LyricsIndexStatus?>(null) }
 
@@ -2309,26 +2310,37 @@ private fun SearchTab(
         }
     }
 
-    LaunchedEffect(query, slskdEnabled) {
+    LaunchedEffect(query) {
         val q = query.trim()
         if (q.length < 2) {
             results = null
-            externalAlbums = emptyList()
             lyricsRes = null
             return@LaunchedEffect
         }
+        kotlinx.coroutines.delay(180L)
         runCatching { container.api.search(config, q) }.onSuccess { results = it }
         if (q.length >= 3) {
             runCatching { container.api.searchLyrics(config, q, 12) }.onSuccess { lyricsRes = it }
         } else {
             lyricsRes = null
         }
-        if (slskdEnabled) {
+    }
+
+    LaunchedEffect(query, slskdEnabled) {
+        val q = query.trim()
+        if (!slskdEnabled || q.length < 2) {
+            externalAlbums = emptyList()
+            discoverLoading = false
+            return@LaunchedEffect
+        }
+        discoverLoading = true
+        kotlinx.coroutines.delay(350L)
+        try {
             runCatching { container.api.discoverExternalAlbums(config, q) }
                 .onSuccess { externalAlbums = it }
                 .onFailure { externalAlbums = emptyList() }
-        } else {
-            externalAlbums = emptyList()
+        } finally {
+            discoverLoading = false
         }
     }
 
@@ -2422,7 +2434,7 @@ private fun SearchTab(
         } else {
             emptyList()
         }
-        if (data != null || hits.isNotEmpty() || filteredExternal.isNotEmpty()) {
+        if (data != null || hits.isNotEmpty() || (slskdEnabled && (discoverLoading || filteredExternal.isNotEmpty()))) {
             LazyColumn(
                 contentPadding = PaddingValues(bottom = 186.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -2467,11 +2479,12 @@ private fun SearchTab(
                         TrackRowItem(track, idx, data.tracks, container)
                     }
                 }
-                if (filteredExternal.isNotEmpty()) {
+                if (slskdEnabled && (discoverLoading || filteredExternal.isNotEmpty())) {
                     item {
                         ExternalAlbumsSection(
                             albums = filteredExternal,
                             downloadJobs = downloadJobs,
+                            loading = discoverLoading,
                             onDownload = { ext ->
                                 onRequestDownload(
                                     RequestDownloadBody(
