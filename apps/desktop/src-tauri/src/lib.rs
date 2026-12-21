@@ -47,6 +47,13 @@ pub fn run() {
             app.manage(media_state);
             Ok(())
         })
+        .on_window_event(|window, event| {
+            if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
+                if let Some(island) = window.app_handle().get_webview_window("island") {
+                    let _ = island.destroy();
+                }
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             open_external_url,
             media_controls::update_os_media_metadata,

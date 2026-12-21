@@ -3,6 +3,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use gdk::prelude::DisplayExtManual;
+use glib::object::ObjectExt;
 use glib::translate::ToGlibPtr;
 use gtk::prelude::{GtkWindowExt, WidgetExt};
 use tauri::WebviewWindow;
@@ -83,6 +84,9 @@ impl Dispatch<ZwlrLayerSurfaceV1, ()> for SurfaceEventState {
             }
             zwlr_layer_surface_v1::Event::Closed => {
                 state.closed = true;
+                eprintln!(
+                    "[sarau] wayland_layer: layer surface closed by compositor; will rebind when output returns"
+                );
             }
             _ => {}
         }
@@ -115,8 +119,18 @@ impl LayerWindowState {
         ls.set_size(self.width.max(1), self.height.max(1));
     }
 
+    fn ensure_custom_surface(gtk_win: &gtk::ApplicationWindow) {
+        if let Some(gdk_win) = gtk_win.window() {
+            let gdk_win_ptr: *mut gdk::ffi::GdkWindow = gdk_win.to_glib_none().0;
+            unsafe {
+                gdk_wayland_sys::gdk_wayland_window_set_use_custom_surface(gdk_win_ptr as *mut _);
+            }
+        }
+    }
+
     fn bind_surface(&mut self, gtk_win: &gtk::ApplicationWindow) {
         self.destroy_layer_surface();
+        Self::ensure_custom_surface(gtk_win);
         let Some(gdk_win) = gtk_win.window() else {
             return;
         };
@@ -157,6 +171,10 @@ impl LayerWindowState {
         let _ = self.conn.flush();
         self.layer_surface = Some(ls);
         self.wl_surface = Some(wl_surface);
+        eprintln!(
+            "[sarau] wayland_layer: bound Overlay surface ({}x{} @ {})",
+            self.width, self.height, self.position
+        );
     }
 
     fn destroy_layer_surface(&mut self) {
@@ -170,18 +188,47 @@ impl LayerWindowState {
         }
     }
 
-    fn update_geometry(&mut self, gtk_win: &gtk::ApplicationWindow, position: &str, width: u32, height: u32) {
+    /// Updates layer-shell geometry BEFORE resizing GTK so KWin ACKs the Configure
+    /// before GTK submits the resized buffer. Returns `true` if the compositor
+    /// previously closed the surface and a hide+show rebind is needed.
+    fn update_geometry(
+        &mut self,
+        gtk_win: &gtk::ApplicationWindow,
+        position: &str,
+        width: u32,
+        height: u32,
+    ) -> bool {
         self.position = position.to_owned();
         self.width = width.max(1);
         self.height = height.max(1);
-        gtk_win.set_size_request(self.width as i32, self.height as i32);
-        gtk_win.resize(self.width as i32, self.height as i32);
+
+        if self.event_state.closed {
+            self.destroy_layer_surface();
+            if gtk_win.display().n_monitors() > 0 && gtk_win.is_visible() {
+                self.event_state.closed = false;
+                return true;
+            }
+            return false;
+        }
+
         if let (Some(ls), Some(surf)) = (&self.layer_surface, &self.wl_surface) {
             self.apply_layout(ls);
             surf.commit();
-            let _ = self.event_queue.dispatch_pending(&mut self.event_state);
+            let _ = self.event_queue.roundtrip(&mut self.event_state);
             let _ = self.conn.flush();
+            if self.event_state.closed {
+                self.destroy_layer_surface();
+                if gtk_win.display().n_monitors() > 0 && gtk_win.is_visible() {
+                    self.event_state.closed = false;
+                    return true;
+                }
+                return false;
+            }
         }
+
+        gtk_win.set_size_request(self.width as i32, self.height as i32);
+        gtk_win.resize(self.width as i32, self.height as i32);
+        false
     }
 }
 
@@ -195,8 +242,33 @@ thread_local! {
     static ISLAND_LAYER: RefCell<Option<Rc<RefCell<LayerWindowState>>>> = const { RefCell::new(None) };
 }
 
-pub fn is_layer_active() -> bool {
-    ISLAND_LAYER.with(|cell| cell.borrow().is_some())
+fn try_rebind_if_closed(state: &Rc<RefCell<LayerWindowState>>, gtk_win: &gtk::ApplicationWindow) {
+    let should_rebind = {
+        let Ok(mut st_guard) = state.try_borrow_mut() else {
+            return;
+        };
+        let st = &mut *st_guard;
+        let _ = st.event_queue.dispatch_pending(&mut st.event_state);
+        let _ = st.conn.flush();
+        if st.event_state.closed {
+            st.destroy_layer_surface();
+            if gtk_win.display().n_monitors() > 0 && gtk_win.is_visible() {
+                st.event_state.closed = false;
+                true
+            } else {
+                false
+            }
+        } else {
+            false
+        }
+    };
+
+    if should_rebind {
+        eprintln!("[sarau] wayland_layer: output returned; rebinding Overlay surface");
+        LayerWindowState::ensure_custom_surface(gtk_win);
+        gtk_win.hide();
+        gtk_win.show();
+    }
 }
 
 /// Must be called from the main thread BEFORE the window is shown/mapped.
@@ -243,14 +315,10 @@ pub fn attach_island_layer(win: &WebviewWindow, position: &str, width: u32, heig
     gtk_win.resize(width as i32, height as i32);
 
     gtk_win.realize();
-    if let Some(gdk_win) = gtk_win.window() {
-        let gdk_win_ptr: *mut gdk::ffi::GdkWindow = gdk_win.to_glib_none().0;
-        unsafe {
-            gdk_wayland_sys::gdk_wayland_window_set_use_custom_surface(gdk_win_ptr as *mut _);
-        }
-    } else {
+    if gtk_win.window().is_none() {
         return false;
     }
+    LayerWindowState::ensure_custom_surface(&gtk_win);
 
     let event_queue: EventQueue<SurfaceEventState> = conn.new_event_queue();
     let state = Rc::new(RefCell::new(LayerWindowState {
@@ -278,26 +346,41 @@ pub fn attach_island_layer(win: &WebviewWindow, position: &str, width: u32, heig
         state_for_unmap.borrow_mut().destroy_layer_surface();
     });
 
+    let screen = display.default_screen();
+    let state_for_mon = Rc::clone(&state);
+    let win_weak_mon = gtk_win.downgrade();
+    let mon_handler_id = screen.connect_monitors_changed(move |_| {
+        if let Some(w) = win_weak_mon.upgrade() {
+            try_rebind_if_closed(&state_for_mon, &w);
+        }
+    });
+
     let state_for_destroy = Rc::clone(&state);
+    let screen_for_destroy = screen.clone();
+    let mon_handler_cell = Rc::new(RefCell::new(Some(mon_handler_id)));
+    let mon_handler_for_destroy = Rc::clone(&mon_handler_cell);
     gtk_win.connect_destroy(move |_| {
+        if let Some(hid) = mon_handler_for_destroy.borrow_mut().take() {
+            screen_for_destroy.disconnect(hid);
+        }
         state_for_destroy.borrow_mut().destroy_layer_surface();
         ISLAND_LAYER.with(|cell| {
             *cell.borrow_mut() = None;
         });
     });
 
-    // Periodic non-blocking dispatch keeps configure events ACKed on resize/output changes.
+    // Periodic non-blocking dispatch keeps configure events ACKed and recovers from DPMS/sleep.
     let state_for_pump = Rc::clone(&state);
+    let win_weak_pump = gtk_win.downgrade();
     glib::timeout_add_local(Duration::from_millis(40), move || {
         let alive = ISLAND_LAYER.with(|cell| cell.borrow().is_some());
         if !alive {
             return glib::ControlFlow::Break;
         }
-        if let Ok(mut st_guard) = state_for_pump.try_borrow_mut() {
-            let st = &mut *st_guard;
-            let _ = st.event_queue.dispatch_pending(&mut st.event_state);
-            let _ = st.conn.flush();
-        }
+        let Some(w) = win_weak_pump.upgrade() else {
+            return glib::ControlFlow::Break;
+        };
+        try_rebind_if_closed(&state_for_pump, &w);
         glib::ControlFlow::Continue
     });
 
@@ -313,14 +396,27 @@ pub fn update_island_layer(win: &WebviewWindow, position: &str, width: u32, heig
     let Ok(gtk_win) = win.gtk_window() else {
         return false;
     };
-    ISLAND_LAYER.with(|cell| {
+    let result = ISLAND_LAYER.with(|cell| {
         let borrow = cell.borrow();
         if let Some(rc) = borrow.as_ref() {
-            rc.borrow_mut()
+            let needs_rebind = rc
+                .borrow_mut()
                 .update_geometry(&gtk_win, position, width, height);
-            true
+            Some(needs_rebind)
         } else {
-            false
+            None
         }
-    })
+    });
+    match result {
+        Some(needs_rebind) => {
+            if needs_rebind {
+                eprintln!("[sarau] wayland_layer: rebinding closed Overlay surface on geometry update");
+                LayerWindowState::ensure_custom_surface(&gtk_win);
+                gtk_win.hide();
+                gtk_win.show();
+            }
+            true
+        }
+        None => false,
+    }
 }
