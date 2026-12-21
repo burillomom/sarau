@@ -233,7 +233,7 @@ jobs:
             - **`sarau-desktop-windows-x64-setup-${{ github.ref_name }}.exe`** / **`.msi`** — Native Tauri v2 desktop installers for Windows (x64)
             - **`sarau-desktop-macos-universal-${{ github.ref_name }}.dmg`** — Universal macOS app (Apple Silicon + Intel)
             - **`sarau-desktop-linux-x86_64-${{ github.ref_name }}.tar.gz`** — Native Tauri v2 desktop binary + vector icon (Linux x86_64)
-            - **`sarau-android-firetv-${{ github.ref_name }}.apk`** — Single APK for Android phones, tablets & Fire TV Stick (10-foot UI)
+            - **`sarau-android-firetv-${{ github.ref_name }}.apk`** — Single APK for Android phones, tablets, **Android Auto** & Fire TV Stick (10-foot UI)
             - **`sarau-daemon-linux-x86_64-${{ github.ref_name }}.tar.gz`** — Lightweight headless Rust speaker daemon + systemd user unit
 
             > **Unsigned desktop builds:** On **macOS**, if Gatekeeper blocks the first launch, run `xattr -cr /Applications/Sarau.app`. On **Windows**, click **More info → Run anyway** on the SmartScreen prompt.
