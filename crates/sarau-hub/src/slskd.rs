@@ -1216,6 +1216,67 @@ fn extract_years(text: &str) -> Vec<u32> {
         .collect()
 }
 
+fn has_unwanted_variant(candidate_norm: &str, requested_norm: &str) -> bool {
+    const SINGLE_TOKENS: &[&str] = &[
+        "live",
+        "unplugged",
+        "acustico",
+        "acoustic",
+        "instrumental",
+        "instrumentals",
+        "karaoke",
+        "acapella",
+        "tribute",
+        "bootleg",
+        "demo",
+        "demos",
+        "remix",
+        "remixes",
+        "remixed",
+        "reimagined",
+        "orchestral",
+        "symphonic",
+        "commentary",
+        "interview",
+        "interviews",
+        "clean",
+        "censored",
+        "chopped",
+        "screwed",
+        "slowed",
+        "nightcore",
+        "8bit",
+        "midi",
+    ];
+    const PHRASES: &[&str] = &[
+        "ao vivo",
+        "a cappella",
+        "8 bit",
+        "radio edit",
+        "bbc session",
+        "bbc sessions",
+    ];
+
+    let cand_words: std::collections::HashSet<&str> = candidate_norm.split_whitespace().collect();
+    let req_words: std::collections::HashSet<&str> = requested_norm.split_whitespace().collect();
+    for tok in SINGLE_TOKENS {
+        if cand_words.contains(tok) && !req_words.contains(tok) {
+            return true;
+        }
+    }
+
+    let padded_cand = format!(" {candidate_norm} ");
+    let padded_req = format!(" {requested_norm} ");
+    for phrase in PHRASES {
+        let needle = format!(" {phrase} ");
+        if padded_cand.contains(&needle) && !padded_req.contains(&needle) {
+            return true;
+        }
+    }
+
+    false
+}
+
 fn path_matches_album(
     directory: &str,
     artist: &str,
@@ -1275,6 +1336,12 @@ fn path_matches_album(
 
     let norm_dir = fold_search_text(directory);
     let norm_leaf = fold_search_text(effective_album_folder(directory));
+    let requested_norm = format!("{} {}", fold_search_text(artist), fold_search_text(album));
+    if has_unwanted_variant(&norm_leaf, &requested_norm)
+        || has_unwanted_variant(&norm_dir, &requested_norm)
+    {
+        return false;
+    }
     let album_words = significant_words(album);
     let artist_words = significant_words(artist);
     let self_titled = !album_words.is_empty() && album_words == artist_words;
@@ -1382,9 +1449,20 @@ pub fn rank_album_candidates(
         None => 3,
     };
 
+    let requested_norm = format!("{} {}", fold_search_text(artist), fold_search_text(album));
     let mut ranked = Vec::new();
     for ((username, directory), (info, mut files)) in grouped {
         if (files.len() as u32) < min_tracks {
+            continue;
+        }
+        let variant_tracks = files
+            .iter()
+            .filter(|f| {
+                remote_basename(&f.filename)
+                    .is_some_and(|b| has_unwanted_variant(&fold_search_text(b), &requested_norm))
+            })
+            .count();
+        if variant_tracks * 2 >= files.len() {
             continue;
         }
         files.sort_by(|a, b| a.filename.cmp(&b.filename));
@@ -1660,6 +1738,81 @@ mod tests {
             "Evanescence",
             Some(2011)
         ));
+    }
+
+    #[test]
+    fn rejects_live_acoustic_instrumental_unless_requested() {
+        assert!(!path_matches_album(
+            "Music\\Linkin Park\\2012 - Minutes to Midnight_ Live Around the World",
+            "Linkin Park",
+            "Minutes to Midnight",
+            Some(2007)
+        ));
+        assert!(!path_matches_album(
+            "Music\\Linkin Park\\Live\\Minutes to Midnight",
+            "Linkin Park",
+            "Minutes to Midnight",
+            Some(2007)
+        ));
+        assert!(path_matches_album(
+            "Music\\Linkin Park\\2007 - Minutes to Midnight [FLAC]",
+            "Linkin Park",
+            "Minutes to Midnight",
+            Some(2007)
+        ));
+        // Whole-word check: "Alive" and "Deliverance" must not be rejected as "live"
+        assert!(path_matches_album(
+            "Music\\Daft Punk\\2007 - Alive 2007",
+            "Daft Punk",
+            "Alive 2007",
+            Some(2007)
+        ));
+        assert!(path_matches_album(
+            "Music\\Opeth\\2002 - Deliverance",
+            "Opeth",
+            "Deliverance",
+            Some(2002)
+        ));
+        // Allowed when explicitly requested
+        assert!(path_matches_album(
+            "Music\\Nirvana\\1994 - MTV Unplugged in New York",
+            "Nirvana",
+            "MTV Unplugged in New York",
+            Some(1994)
+        ));
+        assert!(path_matches_album(
+            "Music\\Legiao Urbana\\1999 - Acustico Ao Vivo",
+            "Legiao Urbana",
+            "Acustico Ao Vivo",
+            Some(1999)
+        ));
+        // Rejects folders where >= half of track filenames are tagged (Live)
+        let live_tracks = vec![SlskdSearchResponse {
+            username: "live_tracks_peer".into(),
+            has_free_upload_slot: true,
+            queue_length: 0,
+            upload_speed: 5_000_000,
+            files: (1..=4)
+                .map(|i| SlskdSearchFile {
+                    filename: format!(
+                        "Music\\Linkin Park\\Minutes to Midnight\\0{i} - Song {i} (Live).flac"
+                    ),
+                    size: 20_000_000,
+                    bit_depth: Some(16),
+                    sample_rate: Some(44100),
+                    bit_rate: None,
+                    is_locked: false,
+                })
+                .collect(),
+        }];
+        let ranked = rank_album_candidates(
+            &live_tracks,
+            "Linkin Park",
+            "Minutes to Midnight",
+            Some(4),
+            Some(2007),
+        );
+        assert!(ranked.is_empty());
     }
 
     #[test]
