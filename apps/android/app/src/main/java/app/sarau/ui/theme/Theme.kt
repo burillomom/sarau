@@ -3,6 +3,7 @@ package app.sarau.ui.theme
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
@@ -98,13 +99,19 @@ fun SarauTheme(
         onSurface = palette.ink,
         surfaceVariant = palette.surfaceElevated,
         onSurfaceVariant = palette.inkMuted,
+        surfaceContainerLowest = palette.bg,
+        surfaceContainerLow = palette.bg,
+        surfaceContainer = palette.surface,
+        surfaceContainerHigh = palette.surfaceElevated,
+        surfaceContainerHighest = palette.surfaceActive,
         outline = palette.border,
         error = palette.danger,
     )
 
-    CompositionLocalProvider(LocalSarauColors provides palette) {
-        MaterialTheme(
-            colorScheme = scheme,
+    MaterialTheme(colorScheme = scheme) {
+        CompositionLocalProvider(
+            LocalSarauColors provides palette,
+            LocalContentColor provides palette.ink,
             content = content,
         )
     }
