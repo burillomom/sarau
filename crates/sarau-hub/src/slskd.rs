@@ -345,6 +345,14 @@ impl SlskdManager {
                         match_album,
                         expected_tracks,
                     );
+                    info!(
+                        job = %id,
+                        query = %q,
+                        responses = responses.len(),
+                        candidates = candidates.len(),
+                        expected = ?expected_tracks,
+                        "slskd search ranked candidates"
+                    );
                     if !candidates.is_empty() {
                         break;
                     }
@@ -510,7 +518,7 @@ impl SlskdManager {
             .header("X-API-Key", &cfg.api_key)
             .json(&serde_json::json!({
                 "searchText": query,
-                "searchTimeout": 15000,
+                "searchTimeout": 9000,
                 "filterResponses": true
             }))
             .send()
@@ -524,7 +532,10 @@ impl SlskdManager {
 
         let poll_start = Instant::now();
         let meta_url = format!("{}/api/v0/searches/{search_id}", cfg.base_url);
-        while poll_start.elapsed() < Duration::from_secs(12) {
+        let mut completed = false;
+        let mut response_count = 0u64;
+        // slskd returns [] from /responses while isComplete is false, so always wait for completion.
+        while poll_start.elapsed() < Duration::from_secs(18) {
             if cancel.load(Ordering::SeqCst) {
                 let _ = self
                     .http
@@ -534,7 +545,7 @@ impl SlskdManager {
                     .await;
                 return Ok(Vec::new());
             }
-            tokio::time::sleep(Duration::from_millis(1500)).await;
+            tokio::time::sleep(Duration::from_millis(1000)).await;
             if let Ok(r) = self
                 .http
                 .get(&meta_url)
@@ -543,14 +554,24 @@ impl SlskdManager {
                 .await
             {
                 if let Ok(meta) = r.json::<SlskdSearchMeta>().await {
-                    if meta.is_complete
-                        || (poll_start.elapsed() >= Duration::from_secs(6)
-                            && meta.response_count >= 15)
-                    {
+                    response_count = meta.response_count;
+                    if meta.is_complete {
+                        completed = true;
                         break;
                     }
                 }
             }
+        }
+
+        if !completed {
+            // Stop the search so slskd flushes collected responses before we read /responses.
+            let _ = self
+                .http
+                .put(&meta_url)
+                .header("X-API-Key", &cfg.api_key)
+                .send()
+                .await;
+            tokio::time::sleep(Duration::from_millis(500)).await;
         }
 
         let resp_url = format!("{}/api/v0/searches/{search_id}/responses", cfg.base_url);
@@ -567,6 +588,14 @@ impl SlskdManager {
                 .unwrap_or_default(),
             _ => Vec::new(),
         };
+
+        debug!(
+            query = %query,
+            completed,
+            response_count,
+            fetched = responses.len(),
+            "slskd search finished"
+        );
 
         // Best-effort cleanup of completed search on slskd.
         let _ = self
