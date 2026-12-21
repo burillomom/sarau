@@ -40,6 +40,11 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        (application as SarauApplication).container.refreshWeather(force = false)
+    }
+
     private fun requestHighRefreshRate() {
         val currentDisplay = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             display

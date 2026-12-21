@@ -126,6 +126,15 @@ class SarauAppContainer(context: Context) {
             }
         }
 
+        scope.launch {
+            while (isActive) {
+                delay(15 * 60 * 1000L)
+                if (connect.state.value == ConnectionState.CONNECTED) {
+                    refreshWeather(force = false)
+                }
+            }
+        }
+
         // Smooth local position extrapolation + 1s progress heartbeat from active device.
         scope.launch {
             var tickCount = 0
@@ -240,13 +249,15 @@ class SarauAppContainer(context: Context) {
 
     fun refreshWeather(force: Boolean = false) {
         val now = System.currentTimeMillis()
-        if (!force && now - lastWeatherFetchMs < 20 * 60 * 1000L && _weather.value != null) {
+        if (!force && now - lastWeatherFetchMs < 15 * 60 * 1000L && _weather.value != null) {
             return
         }
-        lastWeatherFetchMs = now
         scope.launch {
             runCatching { api.getCurrentWeather(_config.value) }
-                .onSuccess { _weather.value = it }
+                .onSuccess {
+                    lastWeatherFetchMs = System.currentTimeMillis()
+                    _weather.value = it
+                }
         }
     }
 

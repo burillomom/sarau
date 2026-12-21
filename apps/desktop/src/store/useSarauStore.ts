@@ -109,6 +109,10 @@ let unlistenMedia: (() => void) | null = null;
 let unlistenIsland: (() => void) | null = null;
 let lastIslandPushMs = 0;
 let downloadsTimer: number | null = null;
+let weatherTimer: number | null = null;
+let visibilityHandler: (() => void) | null = null;
+let lastWeatherFetchMs = 0;
+const WEATHER_REFRESH_MS = 15 * 60 * 1000;
 
 function showToast(set: (partial: Partial<SarauState>) => void, message: string): void {
   if (toastTimer !== null) window.clearTimeout(toastTimer);
@@ -335,12 +339,33 @@ export const useSarauStore = create<SarauState>((set, get) => ({
         });
       }
     }, 250);
+
+    weatherTimer = window.setInterval(() => {
+      void get().refreshWeather();
+    }, WEATHER_REFRESH_MS);
+    visibilityHandler = () => {
+      if (
+        document.visibilityState === "visible" &&
+        Date.now() - lastWeatherFetchMs >= WEATHER_REFRESH_MS
+      ) {
+        void get().refreshWeather();
+      }
+    };
+    document.addEventListener("visibilitychange", visibilityHandler);
   },
 
   destroy: () => {
     if (clockTimer !== null) {
       window.clearInterval(clockTimer);
       clockTimer = null;
+    }
+    if (weatherTimer !== null) {
+      window.clearInterval(weatherTimer);
+      weatherTimer = null;
+    }
+    if (visibilityHandler) {
+      document.removeEventListener("visibilitychange", visibilityHandler);
+      visibilityHandler = null;
     }
     if (toastTimer !== null) {
       window.clearTimeout(toastTimer);
@@ -443,6 +468,7 @@ export const useSarauStore = create<SarauState>((set, get) => ({
   refreshWeather: async () => {
     try {
       const data = await getCurrentWeather(get().config);
+      lastWeatherFetchMs = Date.now();
       set({ weather: data });
     } catch {
       // weather is optional
