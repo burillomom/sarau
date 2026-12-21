@@ -18,7 +18,7 @@ use crate::store::{fold_search_text, SessionStore};
 
 const NO_START_TIMEOUT: Duration = Duration::from_secs(40);
 const STALL_TIMEOUT: Duration = Duration::from_secs(55);
-const NAVIDROME_WAIT_TIMEOUT: Duration = Duration::from_secs(240);
+const NAVIDROME_WAIT_TIMEOUT: Duration = Duration::from_secs(600);
 const MAX_CANDIDATES: usize = 12;
 
 #[derive(Debug, Clone)]
@@ -285,6 +285,17 @@ impl SlskdManager {
             .map(|m| m.job.clone())
     }
 
+    fn has_other_downloading_jobs(&self, exclude_id: &str) -> bool {
+        let guard = self.jobs.lock().expect("slskd jobs mutex poisoned");
+        guard.values().any(|m| {
+            m.job.id != exclude_id
+                && matches!(
+                    m.job.status,
+                    DownloadJobStatus::Searching | DownloadJobStatus::Downloading
+                )
+        })
+    }
+
     async fn run_job(&self, id: String, cancel: Arc<AtomicBool>, skip_source: Arc<AtomicBool>) {
         let Some(cfg) = self.config.clone() else {
             return;
@@ -468,15 +479,35 @@ impl SlskdManager {
                 "Download concluído · Beets organizando tags e Navidrome escaneando...".into();
         });
 
-        let wait_start = Instant::now();
+        let mut wait_start = Instant::now();
         let target_album = normalize_album_title(&job.album);
         let target_artist = normalize_album_title(&job.artist);
         let min_navidrome_tracks = downloaded_tracks.saturating_sub(1).max(1);
         let mut found_album_id: Option<String> = None;
+        let mut was_waiting_batch = false;
 
         while wait_start.elapsed() < NAVIDROME_WAIT_TIMEOUT {
             if cancel.load(Ordering::SeqCst) {
                 return;
+            }
+            if self.has_other_downloading_jobs(&id) {
+                // watch_beets.sh waits until all active downloads finish before importing.
+                wait_start = Instant::now();
+                if !was_waiting_batch {
+                    was_waiting_batch = true;
+                    self.update_job(&id, |j| {
+                        j.status_detail =
+                            "Baixado · aguardando outros downloads terminarem para o Beets importar..."
+                                .into();
+                    });
+                }
+            } else if was_waiting_batch {
+                was_waiting_batch = false;
+                self.update_job(&id, |j| {
+                    j.status_detail =
+                        "Download concluído · Beets organizando tags e Navidrome escaneando..."
+                            .into();
+                });
             }
             tokio::time::sleep(Duration::from_secs(15)).await;
             if let Ok(res) = self.subsonic.search(&job.album).await {
