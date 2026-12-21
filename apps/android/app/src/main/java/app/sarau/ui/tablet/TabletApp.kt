@@ -1669,9 +1669,6 @@ private fun TabletArtistDetailView(
                 }
             }
         }
-        if (bio != null) {
-            item { ArtistBioCard(biography = bio, modifier = Modifier.padding(horizontal = 24.dp)) }
-        }
         if (d.topTracks.isNotEmpty()) {
             item { ArtistTopTracksSection(d.topTracks, container, config, modifier = Modifier.padding(horizontal = 24.dp)) }
         }
@@ -1681,6 +1678,9 @@ private fun TabletArtistDetailView(
         }
         if (d.similarArtists.isNotEmpty()) {
             item { ArtistSimilarRow(d.similarArtists, container, config, onOpenArtist, edgeToEdge = true) }
+        }
+        if (bio != null) {
+            item { ArtistBioCard(biography = bio, modifier = Modifier.padding(horizontal = 24.dp)) }
         }
     }
 }

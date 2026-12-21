@@ -254,29 +254,6 @@ export function ArtistDetailView({ id }: { id: string }) {
         </div>
       </header>
 
-      {/* Band Synopsis / Biography */}
-      {biography && (
-        <section className="rounded-2xl border border-border-subtle bg-surface/75 p-5 sm:p-6">
-          <h2 className="text-sm font-semibold tracking-wider text-ink-subtle uppercase">Sobre</h2>
-          <p
-            className={`mt-2 max-w-4xl text-sm leading-relaxed text-ink-muted ${
-              bioExpanded ? "" : "line-clamp-3"
-            }`}
-          >
-            {biography}
-          </p>
-          {biography.length > 220 && (
-            <button
-              type="button"
-              onClick={() => setBioExpanded((e) => !e)}
-              className="mt-2 text-xs font-semibold text-accent-strong hover:underline"
-            >
-              {bioExpanded ? "Mostrar menos" : "Ler mais"}
-            </button>
-          )}
-        </section>
-      )}
-
       {/* Top Tracks */}
       {topTracks.length > 0 && (
         <section className="flex flex-col gap-3">
@@ -449,6 +426,29 @@ export function ArtistDetailView({ id }: { id: string }) {
               </button>
             ))}
           </div>
+        </section>
+      )}
+
+      {/* Band Synopsis / Biography */}
+      {biography && (
+        <section className="rounded-2xl border border-border-subtle bg-surface/75 p-5 sm:p-6">
+          <h2 className="text-sm font-semibold tracking-wider text-ink-subtle uppercase">Sobre</h2>
+          <p
+            className={`mt-2 max-w-4xl text-sm leading-relaxed text-ink-muted ${
+              bioExpanded ? "" : "line-clamp-3"
+            }`}
+          >
+            {biography}
+          </p>
+          {biography.length > 220 && (
+            <button
+              type="button"
+              onClick={() => setBioExpanded((e) => !e)}
+              className="mt-2 text-xs font-semibold text-accent-strong hover:underline"
+            >
+              {bioExpanded ? "Mostrar menos" : "Ler mais"}
+            </button>
+          )}
         </section>
       )}
     </div>

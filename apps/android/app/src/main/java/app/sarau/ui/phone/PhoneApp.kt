@@ -2556,14 +2556,6 @@ private fun ArtistDetailScreen(
                     }
                 }
             }
-            if (bio != null) {
-                item {
-                    ArtistBioCard(
-                        biography = bio,
-                        modifier = Modifier.padding(horizontal = 16.dp),
-                    )
-                }
-            }
             if (d.topTracks.isNotEmpty()) {
                 item {
                     ArtistTopTracksSection(
@@ -2595,6 +2587,14 @@ private fun ArtistDetailScreen(
                         config = config,
                         onOpenArtist = onOpenArtist,
                         edgeToEdge = true,
+                    )
+                }
+            }
+            if (bio != null) {
+                item {
+                    ArtistBioCard(
+                        biography = bio,
+                        modifier = Modifier.padding(horizontal = 16.dp),
                     )
                 }
             }

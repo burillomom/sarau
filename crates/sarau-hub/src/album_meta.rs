@@ -5,11 +5,12 @@ use reqwest::Client;
 use sarau_core::{AlbumCredit, AlbumDetail, AlbumLinerNotes, OpenSubsonicClient};
 use serde::Deserialize;
 
+use crate::artist_meta::mb_get_json;
 use crate::coordinator::now_ms;
 use crate::store::SessionStore;
 
 const CACHE_TTL_MS: u64 = 14 * 24 * 60 * 60 * 1000;
-const USER_AGENT: &str = "Sarau/0.6.0 (https://github.com/burillomom/sarau)";
+const USER_AGENT: &str = "Sarau/0.6.1 (https://github.com/burillomom/sarau)";
 
 #[derive(Debug, Deserialize)]
 struct MbReleaseSearchResp {
@@ -246,11 +247,11 @@ pub async fn fetch_album_liner_notes(
 
     if let Some(ref client) = http {
         let release_opt = if let Some(ref id) = mbid {
-            match fetch_mb_release(client, id).await {
+            match fetch_mb_release(id).await {
                 Some(r) => Some(r),
                 None => {
                     // Navidrome sometimes stores a release-group MBID instead of a release MBID.
-                    search_mb_release_by_group(client, id).await
+                    search_mb_release_by_group(id).await
                 }
             }
         } else {
@@ -259,7 +260,7 @@ pub async fn fetch_album_liner_notes(
 
         let release_opt = match release_opt {
             Some(r) => Some(r),
-            None => search_mb_release(client, &detail.album.name, &detail.album.artist).await,
+            None => search_mb_release(&detail.album.name, &detail.album.artist).await,
         };
 
         if let Some(rel) = release_opt {
@@ -313,60 +314,41 @@ pub async fn fetch_album_liner_notes(
     result
 }
 
-async fn fetch_mb_release(http: &Client, mbid: &str) -> Option<MbReleaseDetail> {
+async fn fetch_mb_release(mbid: &str) -> Option<MbReleaseDetail> {
     let url = format!("https://musicbrainz.org/ws/2/release/{mbid}");
-    let resp = http
-        .get(&url)
-        .query(&[
+    mb_get_json::<MbReleaseDetail>(
+        &url,
+        &[
             ("inc", "labels+artist-rels+release-groups"),
             ("fmt", "json"),
-        ])
-        .send()
-        .await
-        .ok()?;
-    if !resp.status().is_success() {
-        return None;
-    }
-    resp.json::<MbReleaseDetail>().await.ok()
+        ],
+    )
+    .await
 }
 
-async fn search_mb_release_by_group(http: &Client, rg_mbid: &str) -> Option<MbReleaseDetail> {
-    let resp = http
-        .get("https://musicbrainz.org/ws/2/release")
-        .query(&[("release-group", rg_mbid), ("limit", "1"), ("fmt", "json")])
-        .send()
-        .await
-        .ok()?;
-    if !resp.status().is_success() {
-        return None;
-    }
-    let parsed: MbReleaseSearchResp = resp.json().await.ok()?;
+async fn search_mb_release_by_group(rg_mbid: &str) -> Option<MbReleaseDetail> {
+    let parsed = mb_get_json::<MbReleaseSearchResp>(
+        "https://musicbrainz.org/ws/2/release",
+        &[("release-group", rg_mbid), ("limit", "1"), ("fmt", "json")],
+    )
+    .await?;
     let id = parsed.releases.into_iter().next()?.id;
-    fetch_mb_release(http, &id).await
+    fetch_mb_release(&id).await
 }
 
-async fn search_mb_release(
-    http: &Client,
-    album_name: &str,
-    artist_name: &str,
-) -> Option<MbReleaseDetail> {
+async fn search_mb_release(album_name: &str, artist_name: &str) -> Option<MbReleaseDetail> {
     let query = format!(
         "release:\"{}\" AND artist:\"{}\"",
         album_name.replace('"', ""),
         artist_name.replace('"', "")
     );
-    let resp = http
-        .get("https://musicbrainz.org/ws/2/release/")
-        .query(&[("query", query.as_str()), ("limit", "1"), ("fmt", "json")])
-        .send()
-        .await
-        .ok()?;
-    if !resp.status().is_success() {
-        return None;
-    }
-    let parsed: MbReleaseSearchResp = resp.json().await.ok()?;
+    let parsed = mb_get_json::<MbReleaseSearchResp>(
+        "https://musicbrainz.org/ws/2/release/",
+        &[("query", query.as_str()), ("limit", "1"), ("fmt", "json")],
+    )
+    .await?;
     let id = parsed.releases.into_iter().find(|r| r.score >= 85)?.id;
-    fetch_mb_release(http, &id).await
+    fetch_mb_release(&id).await
 }
 
 async fn fetch_album_wikipedia_summary(

@@ -1,15 +1,112 @@
 use std::collections::HashSet;
+use std::sync::OnceLock;
 use std::time::Duration;
 
-use reqwest::Client;
+use reqwest::{Client, StatusCode};
 use sarau_core::{Album, ArtistDiscographyCheck, MissingAlbum, Track};
+use serde::de::DeserializeOwned;
 use serde::Deserialize;
+use tokio::sync::Mutex;
+use tokio::time::Instant;
 
 use crate::coordinator::now_ms;
 use crate::store::SessionStore;
 
 const CACHE_TTL_MS: u64 = 7 * 24 * 60 * 60 * 1000;
-const USER_AGENT: &str = "Sarau/0.5.1 (https://github.com/burillomom/sarau)";
+const USER_AGENT: &str = "Sarau/0.6.1 (https://github.com/burillomom/sarau)";
+const MB_MIN_INTERVAL: Duration = Duration::from_millis(1150);
+const MB_BACKOFF_MS: [u64; 3] = [1500, 2500, 4000];
+
+pub(crate) enum MbOutcome<T> {
+    Ok(T),
+    NotFound,
+    Failed,
+}
+
+fn shared_http() -> &'static Client {
+    static CLIENT: OnceLock<Client> = OnceLock::new();
+    CLIENT.get_or_init(|| {
+        Client::builder()
+            .user_agent(USER_AGENT)
+            .timeout(Duration::from_secs(8))
+            .build()
+            .expect("failed to build shared metadata http client")
+    })
+}
+
+fn mb_last_call() -> &'static Mutex<Option<Instant>> {
+    static LAST: OnceLock<Mutex<Option<Instant>>> = OnceLock::new();
+    LAST.get_or_init(|| Mutex::new(None))
+}
+
+async fn wait_mb_slot() {
+    let mut guard = mb_last_call().lock().await;
+    if let Some(prev) = *guard {
+        let elapsed = prev.elapsed();
+        if elapsed < MB_MIN_INTERVAL {
+            tokio::time::sleep(MB_MIN_INTERVAL - elapsed).await;
+        }
+    }
+    *guard = Some(Instant::now());
+}
+
+pub(crate) async fn mb_get_json_status<T: DeserializeOwned>(
+    url: &str,
+    query: &[(&str, &str)],
+) -> MbOutcome<T> {
+    let http = shared_http();
+    let mut backoffs = MB_BACKOFF_MS.iter().copied();
+    loop {
+        wait_mb_slot().await;
+        let resp = match http.get(url).query(query).send().await {
+            Ok(r) => r,
+            Err(_) => {
+                if let Some(wait_ms) = backoffs.next() {
+                    tokio::time::sleep(Duration::from_millis(wait_ms)).await;
+                    continue;
+                }
+                return MbOutcome::Failed;
+            }
+        };
+
+        let status = resp.status();
+        if status.is_success() {
+            return match resp.json::<T>().await {
+                Ok(data) => MbOutcome::Ok(data),
+                Err(_) => MbOutcome::Failed,
+            };
+        }
+        if status == StatusCode::NOT_FOUND {
+            return MbOutcome::NotFound;
+        }
+        if status == StatusCode::SERVICE_UNAVAILABLE || status == StatusCode::TOO_MANY_REQUESTS {
+            if let Some(default_wait) = backoffs.next() {
+                let retry_after_ms = resp
+                    .headers()
+                    .get(reqwest::header::RETRY_AFTER)
+                    .and_then(|v| v.to_str().ok())
+                    .and_then(|s| s.trim().parse::<u64>().ok())
+                    .map(|secs| secs.saturating_mul(1000).clamp(1000, 10_000));
+                tokio::time::sleep(Duration::from_millis(
+                    retry_after_ms.unwrap_or(default_wait),
+                ))
+                .await;
+                continue;
+            }
+        }
+        return MbOutcome::Failed;
+    }
+}
+
+pub(crate) async fn mb_get_json<T: DeserializeOwned>(
+    url: &str,
+    query: &[(&str, &str)],
+) -> Option<T> {
+    match mb_get_json_status(url, query).await {
+        MbOutcome::Ok(v) => Some(v),
+        MbOutcome::NotFound | MbOutcome::Failed => None,
+    }
+}
 
 /// Derives a concise audio format badge for an album from its tracks (e.g. "FLAC 24-bit", "FLAC", "MP3").
 pub fn format_album_audio_label(tracks: &[Track]) -> Option<String> {
@@ -207,7 +304,27 @@ struct MbArtistSearchResp {
 struct MbArtistItem {
     id: String,
     #[serde(default)]
+    name: String,
+    #[serde(default)]
     score: u32,
+}
+
+#[derive(Debug, Deserialize)]
+struct MbArtistRelationsResp {
+    #[serde(default)]
+    relations: Vec<MbUrlRelation>,
+}
+
+#[derive(Debug, Deserialize)]
+struct MbUrlRelation {
+    #[serde(default)]
+    url: Option<MbUrlResource>,
+}
+
+#[derive(Debug, Deserialize)]
+struct MbUrlResource {
+    #[serde(default)]
+    resource: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -229,8 +346,26 @@ pub struct MbReleaseGroup {
 }
 
 #[derive(Debug, Deserialize)]
+struct WikidataEntitiesResp {
+    #[serde(default)]
+    entities: std::collections::HashMap<String, WikidataEntity>,
+}
+
+#[derive(Debug, Deserialize)]
+struct WikidataEntity {
+    #[serde(default)]
+    sitelinks: std::collections::HashMap<String, WikidataSitelink>,
+}
+
+#[derive(Debug, Deserialize)]
+struct WikidataSitelink {
+    title: String,
+}
+
+#[derive(Debug, Deserialize)]
 struct WikiSummaryResp {
     extract: Option<String>,
+    description: Option<String>,
     #[serde(rename = "type")]
     summary_type: Option<String>,
 }
@@ -244,10 +379,14 @@ pub async fn fetch_artist_discography(
     needs_bio: bool,
     lang: &str,
 ) -> ArtistDiscographyCheck {
-    let cache_key = format!(
-        "{artist_id}::{}",
-        if lang.starts_with("pt") { "pt" } else { lang }
-    );
+    let lang_bucket = if lang.starts_with("pt") {
+        "pt"
+    } else if lang.starts_with("es") {
+        "es"
+    } else {
+        "en"
+    };
+    let cache_key = format!("v2::{artist_id}::{lang_bucket}");
     let now = now_ms();
     if let Some(cached_json) = store.get_artist_discography_cache(&cache_key, now, CACHE_TTL_MS) {
         if let Ok(parsed) = serde_json::from_str::<ArtistDiscographyCheck>(&cached_json) {
@@ -255,36 +394,35 @@ pub async fn fetch_artist_discography(
         }
     }
 
-    let Ok(http) = Client::builder()
-        .user_agent(USER_AGENT)
-        .timeout(Duration::from_secs(6))
-        .build()
-    else {
-        return ArtistDiscographyCheck::default();
-    };
-
-    let mbid = match existing_mbid
+    let (mbid, prefetched_rgs, mb_ok) = match existing_mbid
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(str::to_owned)
     {
-        Some(id) => Some(id),
-        None => search_musicbrainz_artist(&http, artist_name).await,
+        Some(id) => (Some(id), None, true),
+        None => resolve_musicbrainz_artist(artist_name, owned_albums).await,
     };
 
-    let (total_studio_albums, owned_studio_albums, missing_albums) = if let Some(ref id) = mbid {
-        let rgs = fetch_musicbrainz_release_groups(&http, id).await;
-        if rgs.is_empty() {
-            (0, 0, Vec::new())
+    let (total_studio_albums, owned_studio_albums, missing_albums, rgs_ok) =
+        if let Some(ref id) = mbid {
+            let rgs_outcome = match prefetched_rgs {
+                Some(rgs) => MbOutcome::Ok(rgs),
+                None => fetch_musicbrainz_release_groups(id).await,
+            };
+            match rgs_outcome {
+                MbOutcome::Ok(rgs) => {
+                    let (t, o, m) = compute_missing_albums(owned_albums, &rgs);
+                    (t, o, m, true)
+                }
+                MbOutcome::NotFound => (0, 0, Vec::new(), true),
+                MbOutcome::Failed => (0, 0, Vec::new(), false),
+            }
         } else {
-            compute_missing_albums(owned_albums, &rgs)
-        }
-    } else {
-        (0, 0, Vec::new())
-    };
+            (0, 0, Vec::new(), mb_ok)
+        };
 
     let biography = if needs_bio {
-        fetch_wikipedia_summary(&http, artist_name, lang).await
+        fetch_artist_biography(mbid.as_deref(), artist_name, lang_bucket).await
     } else {
         None
     };
@@ -297,91 +435,383 @@ pub async fn fetch_artist_discography(
         missing_albums,
     };
 
-    if let Ok(json) = serde_json::to_string(&result) {
-        store.save_artist_discography_cache(&cache_key, &json, now);
+    // Never poison the 7-day cache when MusicBrainz failed transiently (e.g. 503 / timeout).
+    if rgs_ok {
+        if let Ok(json) = serde_json::to_string(&result) {
+            store.save_artist_discography_cache(&cache_key, &json, now);
+        }
     }
 
     result
 }
 
-async fn search_musicbrainz_artist(http: &Client, artist_name: &str) -> Option<String> {
+async fn resolve_musicbrainz_artist(
+    artist_name: &str,
+    owned_albums: &[Album],
+) -> (Option<String>, Option<Vec<MbReleaseGroup>>, bool) {
     let query = format!("artist:\"{}\"", artist_name.replace('"', ""));
+    let outcome = mb_get_json_status::<MbArtistSearchResp>(
+        "https://musicbrainz.org/ws/2/artist/",
+        &[("query", query.as_str()), ("fmt", "json"), ("limit", "5")],
+    )
+    .await;
+
+    let parsed = match outcome {
+        MbOutcome::Ok(p) => p,
+        MbOutcome::NotFound => return (None, None, true),
+        MbOutcome::Failed => return (None, None, false),
+    };
+
+    let mut candidates: Vec<MbArtistItem> = parsed
+        .artists
+        .into_iter()
+        .filter(|a| a.score >= 85)
+        .collect();
+    if candidates.is_empty() {
+        return (None, None, true);
+    }
+
+    let target_lower = artist_name.trim().to_lowercase();
+    let exact: Vec<MbArtistItem> = candidates
+        .iter()
+        .filter(|a| a.name.trim().to_lowercase() == target_lower)
+        .map(|a| MbArtistItem {
+            id: a.id.clone(),
+            name: a.name.clone(),
+            score: a.score,
+        })
+        .collect();
+
+    if exact.len() > 1 && !owned_albums.is_empty() {
+        let owned_norm: HashSet<String> = owned_albums
+            .iter()
+            .map(|a| normalize_album_title(&a.name))
+            .filter(|s| !s.is_empty())
+            .collect();
+        let mut first_fetched: Option<(String, Vec<MbReleaseGroup>)> = None;
+        for cand in exact.into_iter().take(3) {
+            if let MbOutcome::Ok(rgs) = fetch_musicbrainz_release_groups(&cand.id).await {
+                let matches_owned = rgs
+                    .iter()
+                    .any(|rg| owned_norm.contains(&normalize_album_title(&rg.title)));
+                if matches_owned {
+                    return (Some(cand.id), Some(rgs), true);
+                }
+                if first_fetched.is_none() {
+                    first_fetched = Some((cand.id, rgs));
+                }
+            }
+        }
+        if let Some((id, rgs)) = first_fetched {
+            return (Some(id), Some(rgs), true);
+        }
+    }
+
+    if let Some(exact_one) = candidates
+        .iter()
+        .position(|a| a.name.trim().to_lowercase() == target_lower)
+    {
+        return (Some(candidates.remove(exact_one).id), None, true);
+    }
+    (Some(candidates.remove(0).id), None, true)
+}
+
+async fn fetch_musicbrainz_release_groups(mbid: &str) -> MbOutcome<Vec<MbReleaseGroup>> {
+    let outcome = mb_get_json_status::<MbReleaseGroupResp>(
+        "https://musicbrainz.org/ws/2/release-group",
+        &[
+            ("artist", mbid),
+            ("type", "album"),
+            ("limit", "100"),
+            ("fmt", "json"),
+        ],
+    )
+    .await;
+    match outcome {
+        MbOutcome::Ok(r) => MbOutcome::Ok(r.release_groups),
+        MbOutcome::NotFound => MbOutcome::NotFound,
+        MbOutcome::Failed => MbOutcome::Failed,
+    }
+}
+
+async fn fetch_artist_biography(
+    mbid: Option<&str>,
+    artist_name: &str,
+    lang: &str,
+) -> Option<String> {
+    let http = shared_http();
+
+    // 1) Exact Wikipedia link via MusicBrainz -> Wikidata/Wikipedia relations.
+    if let Some(id) = mbid {
+        if let Some(bio) = fetch_bio_via_musicbrainz_links(http, id, lang).await {
+            return Some(bio);
+        }
+    }
+
+    // 2) Fallback: music-disambiguated Wikipedia titles first.
+    let disambig_candidates: Vec<(&str, String)> = match lang {
+        "pt" => vec![
+            ("pt", format!("{artist_name} (banda)")),
+            ("pt", format!("{artist_name} (músico)")),
+            ("pt", format!("{artist_name} (cantor)")),
+            ("pt", format!("{artist_name} (cantora)")),
+            ("pt", format!("{artist_name} (grupo musical)")),
+            ("en", format!("{artist_name} (band)")),
+            ("en", format!("{artist_name} (musician)")),
+            ("en", format!("{artist_name} (singer)")),
+            ("en", format!("{artist_name} (rapper)")),
+        ],
+        "es" => vec![
+            ("es", format!("{artist_name} (banda)")),
+            ("es", format!("{artist_name} (músico)")),
+            ("es", format!("{artist_name} (cantante)")),
+            ("en", format!("{artist_name} (band)")),
+            ("en", format!("{artist_name} (musician)")),
+            ("en", format!("{artist_name} (singer)")),
+        ],
+        _ => vec![
+            ("en", format!("{artist_name} (band)")),
+            ("en", format!("{artist_name} (musician)")),
+            ("en", format!("{artist_name} (singer)")),
+            ("en", format!("{artist_name} (rapper)")),
+        ],
+    };
+
+    for (code, title) in disambig_candidates {
+        if let Some(data) = fetch_wiki_summary_raw(http, code, &title).await {
+            if let Some(extract) = data
+                .extract
+                .map(|s| s.trim().to_owned())
+                .filter(|s| s.len() > 40)
+            {
+                return Some(extract);
+            }
+        }
+    }
+
+    // 3) Last resort: bare artist name, strictly validated to be a music/artist article.
+    let bare_langs = if lang == "en" {
+        vec!["en"]
+    } else {
+        vec![lang, "en"]
+    };
+    for code in bare_langs {
+        if let Some(data) = fetch_wiki_summary_raw(http, code, artist_name).await {
+            if let Some(extract) = data
+                .extract
+                .map(|s| s.trim().to_owned())
+                .filter(|s| s.len() > 40)
+            {
+                if is_music_wikipedia_summary(data.description.as_deref(), &extract) {
+                    return Some(extract);
+                }
+            }
+        }
+    }
+
+    None
+}
+
+async fn fetch_bio_via_musicbrainz_links(http: &Client, mbid: &str, lang: &str) -> Option<String> {
+    let url = format!("https://musicbrainz.org/ws/2/artist/{mbid}");
+    let rels =
+        mb_get_json::<MbArtistRelationsResp>(&url, &[("inc", "url-rels"), ("fmt", "json")]).await?;
+
+    let mut wikidata_qid: Option<String> = None;
+    let mut direct_wiki: Vec<(String, String)> = Vec::new();
+    for rel in rels.relations {
+        let Some(res) = rel.url.map(|u| u.resource) else {
+            continue;
+        };
+        if wikidata_qid.is_none() {
+            if let Some(qid) = extract_wikidata_qid(&res) {
+                wikidata_qid = Some(qid);
+            }
+        }
+        if let Some(parsed) = parse_wikipedia_url(&res) {
+            direct_wiki.push(parsed);
+        }
+    }
+
+    let site_order: Vec<(&str, &str)> = match lang {
+        "pt" => vec![("pt", "ptwiki"), ("en", "enwiki")],
+        "es" => vec![("es", "eswiki"), ("en", "enwiki")],
+        _ => vec![("en", "enwiki")],
+    };
+
+    if let Some(qid) = wikidata_qid {
+        if let Ok(resp) = http
+            .get("https://www.wikidata.org/w/api.php")
+            .query(&[
+                ("action", "wbgetentities"),
+                ("ids", qid.as_str()),
+                ("props", "sitelinks"),
+                ("format", "json"),
+            ])
+            .timeout(Duration::from_secs(5))
+            .send()
+            .await
+        {
+            if resp.status().is_success() {
+                if let Ok(data) = resp.json::<WikidataEntitiesResp>().await {
+                    if let Some(entity) = data.entities.get(&qid) {
+                        for (code, site_key) in &site_order {
+                            if let Some(link) = entity.sitelinks.get(*site_key) {
+                                if let Some(sum) =
+                                    fetch_wiki_summary_raw(http, code, &link.title).await
+                                {
+                                    if let Some(extract) = sum
+                                        .extract
+                                        .map(|s| s.trim().to_owned())
+                                        .filter(|s| s.len() > 40)
+                                    {
+                                        return Some(extract);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    for (code, _) in &site_order {
+        if let Some((_, title)) = direct_wiki.iter().find(|(c, _)| c == code) {
+            if let Some(sum) = fetch_wiki_summary_raw(http, code, title).await {
+                if let Some(extract) = sum
+                    .extract
+                    .map(|s| s.trim().to_owned())
+                    .filter(|s| s.len() > 40)
+                {
+                    return Some(extract);
+                }
+            }
+        }
+    }
+
+    None
+}
+
+async fn fetch_wiki_summary_raw(http: &Client, code: &str, title: &str) -> Option<WikiSummaryResp> {
+    let slug = urlencoding_slug(title);
+    let url = format!("https://{code}.wikipedia.org/api/rest_v1/page/summary/{slug}");
     let resp = http
-        .get("https://musicbrainz.org/ws/2/artist/")
-        .query(&[("query", query.as_str()), ("fmt", "json"), ("limit", "1")])
+        .get(&url)
+        .timeout(Duration::from_secs(4))
         .send()
         .await
         .ok()?;
     if !resp.status().is_success() {
         return None;
     }
-    let parsed: MbArtistSearchResp = resp.json().await.ok()?;
-    parsed
-        .artists
-        .into_iter()
-        .find(|a| a.score >= 85)
-        .map(|a| a.id)
-}
-
-async fn fetch_musicbrainz_release_groups(http: &Client, mbid: &str) -> Vec<MbReleaseGroup> {
-    let resp = match http
-        .get("https://musicbrainz.org/ws/2/release-group")
-        .query(&[
-            ("artist", mbid),
-            ("type", "album"),
-            ("limit", "100"),
-            ("fmt", "json"),
-        ])
-        .send()
-        .await
-    {
-        Ok(r) if r.status().is_success() => r,
-        _ => return Vec::new(),
-    };
-    resp.json::<MbReleaseGroupResp>()
-        .await
-        .map(|r| r.release_groups)
-        .unwrap_or_default()
-}
-
-async fn fetch_wikipedia_summary(http: &Client, artist_name: &str, lang: &str) -> Option<String> {
-    let primary = if lang.starts_with("pt") {
-        "pt"
-    } else if lang.starts_with("es") {
-        "es"
-    } else {
-        "en"
-    };
-    let langs = if primary == "en" {
-        vec!["en"]
-    } else {
-        vec![primary, "en"]
-    };
-
-    for code in langs {
-        let slug = urlencoding_slug(artist_name);
-        let url = format!("https://{code}.wikipedia.org/api/rest_v1/page/summary/{slug}");
-        let Ok(resp) = http.get(&url).timeout(Duration::from_secs(4)).send().await else {
-            continue;
-        };
-        if !resp.status().is_success() {
-            continue;
-        }
-        let Ok(data) = resp.json::<WikiSummaryResp>().await else {
-            continue;
-        };
-        if data.summary_type.as_deref() == Some("disambiguation") {
-            continue;
-        }
-        if let Some(extract) = data
-            .extract
-            .map(|s| s.trim().to_owned())
-            .filter(|s| s.len() > 40)
-        {
-            return Some(extract);
-        }
+    let data = resp.json::<WikiSummaryResp>().await.ok()?;
+    if data.summary_type.as_deref() == Some("disambiguation") {
+        return None;
     }
-    None
+    Some(data)
+}
+
+fn extract_wikidata_qid(url: &str) -> Option<String> {
+    if !url.contains("wikidata.org/wiki/") {
+        return None;
+    }
+    let qid = url.split("/wiki/").nth(1)?.split(['?', '#']).next()?.trim();
+    if qid.starts_with('Q') && qid.len() > 1 && qid[1..].chars().all(|c| c.is_ascii_digit()) {
+        Some(qid.to_owned())
+    } else {
+        None
+    }
+}
+
+fn parse_wikipedia_url(url: &str) -> Option<(String, String)> {
+    let rest = url
+        .strip_prefix("https://")
+        .or_else(|| url.strip_prefix("http://"))?;
+    let (host, path) = rest.split_once('/')?;
+    let lang = host.strip_suffix(".wikipedia.org")?;
+    let raw_title = path.strip_prefix("wiki/")?.split(['?', '#']).next()?;
+    let decoded = url::form_urlencoded::parse(format!("t={raw_title}").as_bytes())
+        .find(|(k, _)| k == "t")
+        .map(|(_, v)| v.into_owned())
+        .unwrap_or_else(|| raw_title.to_owned());
+    let title = decoded.replace('_', " ").trim().to_owned();
+    if title.is_empty() {
+        None
+    } else {
+        Some((lang.to_owned(), title))
+    }
+}
+
+fn is_music_wikipedia_summary(description: Option<&str>, extract: &str) -> bool {
+    let combined = format!("{} {}", description.unwrap_or(""), extract).to_lowercase();
+    const REJECT_MARKERS: &[&str] = &[
+        "bíblia",
+        "biblia",
+        "bible",
+        "oração",
+        "oracao",
+        "liturgia",
+        "substantivo",
+        "verbete",
+        "expressão usada",
+        "termo encontrado",
+        "expression used",
+        "chemical element",
+        "elemento químico",
+        "município",
+        "cidade ",
+    ];
+    if REJECT_MARKERS.iter().any(|m| combined.contains(m)) {
+        return false;
+    }
+    const MUSIC_KEYWORDS: &[&str] = &[
+        "band",
+        "banda",
+        "musician",
+        "músico",
+        "musico",
+        "música",
+        "musica",
+        "singer",
+        "cantor",
+        "cantora",
+        "rapper",
+        "composer",
+        "compositor",
+        "álbum",
+        "album",
+        "discografia",
+        "discography",
+        "rock",
+        "metal",
+        "punk",
+        "pop",
+        "jazz",
+        "hip hop",
+        "hip-hop",
+        "indie",
+        "mpb",
+        "grunge",
+        "grupo musical",
+        "dupla",
+        "quarteto",
+        "trio",
+        "disco",
+        "vocalist",
+        "vocalista",
+        "guitarist",
+        "guitarrista",
+        "drummer",
+        "baterista",
+        "dj",
+        "produtor musical",
+        "record producer",
+        "songwriter",
+        "gravadora",
+        "record label",
+    ];
+    MUSIC_KEYWORDS.iter().any(|kw| combined.contains(kw))
 }
 
 fn urlencoding_slug(raw: &str) -> String {
@@ -503,5 +933,34 @@ mod tests {
         assert_eq!(missing.len(), 1);
         assert_eq!(missing[0].title, "Bloco do Eu Sozinho");
         assert_eq!(missing[0].year, Some(2001));
+    }
+
+    #[test]
+    fn rejects_dictionary_and_accepts_music_wikipedia_summaries() {
+        assert!(!is_music_wikipedia_summary(
+            Some("expressão religiosa"),
+            "Amém ou ámen é um termo encontrado pela primeira vez na Bíblia hebraica e subsequentemente no Novo Testamento."
+        ));
+        assert!(is_music_wikipedia_summary(
+            Some("American punk rock band"),
+            "Amen is an American punk rock and heavy metal band formed in 1994 by Casey Chaos."
+        ));
+        assert!(is_music_wikipedia_summary(
+            Some("banda brasileira de rock"),
+            "Los Hermanos é uma banda brasileira de rock alternativo formada no Rio de Janeiro."
+        ));
+    }
+
+    #[test]
+    fn extracts_wikidata_qid_and_direct_wikipedia_url() {
+        assert_eq!(
+            extract_wikidata_qid("https://www.wikidata.org/wiki/Q461962").as_deref(),
+            Some("Q461962")
+        );
+        assert_eq!(extract_wikidata_qid("https://example.com/wiki/Q123"), None);
+        assert_eq!(
+            parse_wikipedia_url("https://en.wikipedia.org/wiki/Amen_(band)"),
+            Some(("en".to_owned(), "Amen (band)".to_owned()))
+        );
     }
 }
