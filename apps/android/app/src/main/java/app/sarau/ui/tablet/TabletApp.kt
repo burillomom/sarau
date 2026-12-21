@@ -86,6 +86,7 @@ import androidx.compose.material.icons.rounded.Celebration
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Radio
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -151,6 +152,7 @@ import app.sarau.model.SearchResults
 import app.sarau.model.Track
 import app.sarau.playback.SarauAppContainer
 import app.sarau.ui.components.AlbumLinerNotesCard
+import app.sarau.ui.components.AlbumShareSheet
 import app.sarau.ui.components.AudioVisualizerCanvas
 import app.sarau.ui.components.DownloadsScreen
 import app.sarau.ui.components.ExternalAlbumsSection
@@ -1507,8 +1509,11 @@ private fun TabletAlbumDetailView(
     var detail by remember(id) { mutableStateOf<AlbumDetail?>(null) }
     var linerNotes by remember(id) { mutableStateOf<AlbumLinerNotes?>(null) }
     var starred by remember(id) { mutableStateOf(false) }
+    var shareOpen by remember(id) { mutableStateOf(false) }
     var loading by remember(id) { mutableStateOf(true) }
     var targetGlow by remember(id) { mutableStateOf(colors.accent) }
+    val snapshot by container.snapshot.collectAsState()
+    val currentPlayingTrackId = snapshot?.let { container.currentTrack(it)?.id }
 
     val offlineIdx by container.offlineStore.index.collectAsState()
     val dlProgressMap by container.offlineStore.downloadingAlbums.collectAsState()
@@ -1661,6 +1666,17 @@ private fun TabletAlbumDetailView(
                         else -> Icon(Icons.Rounded.Download, contentDescription = "Baixar offline", tint = colors.inkMuted, modifier = Modifier.size(20.dp))
                     }
                 }
+                Box(
+                    modifier = Modifier
+                        .size(46.dp)
+                        .clip(CircleShape)
+                        .background(colors.surfaceElevated.copy(alpha = 0.78f))
+                        .border(1.dp, colors.border.copy(alpha = 0.45f), CircleShape)
+                        .bounceClickable(pressedScale = 0.90f) { shareOpen = true },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Rounded.Share, contentDescription = "Compartilhar Story", tint = colors.inkMuted, modifier = Modifier.size(20.dp))
+                }
             }
         }
     }
@@ -1710,6 +1726,16 @@ private fun TabletAlbumDetailView(
                 }
             }
         }
+    }
+
+    if (shareOpen) {
+        AlbumShareSheet(
+            api = container.api,
+            config = config,
+            detail = d,
+            currentPlayingTrackId = currentPlayingTrackId,
+            onDismiss = { shareOpen = false },
+        )
     }
 }
 

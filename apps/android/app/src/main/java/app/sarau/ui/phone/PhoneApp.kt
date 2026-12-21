@@ -106,6 +106,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Radio
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -194,6 +195,7 @@ import app.sarau.model.Track
 import app.sarau.model.WeatherLocation
 import app.sarau.playback.SarauAppContainer
 import app.sarau.ui.components.AlbumLinerNotesCard
+import app.sarau.ui.components.AlbumShareSheet
 import app.sarau.ui.components.ArtistBioCard
 import app.sarau.ui.components.ArtistMissingDiscographyRow
 import app.sarau.ui.components.ArtistSimilarRow
@@ -2762,8 +2764,11 @@ private fun AlbumDetailScreen(
     var detail by remember { mutableStateOf<AlbumDetail?>(null) }
     var linerNotes by remember(id) { mutableStateOf<AlbumLinerNotes?>(null) }
     var starred by remember(id) { mutableStateOf(false) }
+    var shareOpen by remember(id) { mutableStateOf(false) }
     var loading by remember { mutableStateOf(true) }
     var targetGlow by remember(id) { mutableStateOf(colors.accent) }
+    val snapshot by container.snapshot.collectAsState()
+    val currentPlayingTrackId = snapshot?.let { container.currentTrack(it)?.id }
 
     LaunchedEffect(id) {
         loading = true
@@ -3043,6 +3048,24 @@ private fun AlbumDetailScreen(
                                 )
                             }
                         }
+                        Box(
+                            modifier = Modifier
+                                .size(46.dp)
+                                .clip(CircleShape)
+                                .background(colors.surfaceElevated.copy(alpha = 0.78f))
+                                .border(1.dp, colors.border.copy(alpha = 0.45f), CircleShape)
+                                .bounceClickable(pressedScale = 0.90f, haptic = true) {
+                                    shareOpen = true
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                Icons.Rounded.Share,
+                                contentDescription = "Compartilhar Story",
+                                tint = colors.inkMuted,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
                     }
                     Spacer(Modifier.height(6.dp))
                 }
@@ -3059,6 +3082,15 @@ private fun AlbumDetailScreen(
                     }
                 }
             }
+        }
+        if (shareOpen) {
+            AlbumShareSheet(
+                api = container.api,
+                config = config,
+                detail = d,
+                currentPlayingTrackId = currentPlayingTrackId,
+                onDismiss = { shareOpen = false },
+            )
         }
     }
 }

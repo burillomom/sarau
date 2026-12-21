@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
-import { ArrowLeft, ChevronDown, ChevronUp, Disc3, Heart, ListPlus, Play, Shuffle } from "lucide-react";
+import { ArrowLeft, ChevronDown, ChevronUp, Disc3, Heart, ListPlus, Play, Share2, Shuffle } from "lucide-react";
 import type { AlbumDetail, AlbumLinerNotes } from "../types/protocol";
 import { getAlbumDetail, getAlbumNotes } from "../lib/api";
 import { formatTotalDuration } from "../lib/format";
 import { useSarauStore } from "../store/useSarauStore";
+import { AlbumShareModal } from "../components/AlbumShareModal";
 import { Artwork } from "../components/Artwork";
 import { StateNotice } from "../components/StateNotice";
 import { TrackRow } from "../components/TrackRow";
@@ -15,10 +16,16 @@ export function AlbumDetailView({ id }: { id: string }) {
   const toggleStar = useSarauStore((s) => s.toggleStar);
   const navigate = useSarauStore((s) => s.navigate);
   const goBack = useSarauStore((s) => s.goBack);
+  const currentPlayingTrackId = useSarauStore((s) =>
+    s.snapshot && s.snapshot.current_index !== null
+      ? (s.snapshot.queue[s.snapshot.current_index]?.id ?? null)
+      : null,
+  );
 
   const [detail, setDetail] = useState<AlbumDetail | null>(null);
   const [notes, setNotes] = useState<AlbumLinerNotes | null>(null);
   const [notesExpanded, setNotesExpanded] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
   const [starred, setStarred] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -159,6 +166,16 @@ export function AlbumDetailView({ id }: { id: string }) {
             >
               <Heart className={`h-4 w-4 ${starred ? "fill-current" : ""}`} />
             </button>
+
+            <button
+              type="button"
+              onClick={() => setShareOpen(true)}
+              aria-label="Compartilhar álbum nos Stories"
+              title="Compartilhar Story"
+              className="btn-press inline-flex h-10 w-10 items-center justify-center rounded-full border border-border bg-surface text-ink-muted hover:bg-surface-hover hover:text-ink"
+            >
+              <Share2 className="h-4 w-4" />
+            </button>
           </div>
         </div>
       </header>
@@ -251,6 +268,13 @@ export function AlbumDetailView({ id }: { id: string }) {
             </div>
           </section>
         )}
+
+      <AlbumShareModal
+        open={shareOpen}
+        onClose={() => setShareOpen(false)}
+        detail={detail}
+        currentPlayingTrackId={currentPlayingTrackId}
+      />
     </div>
   );
 }
