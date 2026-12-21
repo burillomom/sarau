@@ -1,0 +1,1207 @@
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use rand::distributions::Alphanumeric;
+use rand::Rng;
+use reqwest::Client;
+use sarau_core::{DownloadJob, DownloadJobStatus, DownloadsState, OpenSubsonicClient};
+use serde::{Deserialize, Serialize};
+use tracing::{debug, info, warn};
+
+use crate::artist_meta::{fetch_expected_track_count, normalize_album_title};
+use crate::coordinator::now_ms;
+use crate::store::{fold_search_text, SessionStore};
+
+const NO_START_TIMEOUT: Duration = Duration::from_secs(40);
+const STALL_TIMEOUT: Duration = Duration::from_secs(55);
+const NAVIDROME_WAIT_TIMEOUT: Duration = Duration::from_secs(240);
+const MAX_CANDIDATES: usize = 12;
+
+#[derive(Debug, Clone)]
+pub struct SlskdConfig {
+    pub base_url: String,
+    pub api_key: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct DownloadRequest {
+    pub artist: String,
+    pub album: String,
+    #[serde(default)]
+    pub year: Option<u32>,
+    #[serde(default)]
+    pub mbid: Option<String>,
+    #[serde(default)]
+    pub cover_url: Option<String>,
+}
+
+struct JobControl {
+    cancel: Arc<AtomicBool>,
+    skip_source: Arc<AtomicBool>,
+}
+
+struct ManagedJob {
+    job: DownloadJob,
+    control: JobControl,
+}
+
+#[derive(Clone)]
+pub struct SlskdManager {
+    config: Option<SlskdConfig>,
+    http: Client,
+    store: SessionStore,
+    subsonic: OpenSubsonicClient,
+    jobs: Arc<Mutex<HashMap<String, ManagedJob>>>,
+}
+
+impl SlskdManager {
+    pub fn new(
+        url: Option<String>,
+        api_key: Option<String>,
+        store: SessionStore,
+        subsonic: OpenSubsonicClient,
+    ) -> Self {
+        let config = match (url, api_key) {
+            (Some(u), Some(k)) if !u.trim().is_empty() && !k.trim().is_empty() => {
+                info!(slskd_url = %u, "slskd auto-downloader enabled");
+                Some(SlskdConfig {
+                    base_url: u.trim().trim_end_matches('/').to_owned(),
+                    api_key: k.trim().to_owned(),
+                })
+            }
+            _ => None,
+        };
+
+        let http = Client::builder()
+            .timeout(Duration::from_secs(15))
+            .build()
+            .expect("failed to build slskd http client");
+
+        let mut initial = HashMap::new();
+        let now = now_ms();
+        for mut job in store.load_download_jobs() {
+            if job.status == DownloadJobStatus::Searching
+                || job.status == DownloadJobStatus::Downloading
+            {
+                job.status = DownloadJobStatus::Failed;
+                job.status_detail = "Interrompido ao reiniciar o Hub".into();
+                job.error = Some("Hub reiniciado durante o download".into());
+                job.updated_at_ms = now;
+                store.save_download_job(&job);
+            }
+            initial.insert(
+                job.id.clone(),
+                ManagedJob {
+                    job,
+                    control: JobControl {
+                        cancel: Arc::new(AtomicBool::new(false)),
+                        skip_source: Arc::new(AtomicBool::new(false)),
+                    },
+                },
+            );
+        }
+
+        Self {
+            config,
+            http,
+            store,
+            subsonic,
+            jobs: Arc::new(Mutex::new(initial)),
+        }
+    }
+
+    pub fn is_enabled(&self) -> bool {
+        self.config.is_some()
+    }
+
+    pub fn state(&self) -> DownloadsState {
+        let guard = self.jobs.lock().expect("slskd jobs mutex poisoned");
+        let mut list: Vec<DownloadJob> = guard.values().map(|m| m.job.clone()).collect();
+        list.sort_by_key(|a| std::cmp::Reverse(a.created_at_ms));
+        let active_count = list.iter().filter(|j| j.status.is_active()).count();
+        DownloadsState {
+            enabled: self.config.is_some(),
+            active_count,
+            jobs: list,
+        }
+    }
+
+    pub fn enqueue(self: &Arc<Self>, req: DownloadRequest) -> Result<DownloadJob, String> {
+        if self.config.is_none() {
+            return Err("slskd não configurado neste Hub".into());
+        }
+        let artist = req.artist.trim().to_owned();
+        let album = req.album.trim().to_owned();
+        if artist.is_empty() || album.is_empty() {
+            return Err("artist e album são obrigatórios".into());
+        }
+
+        let norm_artist = normalize_album_title(&artist);
+        let norm_album = normalize_album_title(&album);
+
+        let (job, control) = {
+            let mut guard = self.jobs.lock().expect("slskd jobs mutex poisoned");
+            if let Some(existing) = guard.values().find(|m| {
+                m.job.status.is_active()
+                    && normalize_album_title(&m.job.artist) == norm_artist
+                    && normalize_album_title(&m.job.album) == norm_album
+            }) {
+                return Ok(existing.job.clone());
+            }
+
+            let now = now_ms();
+            let id: String = rand::thread_rng()
+                .sample_iter(&Alphanumeric)
+                .take(12)
+                .map(char::from)
+                .collect();
+            let job = DownloadJob {
+                id: id.clone(),
+                artist,
+                album,
+                year: req.year,
+                mbid: req.mbid.filter(|s| !s.trim().is_empty()),
+                cover_url: req.cover_url.filter(|s| !s.trim().is_empty()),
+                status: DownloadJobStatus::Searching,
+                status_detail: "Procurando FLAC 16/44 no Soulseek...".into(),
+                quality_label: None,
+                current_peer: None,
+                attempt: 0,
+                total_candidates: 0,
+                completed_tracks: 0,
+                total_tracks: 0,
+                percent: 0,
+                navidrome_album_id: None,
+                error: None,
+                created_at_ms: now,
+                updated_at_ms: now,
+            };
+            let cancel = Arc::new(AtomicBool::new(false));
+            let skip_source = Arc::new(AtomicBool::new(false));
+            guard.insert(
+                id,
+                ManagedJob {
+                    job: job.clone(),
+                    control: JobControl {
+                        cancel: cancel.clone(),
+                        skip_source: skip_source.clone(),
+                    },
+                },
+            );
+            self.store.save_download_job(&job);
+            (job, (cancel, skip_source))
+        };
+
+        let mgr = self.clone();
+        let job_id = job.id.clone();
+        tokio::spawn(async move {
+            mgr.run_job(job_id, control.0, control.1).await;
+        });
+
+        Ok(job)
+    }
+
+    pub fn skip_source(&self, id: &str) -> Result<DownloadJob, String> {
+        let mut guard = self.jobs.lock().expect("slskd jobs mutex poisoned");
+        let entry = guard
+            .get_mut(id)
+            .ok_or_else(|| "Download não encontrado".to_owned())?;
+        if entry.job.status != DownloadJobStatus::Downloading {
+            return Err("Este download não está ativo para troca de fonte".into());
+        }
+        entry.control.skip_source.store(true, Ordering::SeqCst);
+        entry.job.status_detail = "Trocando para a próxima fonte...".into();
+        entry.job.updated_at_ms = now_ms();
+        Ok(entry.job.clone())
+    }
+
+    pub fn cancel(&self, id: &str) -> Result<DownloadJob, String> {
+        let mut guard = self.jobs.lock().expect("slskd jobs mutex poisoned");
+        let entry = guard
+            .get_mut(id)
+            .ok_or_else(|| "Download não encontrado".to_owned())?;
+        entry.control.cancel.store(true, Ordering::SeqCst);
+        if entry.job.status.is_active() {
+            entry.job.status = DownloadJobStatus::Cancelled;
+            entry.job.status_detail = "Cancelado".into();
+            entry.job.updated_at_ms = now_ms();
+            self.store.save_download_job(&entry.job);
+        }
+        Ok(entry.job.clone())
+    }
+
+    pub fn retry(self: &Arc<Self>, id: &str) -> Result<DownloadJob, String> {
+        let req = {
+            let guard = self.jobs.lock().expect("slskd jobs mutex poisoned");
+            let entry = guard
+                .get(id)
+                .ok_or_else(|| "Download não encontrado".to_owned())?;
+            DownloadRequest {
+                artist: entry.job.artist.clone(),
+                album: entry.job.album.clone(),
+                year: entry.job.year,
+                mbid: entry.job.mbid.clone(),
+                cover_url: entry.job.cover_url.clone(),
+            }
+        };
+        self.enqueue(req)
+    }
+
+    pub fn clear_finished(&self) -> usize {
+        let ids: Vec<String> = {
+            let mut guard = self.jobs.lock().expect("slskd jobs mutex poisoned");
+            let to_remove: Vec<String> = guard
+                .iter()
+                .filter(|(_, m)| m.job.status.is_finished())
+                .map(|(k, _)| k.clone())
+                .collect();
+            for id in &to_remove {
+                guard.remove(id);
+            }
+            to_remove
+        };
+        self.store.delete_download_jobs(&ids);
+        ids.len()
+    }
+
+    fn update_job(&self, id: &str, f: impl FnOnce(&mut DownloadJob)) {
+        let mut guard = self.jobs.lock().expect("slskd jobs mutex poisoned");
+        if let Some(entry) = guard.get_mut(id) {
+            f(&mut entry.job);
+            entry.job.updated_at_ms = now_ms();
+            self.store.save_download_job(&entry.job);
+        }
+    }
+
+    fn get_job(&self, id: &str) -> Option<DownloadJob> {
+        self.jobs
+            .lock()
+            .expect("slskd jobs mutex poisoned")
+            .get(id)
+            .map(|m| m.job.clone())
+    }
+
+    async fn run_job(&self, id: String, cancel: Arc<AtomicBool>, skip_source: Arc<AtomicBool>) {
+        let Some(cfg) = self.config.clone() else {
+            return;
+        };
+        let Some(job) = self.get_job(&id) else {
+            return;
+        };
+
+        let expected_tracks = if let Some(ref mbid) = job.mbid {
+            fetch_expected_track_count(mbid).await
+        } else {
+            None
+        };
+
+        if cancel.load(Ordering::SeqCst) {
+            return;
+        }
+
+        let clean_artist = strip_parens(&job.artist);
+        let clean_album = strip_parens(&job.album);
+        let queries = {
+            let q1 = format!("{clean_artist} {clean_album}").trim().to_owned();
+            let mut list = vec![q1.clone()];
+            if clean_album.len() >= 4 && clean_album.to_lowercase() != q1.to_lowercase() {
+                list.push(clean_album.clone());
+            }
+            list
+        };
+
+        let mut candidates = Vec::new();
+        for (q_idx, q) in queries.iter().enumerate() {
+            if cancel.load(Ordering::SeqCst) {
+                return;
+            }
+            self.update_job(&id, |j| {
+                j.status = DownloadJobStatus::Searching;
+                j.status_detail = if q_idx == 0 {
+                    format!("Buscando \"{q}\" no Soulseek...")
+                } else {
+                    format!("Ampliando busca: \"{q}\"...")
+                };
+            });
+
+            match self.search_slskd(&cfg, q, &cancel).await {
+                Ok(responses) => {
+                    candidates =
+                        rank_album_candidates(&responses, &job.artist, &job.album, expected_tracks);
+                    if !candidates.is_empty() {
+                        break;
+                    }
+                }
+                Err(err) => {
+                    warn!(query = %q, error = %err, "slskd search failed");
+                }
+            }
+        }
+
+        if cancel.load(Ordering::SeqCst) {
+            return;
+        }
+
+        if candidates.is_empty() {
+            self.update_job(&id, |j| {
+                j.status = DownloadJobStatus::Failed;
+                j.status_detail =
+                    "Nenhuma fonte completa em FLAC 16/44 ou MP3 320 encontrada".into();
+                j.error = Some("Sem fontes elegíveis no Soulseek".into());
+            });
+            return;
+        }
+
+        let total_candidates = candidates.len() as u32;
+        self.update_job(&id, |j| {
+            j.total_candidates = total_candidates;
+        });
+
+        let mut succeeded = false;
+        let mut last_reason = String::new();
+
+        for (idx, cand) in candidates.iter().enumerate() {
+            if cancel.load(Ordering::SeqCst) {
+                return;
+            }
+            skip_source.store(false, Ordering::SeqCst);
+
+            let attempt = (idx + 1) as u32;
+            let track_count = cand.files.len() as u32;
+            self.update_job(&id, |j| {
+                j.status = DownloadJobStatus::Downloading;
+                j.attempt = attempt;
+                j.quality_label = Some(cand.tier.label().to_owned());
+                j.current_peer = Some(cand.username.clone());
+                j.completed_tracks = 0;
+                j.total_tracks = track_count;
+                j.percent = 0;
+                j.status_detail = format!(
+                    "Enviando {} faixas ({}) de {} ({}/{})",
+                    track_count,
+                    cand.tier.label(),
+                    cand.username,
+                    attempt,
+                    total_candidates
+                );
+            });
+
+            if let Err(err) = self.enqueue_files(&cfg, &cand.username, &cand.files).await {
+                last_reason = format!("Falha ao enfileirar em {}: {err}", cand.username);
+                debug!(job = %id, peer = %cand.username, error = %err, "slskd enqueue failed");
+                continue;
+            }
+
+            match self
+                .monitor_candidate(&id, &cfg, cand, &cancel, &skip_source)
+                .await
+            {
+                MonitorOutcome::Succeeded => {
+                    succeeded = true;
+                    break;
+                }
+                MonitorOutcome::Cancelled => {
+                    self.cleanup_candidate_transfers(&cfg, cand).await;
+                    return;
+                }
+                MonitorOutcome::Failed(reason) => {
+                    info!(job = %id, peer = %cand.username, reason = %reason, "switching slskd source");
+                    last_reason = reason.clone();
+                    self.cleanup_candidate_transfers(&cfg, cand).await;
+                    if idx + 1 < candidates.len() {
+                        let next_tier = candidates[idx + 1].tier.label();
+                        self.update_job(&id, |j| {
+                            j.status_detail =
+                                format!("{reason} — trocando para próxima fonte ({next_tier})...");
+                        });
+                    }
+                }
+            }
+        }
+
+        if !succeeded {
+            self.update_job(&id, |j| {
+                j.status = DownloadJobStatus::Failed;
+                j.status_detail = if last_reason.is_empty() {
+                    "Todas as fontes falharam".into()
+                } else {
+                    format!("Todas as fontes falharam ({last_reason})")
+                };
+                j.error = Some(last_reason);
+            });
+            return;
+        }
+
+        // Wait for watch_beets.sh -> beets -> organize_library -> Navidrome scan.
+        self.update_job(&id, |j| {
+            j.status = DownloadJobStatus::Processing;
+            j.completed_tracks = j.total_tracks;
+            j.percent = 100;
+            j.status_detail =
+                "Download concluído · Beets organizando tags e Navidrome escaneando...".into();
+        });
+
+        let wait_start = Instant::now();
+        let target_album = normalize_album_title(&job.album);
+        let target_artist = normalize_album_title(&job.artist);
+        let mut found_album_id: Option<String> = None;
+
+        while wait_start.elapsed() < NAVIDROME_WAIT_TIMEOUT {
+            if cancel.load(Ordering::SeqCst) {
+                return;
+            }
+            tokio::time::sleep(Duration::from_secs(15)).await;
+            if let Ok(res) = self.subsonic.search(&job.album).await {
+                if let Some(alb) = res.albums.into_iter().find(|a| {
+                    normalize_album_title(&a.name) == target_album
+                        && (target_artist.is_empty()
+                            || normalize_album_title(&a.artist).contains(&target_artist)
+                            || target_artist.contains(&normalize_album_title(&a.artist)))
+                }) {
+                    found_album_id = Some(alb.id);
+                    break;
+                }
+            }
+        }
+
+        self.update_job(&id, |j| {
+            j.status = DownloadJobStatus::Completed;
+            j.percent = 100;
+            j.navidrome_album_id = found_album_id.clone();
+            j.status_detail = if found_album_id.is_some() {
+                "Pronto na sua biblioteca!".into()
+            } else {
+                "Baixado no slskd · o Beets/Navidrome finaliza em instantes".into()
+            };
+        });
+    }
+
+    async fn search_slskd(
+        &self,
+        cfg: &SlskdConfig,
+        query: &str,
+        cancel: &AtomicBool,
+    ) -> Result<Vec<SlskdSearchResponse>, String> {
+        let start_url = format!("{}/api/v0/searches", cfg.base_url);
+        let resp = self
+            .http
+            .post(&start_url)
+            .header("X-API-Key", &cfg.api_key)
+            .json(&serde_json::json!({
+                "searchText": query,
+                "searchTimeout": 15000,
+                "filterResponses": true
+            }))
+            .send()
+            .await
+            .map_err(|e| e.to_string())?;
+        if !resp.status().is_success() {
+            return Err(format!("slskd search HTTP {}", resp.status()));
+        }
+        let created: SlskdSearchMeta = resp.json().await.map_err(|e| e.to_string())?;
+        let search_id = created.id;
+
+        let poll_start = Instant::now();
+        let meta_url = format!("{}/api/v0/searches/{search_id}", cfg.base_url);
+        while poll_start.elapsed() < Duration::from_secs(12) {
+            if cancel.load(Ordering::SeqCst) {
+                let _ = self
+                    .http
+                    .delete(&meta_url)
+                    .header("X-API-Key", &cfg.api_key)
+                    .send()
+                    .await;
+                return Ok(Vec::new());
+            }
+            tokio::time::sleep(Duration::from_millis(1500)).await;
+            if let Ok(r) = self
+                .http
+                .get(&meta_url)
+                .header("X-API-Key", &cfg.api_key)
+                .send()
+                .await
+            {
+                if let Ok(meta) = r.json::<SlskdSearchMeta>().await {
+                    if meta.is_complete
+                        || (poll_start.elapsed() >= Duration::from_secs(6)
+                            && meta.response_count >= 15)
+                    {
+                        break;
+                    }
+                }
+            }
+        }
+
+        let resp_url = format!("{}/api/v0/searches/{search_id}/responses", cfg.base_url);
+        let responses = match self
+            .http
+            .get(&resp_url)
+            .header("X-API-Key", &cfg.api_key)
+            .send()
+            .await
+        {
+            Ok(r) if r.status().is_success() => r
+                .json::<Vec<SlskdSearchResponse>>()
+                .await
+                .unwrap_or_default(),
+            _ => Vec::new(),
+        };
+
+        // Best-effort cleanup of completed search on slskd.
+        let _ = self
+            .http
+            .delete(&meta_url)
+            .header("X-API-Key", &cfg.api_key)
+            .send()
+            .await;
+
+        Ok(responses)
+    }
+
+    async fn enqueue_files(
+        &self,
+        cfg: &SlskdConfig,
+        username: &str,
+        files: &[SlskdSearchFile],
+    ) -> Result<(), String> {
+        let encoded_user: String =
+            url::form_urlencoded::byte_serialize(username.as_bytes()).collect();
+        let url = format!("{}/api/v0/transfers/downloads/{encoded_user}", cfg.base_url);
+        let payload: Vec<SlskdEnqueueItem<'_>> = files
+            .iter()
+            .map(|f| SlskdEnqueueItem {
+                filename: &f.filename,
+                size: f.size,
+            })
+            .collect();
+        let resp = self
+            .http
+            .post(&url)
+            .header("X-API-Key", &cfg.api_key)
+            .json(&payload)
+            .send()
+            .await
+            .map_err(|e| e.to_string())?;
+        if !resp.status().is_success() {
+            return Err(format!("HTTP {}", resp.status()));
+        }
+        Ok(())
+    }
+
+    async fn monitor_candidate(
+        &self,
+        job_id: &str,
+        cfg: &SlskdConfig,
+        cand: &RankedCandidate,
+        cancel: &AtomicBool,
+        skip_source: &AtomicBool,
+    ) -> MonitorOutcome {
+        let expected_count = cand.files.len() as u32;
+        let expected_names: std::collections::HashSet<&str> =
+            cand.files.iter().map(|f| f.filename.as_str()).collect();
+        let total_expected_bytes: u64 = cand.files.iter().map(|f| f.size).sum();
+
+        let enqueued_at = Instant::now();
+        let mut last_progress_at = Instant::now();
+        let mut last_bytes = 0u64;
+        let url = format!("{}/api/v0/transfers/downloads", cfg.base_url);
+
+        loop {
+            if cancel.load(Ordering::SeqCst) {
+                return MonitorOutcome::Cancelled;
+            }
+            if skip_source.load(Ordering::SeqCst) {
+                return MonitorOutcome::Failed("Fonte ignorada manualmente".into());
+            }
+
+            tokio::time::sleep(Duration::from_secs(3)).await;
+
+            if cancel.load(Ordering::SeqCst) {
+                return MonitorOutcome::Cancelled;
+            }
+            if skip_source.load(Ordering::SeqCst) {
+                return MonitorOutcome::Failed("Fonte ignorada manualmente".into());
+            }
+
+            let users = match self
+                .http
+                .get(&url)
+                .header("X-API-Key", &cfg.api_key)
+                .send()
+                .await
+            {
+                Ok(r) if r.status().is_success() => r
+                    .json::<Vec<SlskdUserTransfers>>()
+                    .await
+                    .unwrap_or_default(),
+                _ => continue,
+            };
+
+            let mut completed_ok = 0u32;
+            let mut failed_state: Option<String> = None;
+            let mut transferred = 0u64;
+            let mut total_size = 0u64;
+            let mut seen_files = 0u32;
+
+            for user in users {
+                if user.username != cand.username {
+                    continue;
+                }
+                for dir in user.directories {
+                    for file in dir.files {
+                        if !expected_names.contains(file.filename.as_str()) {
+                            continue;
+                        }
+                        seen_files += 1;
+                        transferred = transferred.saturating_add(file.bytes_transferred);
+                        total_size = total_size.saturating_add(file.size);
+                        let state = file.state.as_str();
+                        if state.starts_with("Completed") {
+                            if state.contains("Succeeded") {
+                                completed_ok += 1;
+                            } else {
+                                failed_state = Some(state.to_owned());
+                            }
+                        } else if state.contains("Errored")
+                            || state.contains("Rejected")
+                            || state.contains("Cancelled")
+                            || state.contains("TimedOut")
+                            || state.contains("Aborted")
+                        {
+                            failed_state = Some(state.to_owned());
+                        }
+                    }
+                }
+            }
+
+            if let Some(st) = failed_state {
+                return MonitorOutcome::Failed(format!("Transferência falhou ({st})"));
+            }
+
+            if completed_ok == expected_count && expected_count > 0 {
+                return MonitorOutcome::Succeeded;
+            }
+
+            let denom = if total_size > 0 {
+                total_size
+            } else {
+                total_expected_bytes
+            };
+            let pct = transferred
+                .saturating_mul(100)
+                .checked_div(denom)
+                .unwrap_or(0)
+                .min(99) as u8;
+
+            if transferred > last_bytes {
+                last_bytes = transferred;
+                last_progress_at = Instant::now();
+            }
+
+            self.update_job(job_id, |j| {
+                j.completed_tracks = completed_ok;
+                j.total_tracks = expected_count;
+                j.percent = pct;
+                j.status_detail = format!(
+                    "Baixando {}/{} faixas ({}) · {}% · {}",
+                    completed_ok,
+                    expected_count,
+                    cand.tier.label(),
+                    pct,
+                    cand.username
+                );
+            });
+
+            if last_bytes == 0 && enqueued_at.elapsed() >= NO_START_TIMEOUT {
+                return MonitorOutcome::Failed(if seen_files == 0 {
+                    "Peer não aceitou a fila".into()
+                } else {
+                    "Sem início após 40s".into()
+                });
+            }
+            if last_bytes > 0 && last_progress_at.elapsed() >= STALL_TIMEOUT {
+                return MonitorOutcome::Failed("Download travado sem progresso".into());
+            }
+        }
+    }
+
+    async fn cleanup_candidate_transfers(&self, cfg: &SlskdConfig, cand: &RankedCandidate) {
+        let url = format!("{}/api/v0/transfers/downloads", cfg.base_url);
+        let Ok(resp) = self
+            .http
+            .get(&url)
+            .header("X-API-Key", &cfg.api_key)
+            .send()
+            .await
+        else {
+            return;
+        };
+        let Ok(users) = resp.json::<Vec<SlskdUserTransfers>>().await else {
+            return;
+        };
+        let expected_names: std::collections::HashSet<&str> =
+            cand.files.iter().map(|f| f.filename.as_str()).collect();
+        let encoded_user: String =
+            url::form_urlencoded::byte_serialize(cand.username.as_bytes()).collect();
+
+        for user in users {
+            if user.username != cand.username {
+                continue;
+            }
+            for dir in user.directories {
+                for file in dir.files {
+                    if !expected_names.contains(file.filename.as_str()) {
+                        continue;
+                    }
+                    let del_url = format!(
+                        "{}/api/v0/transfers/downloads/{encoded_user}/{}?remove=true",
+                        cfg.base_url, file.id
+                    );
+                    let _ = self
+                        .http
+                        .delete(&del_url)
+                        .header("X-API-Key", &cfg.api_key)
+                        .send()
+                        .await;
+                }
+            }
+        }
+    }
+}
+
+enum MonitorOutcome {
+    Succeeded,
+    Failed(String),
+    Cancelled,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum QualityTier {
+    Flac1644,
+    Mp3320,
+}
+
+impl QualityTier {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Flac1644 => "FLAC 16/44",
+            Self::Mp3320 => "MP3 320",
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct RankedCandidate {
+    pub username: String,
+    pub directory: String,
+    pub tier: QualityTier,
+    pub files: Vec<SlskdSearchFile>,
+    pub exact_1644: bool,
+    pub has_free_slot: bool,
+    pub queue_length: u64,
+    pub upload_speed: u64,
+}
+
+#[derive(Debug, Serialize)]
+struct SlskdEnqueueItem<'a> {
+    filename: &'a str,
+    size: u64,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SlskdSearchMeta {
+    id: String,
+    #[serde(default)]
+    is_complete: bool,
+    #[serde(default)]
+    response_count: u64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SlskdSearchResponse {
+    pub username: String,
+    #[serde(default)]
+    pub has_free_upload_slot: bool,
+    #[serde(default)]
+    pub queue_length: u64,
+    #[serde(default)]
+    pub upload_speed: u64,
+    #[serde(default)]
+    pub files: Vec<SlskdSearchFile>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SlskdSearchFile {
+    pub filename: String,
+    #[serde(default)]
+    pub size: u64,
+    #[serde(default)]
+    pub bit_depth: Option<u32>,
+    #[serde(default)]
+    pub sample_rate: Option<u32>,
+    #[serde(default)]
+    pub bit_rate: Option<u32>,
+    #[serde(default)]
+    pub is_locked: bool,
+}
+
+#[derive(Debug, Deserialize)]
+struct SlskdUserTransfers {
+    username: String,
+    #[serde(default)]
+    directories: Vec<SlskdTransferDir>,
+}
+
+#[derive(Debug, Deserialize)]
+struct SlskdTransferDir {
+    #[serde(default)]
+    files: Vec<SlskdTransferFile>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SlskdTransferFile {
+    id: String,
+    filename: String,
+    #[serde(default)]
+    size: u64,
+    #[serde(default)]
+    bytes_transferred: u64,
+    #[serde(default)]
+    state: String,
+}
+
+fn parent_directory(filename: &str) -> &str {
+    match filename.rfind(['\\', '/']) {
+        Some(pos) => &filename[..pos],
+        None => "",
+    }
+}
+
+fn file_extension(filename: &str) -> String {
+    filename
+        .rsplit('.')
+        .next()
+        .map(|s| s.trim().to_ascii_lowercase())
+        .unwrap_or_default()
+}
+
+fn is_audio_ext(ext: &str) -> bool {
+    matches!(ext, "flac" | "mp3")
+}
+
+fn strip_parens(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut depth = 0usize;
+    for ch in raw.chars() {
+        match ch {
+            '(' | '[' => depth += 1,
+            ')' | ']' => depth = depth.saturating_sub(1),
+            _ if depth == 0 => out.push(ch),
+            _ => {}
+        }
+    }
+    out.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn significant_words(raw: &str) -> Vec<String> {
+    const STOP: &[&str] = &[
+        "the", "and", "for", "from", "with", "that", "dos", "das", "com", "para", "uma",
+    ];
+    fold_search_text(raw)
+        .split_whitespace()
+        .filter(|w| w.len() >= 2 && !STOP.contains(w))
+        .map(str::to_owned)
+        .collect()
+}
+
+fn path_matches_album(directory: &str, artist: &str, album: &str) -> bool {
+    let norm_dir = fold_search_text(directory);
+    let album_words = significant_words(album);
+    let artist_words = significant_words(artist);
+    if album_words.is_empty() {
+        return !artist_words.is_empty() && artist_words.iter().any(|w| norm_dir.contains(w));
+    }
+    let album_hits = album_words
+        .iter()
+        .filter(|w| norm_dir.contains(w.as_str()))
+        .count();
+    let min_album_hits = if album_words.len() >= 3 { 2 } else { 1 };
+    if album_hits < min_album_hits {
+        return false;
+    }
+    if album_words.len() == 1 && !artist_words.is_empty() {
+        return artist_words.iter().any(|w| norm_dir.contains(w.as_str()));
+    }
+    true
+}
+
+/// Groups slskd responses into album folders and ranks them strictly by:
+/// Tier 1: FLAC 16/44 (excludes known 24-bit / >44.1kHz hi-res)
+/// Tier 2: MP3 320 (fallback only when no Tier 1 succeeds)
+pub fn rank_album_candidates(
+    responses: &[SlskdSearchResponse],
+    artist: &str,
+    album: &str,
+    mb_expected_tracks: Option<u32>,
+) -> Vec<RankedCandidate> {
+    let mut grouped: HashMap<(String, String), (RankedCandidateInfo, Vec<SlskdSearchFile>)> =
+        HashMap::new();
+
+    struct RankedCandidateInfo {
+        has_free_slot: bool,
+        queue_length: u64,
+        upload_speed: u64,
+    }
+
+    for resp in responses {
+        for file in &resp.files {
+            if file.is_locked {
+                continue;
+            }
+            let ext = file_extension(&file.filename);
+            if !is_audio_ext(&ext) {
+                continue;
+            }
+            let dir = parent_directory(&file.filename);
+            if !path_matches_album(dir, artist, album) {
+                continue;
+            }
+            let key = (resp.username.clone(), dir.to_owned());
+            let entry = grouped.entry(key).or_insert_with(|| {
+                (
+                    RankedCandidateInfo {
+                        has_free_slot: resp.has_free_upload_slot,
+                        queue_length: resp.queue_length,
+                        upload_speed: resp.upload_speed,
+                    },
+                    Vec::new(),
+                )
+            });
+            entry.1.push(file.clone());
+        }
+    }
+
+    // Determine expected track count: MusicBrainz if available, else modal folder size >= 3.
+    let expected = mb_expected_tracks.filter(|&c| c > 0).or_else(|| {
+        let mut freq: HashMap<u32, usize> = HashMap::new();
+        for (_, files) in grouped.values() {
+            let len = files.len() as u32;
+            if len >= 3 {
+                *freq.entry(len).or_insert(0) += 1;
+            }
+        }
+        freq.into_iter()
+            .max_by_key(|&(count, f)| (f, count))
+            .map(|(count, _)| count)
+    });
+
+    let min_tracks = match expected {
+        Some(exp) if exp >= 3 => (exp * 2).div_ceil(3).max(2),
+        Some(exp) => exp.max(1),
+        None => 2,
+    };
+
+    let mut ranked = Vec::new();
+    for ((username, directory), (info, mut files)) in grouped {
+        if (files.len() as u32) < min_tracks {
+            continue;
+        }
+        files.sort_by(|a, b| a.filename.cmp(&b.filename));
+
+        let all_flac = files.iter().all(|f| file_extension(&f.filename) == "flac");
+        let all_mp3 = files.iter().all(|f| file_extension(&f.filename) == "mp3");
+
+        let (tier, exact_1644) = if all_flac {
+            let is_known_hires = files.iter().any(|f| {
+                f.bit_depth.is_some_and(|d| d != 16) || f.sample_rate.is_some_and(|r| r != 44100)
+            });
+            if is_known_hires {
+                continue;
+            }
+            let exact = files
+                .iter()
+                .all(|f| f.bit_depth == Some(16) && f.sample_rate == Some(44100));
+            (QualityTier::Flac1644, exact)
+        } else if all_mp3 {
+            let dir_says_320 = directory.to_ascii_lowercase().contains("320");
+            let is_320 = files.iter().all(|f| match f.bit_rate {
+                Some(br) => br >= 310,
+                None => dir_says_320,
+            });
+            if !is_320 {
+                continue;
+            }
+            (QualityTier::Mp3320, false)
+        } else {
+            continue;
+        };
+
+        ranked.push(RankedCandidate {
+            username,
+            directory,
+            tier,
+            files,
+            exact_1644,
+            has_free_slot: info.has_free_slot,
+            queue_length: info.queue_length,
+            upload_speed: info.upload_speed,
+        });
+    }
+
+    ranked.sort_by(|a, b| {
+        a.tier
+            .cmp(&b.tier)
+            .then_with(|| b.exact_1644.cmp(&a.exact_1644))
+            .then_with(|| match expected {
+                Some(exp) => {
+                    let da = (a.files.len() as i32 - exp as i32).abs();
+                    let db = (b.files.len() as i32 - exp as i32).abs();
+                    da.cmp(&db)
+                }
+                None => b.files.len().cmp(&a.files.len()),
+            })
+            .then_with(|| b.has_free_slot.cmp(&a.has_free_slot))
+            .then_with(|| a.queue_length.cmp(&b.queue_length))
+            .then_with(|| b.upload_speed.cmp(&a.upload_speed))
+    });
+
+    ranked.truncate(MAX_CANDIDATES);
+    ranked
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn make_files(
+        dir: &str,
+        count: usize,
+        ext: &str,
+        bit_depth: Option<u32>,
+        sample_rate: Option<u32>,
+        bit_rate: Option<u32>,
+    ) -> Vec<SlskdSearchFile> {
+        (1..=count)
+            .map(|i| SlskdSearchFile {
+                filename: format!("{dir}\\{i:02} - Track {i}.{ext}"),
+                size: 20_000_000,
+                bit_depth,
+                sample_rate,
+                bit_rate,
+                is_locked: false,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn ranks_flac_1644_before_mp3_320_and_filters_hires_lowbr_and_partial() {
+        let responses = vec![
+            // Hi-res 24/96 FLAC -> excluded from 16/44 tier
+            SlskdSearchResponse {
+                username: "hires_peer".into(),
+                has_free_upload_slot: true,
+                queue_length: 0,
+                upload_speed: 5_000_000,
+                files: make_files(
+                    "Music\\Incubus\\Morning View",
+                    13,
+                    "flac",
+                    Some(24),
+                    Some(96000),
+                    None,
+                ),
+            },
+            // Low-bitrate MP3 128 -> excluded
+            SlskdSearchResponse {
+                username: "lowbr_peer".into(),
+                has_free_upload_slot: true,
+                queue_length: 0,
+                upload_speed: 5_000_000,
+                files: make_files(
+                    "Music\\Incubus\\Morning View",
+                    13,
+                    "mp3",
+                    None,
+                    None,
+                    Some(128),
+                ),
+            },
+            // Incomplete partial FLAC (2 tracks out of 13) -> excluded
+            SlskdSearchResponse {
+                username: "partial_peer".into(),
+                has_free_upload_slot: true,
+                queue_length: 0,
+                upload_speed: 9_000_000,
+                files: make_files(
+                    "Music\\Incubus\\Morning View",
+                    2,
+                    "flac",
+                    Some(16),
+                    Some(44100),
+                    None,
+                ),
+            },
+            // MP3 320 fallback -> Tier 2
+            SlskdSearchResponse {
+                username: "mp3_peer".into(),
+                has_free_upload_slot: true,
+                queue_length: 0,
+                upload_speed: 9_000_000,
+                files: make_files(
+                    "Music\\Incubus\\Morning View [320]",
+                    13,
+                    "mp3",
+                    None,
+                    None,
+                    Some(320),
+                ),
+            },
+            // FLAC 16/44 with queue -> Tier 1, lower than free slot
+            SlskdSearchResponse {
+                username: "queued_flac".into(),
+                has_free_upload_slot: false,
+                queue_length: 12,
+                upload_speed: 2_000_000,
+                files: make_files(
+                    "Shared\\Incubus\\Morning View (2001)",
+                    13,
+                    "flac",
+                    Some(16),
+                    Some(44100),
+                    None,
+                ),
+            },
+            // FLAC 16/44 with free slot -> #1 winner!
+            SlskdSearchResponse {
+                username: "fast_flac".into(),
+                has_free_upload_slot: true,
+                queue_length: 0,
+                upload_speed: 8_000_000,
+                files: make_files(
+                    "Shared\\Incubus\\Morning View (2001)",
+                    13,
+                    "flac",
+                    Some(16),
+                    Some(44100),
+                    None,
+                ),
+            },
+        ];
+
+        let ranked = rank_album_candidates(&responses, "Incubus", "Morning View", Some(13));
+        assert_eq!(ranked.len(), 3);
+        assert_eq!(ranked[0].username, "fast_flac");
+        assert_eq!(ranked[0].tier, QualityTier::Flac1644);
+        assert!(ranked[0].exact_1644);
+        assert_eq!(ranked[1].username, "queued_flac");
+        assert_eq!(ranked[1].tier, QualityTier::Flac1644);
+        assert_eq!(ranked[2].username, "mp3_peer");
+        assert_eq!(ranked[2].tier, QualityTier::Mp3320);
+    }
+}

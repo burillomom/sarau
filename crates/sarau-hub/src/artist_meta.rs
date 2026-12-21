@@ -3,7 +3,7 @@ use std::sync::OnceLock;
 use std::time::Duration;
 
 use reqwest::{Client, StatusCode};
-use sarau_core::{Album, ArtistDiscographyCheck, MissingAlbum, Track};
+use sarau_core::{Album, ArtistDiscographyCheck, ExternalAlbum, MissingAlbum, Track};
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use tokio::sync::Mutex;
@@ -817,6 +817,183 @@ fn is_music_wikipedia_summary(description: Option<&str>, extract: &str) -> bool 
 fn urlencoding_slug(raw: &str) -> String {
     let replaced = raw.trim().replace(' ', "_");
     url::form_urlencoded::byte_serialize(replaced.as_bytes()).collect()
+}
+
+#[derive(Debug, Deserialize)]
+struct MbReleaseGroupSearchResp {
+    #[serde(rename = "release-groups", default)]
+    release_groups: Vec<MbReleaseGroupSearchItem>,
+}
+
+#[derive(Debug, Deserialize)]
+struct MbReleaseGroupSearchItem {
+    id: String,
+    title: String,
+    #[serde(rename = "primary-type")]
+    primary_type: Option<String>,
+    #[serde(rename = "secondary-types", default)]
+    secondary_types: Vec<String>,
+    #[serde(rename = "first-release-date")]
+    first_release_date: Option<String>,
+    #[serde(rename = "artist-credit", default)]
+    artist_credit: Vec<MbArtistCreditItem>,
+    #[serde(default)]
+    score: u32,
+}
+
+#[derive(Debug, Deserialize)]
+struct MbArtistCreditItem {
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    artist: Option<MbNamedOnly>,
+}
+
+#[derive(Debug, Deserialize)]
+struct MbNamedOnly {
+    #[serde(default)]
+    name: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct MbReleaseMediaResp {
+    #[serde(default)]
+    releases: Vec<MbReleaseMediaItem>,
+}
+
+#[derive(Debug, Deserialize)]
+struct MbReleaseMediaItem {
+    #[serde(default)]
+    media: Vec<MbMediumCount>,
+}
+
+#[derive(Debug, Deserialize)]
+struct MbMediumCount {
+    #[serde(rename = "track-count", default)]
+    track_count: u32,
+}
+
+pub async fn search_external_albums(query: &str, limit: usize) -> Vec<ExternalAlbum> {
+    let trimmed = query.trim();
+    if trimmed.chars().count() < 2 {
+        return Vec::new();
+    }
+    let Some(resp) = mb_get_json::<MbReleaseGroupSearchResp>(
+        "https://musicbrainz.org/ws/2/release-group/",
+        &[("query", trimmed), ("limit", "20"), ("fmt", "json")],
+    )
+    .await
+    else {
+        return Vec::new();
+    };
+
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for rg in resp.release_groups {
+        if rg.score < 55 {
+            continue;
+        }
+        let is_album = rg
+            .primary_type
+            .as_deref()
+            .is_some_and(|t| t.eq_ignore_ascii_case("Album"));
+        if !is_album || !rg.secondary_types.is_empty() {
+            continue;
+        }
+        let artist = rg
+            .artist_credit
+            .first()
+            .and_then(|c| {
+                let n = c.name.trim();
+                if !n.is_empty() {
+                    Some(n.to_owned())
+                } else {
+                    c.artist
+                        .as_ref()
+                        .map(|a| a.name.trim().to_owned())
+                        .filter(|s| !s.is_empty())
+                }
+            })
+            .unwrap_or_else(|| "Unknown Artist".into());
+        let dedup_key = format!(
+            "{}::{}",
+            normalize_album_title(&artist),
+            normalize_album_title(&rg.title)
+        );
+        if !seen.insert(dedup_key) {
+            continue;
+        }
+        let release_date = rg
+            .first_release_date
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned);
+        let year = release_date
+            .as_deref()
+            .and_then(|d| d.get(0..4))
+            .and_then(|y| y.parse::<u32>().ok());
+        out.push(ExternalAlbum {
+            mbid: rg.id.clone(),
+            title: rg.title,
+            artist,
+            year,
+            release_date,
+            cover_url: format!(
+                "https://coverartarchive.org/release-group/{}/front-250",
+                rg.id
+            ),
+        });
+        if out.len() >= limit {
+            break;
+        }
+    }
+    out
+}
+
+pub async fn fetch_expected_track_count(rg_mbid: &str) -> Option<u32> {
+    let resp = mb_get_json::<MbReleaseMediaResp>(
+        "https://musicbrainz.org/ws/2/release",
+        &[
+            ("release-group", rg_mbid),
+            ("inc", "media"),
+            ("limit", "5"),
+            ("fmt", "json"),
+        ],
+    )
+    .await?;
+
+    let mut counts: Vec<u32> = resp
+        .releases
+        .into_iter()
+        .map(|rel| rel.media.into_iter().map(|m| m.track_count).sum::<u32>())
+        .filter(|&c| c > 0)
+        .collect();
+    if counts.is_empty() {
+        return None;
+    }
+    // Prefer the most common track count (mode); break ties with the smaller standard edition.
+    counts.sort_unstable();
+    let mut best = counts[0];
+    let mut best_freq = 0usize;
+    let mut cur = counts[0];
+    let mut cur_freq = 0usize;
+    for c in counts {
+        if c == cur {
+            cur_freq += 1;
+        } else {
+            if cur_freq > best_freq {
+                best = cur;
+                best_freq = cur_freq;
+            }
+            cur = c;
+            cur_freq = 1;
+        }
+    }
+    if cur_freq > best_freq {
+        best = cur;
+    }
+    Some(best)
 }
 
 #[cfg(test)]

@@ -26,10 +26,13 @@ use tower_http::trace::TraceLayer;
 use tracing::{debug, info, warn};
 
 use crate::album_meta::fetch_album_liner_notes;
-use crate::artist_meta::{fetch_artist_discography, format_album_audio_label};
+use crate::artist_meta::{
+    fetch_artist_discography, format_album_audio_label, search_external_albums,
+};
 use crate::coordinator::now_ms;
 use crate::listenbrainz::ListenBrainzSaveRequest;
 use crate::party::{qr_matrix, qr_svg, render_guest_html};
+use crate::slskd::DownloadRequest;
 use crate::stats::{parse_month, parse_range};
 use crate::weather::{WeatherConfigResponse, WeatherCurrentResponse, WeatherLocation};
 use crate::AppState;
@@ -66,6 +69,18 @@ pub fn build_router(state: AppState) -> Router {
             post(library_star).delete(library_unstar),
         )
         .route("/api/library/search", get(library_search))
+        .route("/api/library/discover", get(library_discover))
+        .route("/api/downloads", get(downloads_list).post(downloads_create))
+        .route(
+            "/api/downloads/finished",
+            axum::routing::delete(downloads_clear_finished),
+        )
+        .route(
+            "/api/downloads/{id}/next-source",
+            post(downloads_next_source),
+        )
+        .route("/api/downloads/{id}/cancel", post(downloads_cancel))
+        .route("/api/downloads/{id}/retry", post(downloads_retry))
         .route("/api/library/lyrics/search", get(library_lyrics_search))
         .route("/api/library/lyrics/index", post(library_lyrics_index))
         .route(
@@ -197,6 +212,7 @@ struct HealthResponse {
     online_devices: usize,
     auth_required: bool,
     alexa_enabled: bool,
+    slskd_enabled: bool,
 }
 
 async fn health(State(state): State<AppState>) -> Json<HealthResponse> {
@@ -209,6 +225,7 @@ async fn health(State(state): State<AppState>) -> Json<HealthResponse> {
         online_devices: state.coordinator.online_device_count(),
         auth_required: state.auth_token.is_some(),
         alexa_enabled: state.alexa.enabled,
+        slskd_enabled: state.slskd.is_enabled(),
     })
 }
 
@@ -1519,6 +1536,122 @@ async fn library_search(
         Ok(results) => Json(results).into_response(),
         Err(err) => map_subsonic_error(err),
     }
+}
+
+async fn library_discover(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<SearchQuery>,
+) -> Response {
+    if let Err(resp) = check_auth(&state, &headers, query.token.as_deref()) {
+        return resp;
+    }
+    let q = query.q.unwrap_or_default();
+    let trimmed = q.trim();
+    if trimmed.chars().count() < 2 {
+        return Json(Vec::<sarau_core::ExternalAlbum>::new()).into_response();
+    }
+    let list = search_external_albums(trimmed, 12).await;
+    Json(list).into_response()
+}
+
+async fn downloads_list(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(auth): Query<AuthQuery>,
+) -> Response {
+    if let Err(resp) = check_auth(&state, &headers, auth.token.as_deref()) {
+        return resp;
+    }
+    Json(state.slskd.state()).into_response()
+}
+
+async fn downloads_create(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(auth): Query<AuthQuery>,
+    Json(req): Json<DownloadRequest>,
+) -> Response {
+    if let Err(resp) = check_auth(&state, &headers, auth.token.as_deref()) {
+        return resp;
+    }
+    match state.slskd.enqueue(req) {
+        Ok(job) => (StatusCode::ACCEPTED, Json(job)).into_response(),
+        Err(msg) => (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": msg })),
+        )
+            .into_response(),
+    }
+}
+
+async fn downloads_next_source(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Query(auth): Query<AuthQuery>,
+) -> Response {
+    if let Err(resp) = check_auth(&state, &headers, auth.token.as_deref()) {
+        return resp;
+    }
+    match state.slskd.skip_source(&id) {
+        Ok(job) => Json(job).into_response(),
+        Err(msg) => (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": msg })),
+        )
+            .into_response(),
+    }
+}
+
+async fn downloads_cancel(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Query(auth): Query<AuthQuery>,
+) -> Response {
+    if let Err(resp) = check_auth(&state, &headers, auth.token.as_deref()) {
+        return resp;
+    }
+    match state.slskd.cancel(&id) {
+        Ok(job) => Json(job).into_response(),
+        Err(msg) => (
+            StatusCode::NOT_FOUND,
+            Json(serde_json::json!({ "error": msg })),
+        )
+            .into_response(),
+    }
+}
+
+async fn downloads_retry(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Query(auth): Query<AuthQuery>,
+) -> Response {
+    if let Err(resp) = check_auth(&state, &headers, auth.token.as_deref()) {
+        return resp;
+    }
+    match state.slskd.retry(&id) {
+        Ok(job) => (StatusCode::ACCEPTED, Json(job)).into_response(),
+        Err(msg) => (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": msg })),
+        )
+            .into_response(),
+    }
+}
+
+async fn downloads_clear_finished(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(auth): Query<AuthQuery>,
+) -> Response {
+    if let Err(resp) = check_auth(&state, &headers, auth.token.as_deref()) {
+        return resp;
+    }
+    let removed = state.slskd.clear_finished();
+    Json(serde_json::json!({ "removed": removed })).into_response()
 }
 
 #[derive(Debug, Deserialize)]

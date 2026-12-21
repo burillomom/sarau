@@ -117,6 +117,58 @@ data class ArtistDiscographyCheck(
 )
 
 @Serializable
+data class ExternalAlbum(
+    val mbid: String,
+    val title: String,
+    val artist: String,
+    val year: Int? = null,
+    @SerialName("release_date") val releaseDate: String? = null,
+    @SerialName("cover_url") val coverUrl: String,
+)
+
+@Serializable
+data class DownloadJob(
+    val id: String,
+    val artist: String,
+    val album: String,
+    val year: Int? = null,
+    val mbid: String? = null,
+    @SerialName("cover_url") val coverUrl: String? = null,
+    val status: String = "searching",
+    @SerialName("status_detail") val statusDetail: String = "",
+    @SerialName("quality_label") val qualityLabel: String? = null,
+    @SerialName("current_peer") val currentPeer: String? = null,
+    val attempt: Int = 0,
+    @SerialName("total_candidates") val totalCandidates: Int = 0,
+    @SerialName("completed_tracks") val completedTracks: Int = 0,
+    @SerialName("total_tracks") val totalTracks: Int = 0,
+    val percent: Int = 0,
+    @SerialName("navidrome_album_id") val navidromeAlbumId: String? = null,
+    val error: String? = null,
+    @SerialName("created_at_ms") val createdAtMs: Long = 0,
+    @SerialName("updated_at_ms") val updatedAtMs: Long = 0,
+) {
+    val isActive: Boolean
+        get() = status == "searching" || status == "downloading" || status == "processing"
+}
+
+@Serializable
+data class DownloadsState(
+    val enabled: Boolean = false,
+    @SerialName("active_count") val activeCount: Int = 0,
+    val jobs: List<DownloadJob> = emptyList(),
+)
+
+@Serializable
+data class RequestDownloadBody(
+    val artist: String,
+    val album: String,
+    val year: Int? = null,
+    val mbid: String? = null,
+    @SerialName("cover_url") val coverUrl: String? = null,
+)
+
+@Serializable
 data class Genre(
     val name: String,
     @SerialName("album_count") val albumCount: Int = 0,
@@ -436,6 +488,7 @@ data class HealthResponse(
     @SerialName("online_devices") val onlineDevices: Int = 0,
     @SerialName("auth_required") val authRequired: Boolean = false,
     @SerialName("alexa_enabled") val alexaEnabled: Boolean = false,
+    @SerialName("slskd_enabled") val slskdEnabled: Boolean = false,
 )
 
 @OptIn(ExperimentalSerializationApi::class)

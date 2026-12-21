@@ -98,6 +98,51 @@ export interface ArtistDiscographyCheck {
   missing_albums: MissingAlbum[];
 }
 
+export interface ExternalAlbum {
+  mbid: string;
+  title: string;
+  artist: string;
+  year?: number | null;
+  release_date?: string | null;
+  cover_url: string;
+}
+
+export type DownloadJobStatus =
+  | "searching"
+  | "downloading"
+  | "processing"
+  | "completed"
+  | "failed"
+  | "cancelled";
+
+export interface DownloadJob {
+  id: string;
+  artist: string;
+  album: string;
+  year?: number | null;
+  mbid?: string | null;
+  cover_url?: string | null;
+  status: DownloadJobStatus;
+  status_detail: string;
+  quality_label?: string | null;
+  current_peer?: string | null;
+  attempt: number;
+  total_candidates: number;
+  completed_tracks: number;
+  total_tracks: number;
+  percent: number;
+  navidrome_album_id?: string | null;
+  error?: string | null;
+  created_at_ms: number;
+  updated_at_ms: number;
+}
+
+export interface DownloadsState {
+  enabled: boolean;
+  active_count: number;
+  jobs: DownloadJob[];
+}
+
 export interface Playlist {
   id: string;
   name: string;
@@ -437,4 +482,5 @@ export interface HealthResponse {
   online_devices: number;
   auth_required: boolean;
   alexa_enabled?: boolean;
+  slskd_enabled?: boolean;
 }

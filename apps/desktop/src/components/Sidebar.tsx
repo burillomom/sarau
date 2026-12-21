@@ -2,6 +2,7 @@ import { LayoutGroup, motion } from "motion/react";
 import {
   BarChart3,
   Disc3,
+  Download,
   Heart,
   Home,
   ListMusic,
@@ -35,6 +36,13 @@ export function Sidebar() {
   const setSetupOpen = useSarauStore((s) => s.setSetupOpen);
   const setPartyOpen = useSarauStore((s) => s.setPartyOpen);
   const partyStatus = useSarauStore((s) => s.partyStatus);
+  const slskdEnabled = useSarauStore((s) => s.slskdEnabled);
+  const activeDownloads = useSarauStore(
+    (s) =>
+      s.downloadJobs.filter(
+        (j) => j.status === "searching" || j.status === "downloading" || j.status === "processing",
+      ).length,
+  );
 
   const navLabels: Record<string, string> = {
     home: t.navHome,
@@ -139,6 +147,28 @@ export function Sidebar() {
       </div>
 
       <div className="mt-auto flex flex-col gap-1 border-t border-border-subtle p-3">
+        {slskdEnabled && (
+          <button
+            type="button"
+            onClick={() => navigate({ name: "downloads" })}
+            className={`btn-press flex w-full items-center justify-between rounded-lg px-3 py-2 text-sm font-medium ${
+              view.name === "downloads"
+                ? "bg-accent-soft text-accent-strong"
+                : "text-ink-muted hover:bg-surface-hover hover:text-ink"
+            }`}
+          >
+            <span className="flex items-center gap-2.5">
+              <Download className="h-4 w-4 shrink-0 text-accent" />
+              <span className="truncate">Downloads</span>
+            </span>
+            {activeDownloads > 0 && (
+              <span className="rounded-full bg-accent px-1.5 py-0.5 font-mono text-[10px] font-bold text-accent-ink">
+                {activeDownloads}
+              </span>
+            )}
+          </button>
+        )}
+
         <button
           type="button"
           onClick={() => setPartyOpen(true)}

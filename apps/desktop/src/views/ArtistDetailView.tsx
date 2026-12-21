@@ -2,13 +2,21 @@ import { useEffect, useMemo, useState } from "react";
 import { LayoutGroup, motion } from "motion/react";
 import {
   ArrowLeft,
+  CheckCircle2,
   Disc3,
+  Download,
   Heart,
+  Loader2,
   Mic2,
   Play,
   Sparkles,
 } from "lucide-react";
-import type { ArtistDetail, ArtistDiscographyCheck, MissingAlbum } from "../types/protocol";
+import type {
+  ArtistDetail,
+  ArtistDiscographyCheck,
+  DownloadJob,
+  MissingAlbum,
+} from "../types/protocol";
 import { getArtistDetail, getArtistDiscography, getMix } from "../lib/api";
 import { formatDuration } from "../lib/format";
 import { resolveLocale } from "../lib/i18n";
@@ -19,11 +27,77 @@ import { StateNotice } from "../components/StateNotice";
 
 type AlbumSort = "newest" | "oldest" | "title";
 
-function MissingAlbumCard({ album }: { album: MissingAlbum }) {
+function findMatchingJob(jobs: DownloadJob[], artist: string, title: string): DownloadJob | undefined {
+  const na = artist.trim().toLowerCase();
+  const nt = title.trim().toLowerCase();
+  return jobs.find(
+    (j) => j.artist.trim().toLowerCase() === na && j.album.trim().toLowerCase() === nt,
+  );
+}
+
+function MissingAlbumCard({
+  album,
+  artistName,
+  slskdEnabled,
+  job,
+  onDownload,
+  onOpenAlbum,
+}: {
+  album: MissingAlbum;
+  artistName: string;
+  slskdEnabled: boolean;
+  job?: DownloadJob;
+  onDownload: () => void;
+  onOpenAlbum: (albumId: string) => void;
+}) {
   const [imgFailed, setImgFailed] = useState(false);
 
+  const badgeLabel = job
+    ? job.status === "searching"
+      ? "Buscando..."
+      : job.status === "downloading"
+        ? `${job.quality_label ?? "FLAC"} ${job.percent}%`
+        : job.status === "processing"
+          ? "Tags..."
+          : job.status === "completed"
+            ? "Pronto!"
+            : job.status === "failed"
+              ? "Tentar dnv"
+              : "Baixar"
+    : slskdEnabled
+      ? "Baixar"
+      : "Faltando";
+
+  const interactive = slskdEnabled || Boolean(job?.navidrome_album_id);
+  const active =
+    job && (job.status === "searching" || job.status === "downloading" || job.status === "processing");
+
+  const handleClick = () => {
+    if (job?.navidrome_album_id) {
+      onOpenAlbum(job.navidrome_album_id);
+      return;
+    }
+    if (slskdEnabled && !active) {
+      onDownload();
+    }
+  };
+
   return (
-    <div className="flex min-w-0 flex-col gap-2 opacity-80 transition-opacity hover:opacity-100">
+    <button
+      type="button"
+      onClick={handleClick}
+      disabled={!interactive}
+      title={
+        job?.navidrome_album_id
+          ? `Abrir ${album.title}`
+          : slskdEnabled
+            ? `Baixar ${artistName} — ${album.title} (FLAC 16/44 → MP3 320)`
+            : album.title
+      }
+      className={`group flex min-w-0 flex-col gap-2 text-left transition-opacity ${
+        interactive ? "cursor-pointer opacity-90 hover:opacity-100" : "cursor-default opacity-80"
+      }`}
+    >
       <div className="relative aspect-square w-full overflow-hidden rounded-lg border border-dashed border-border bg-surface/60">
         {!imgFailed ? (
           <img
@@ -31,24 +105,45 @@ function MissingAlbumCard({ album }: { album: MissingAlbum }) {
             alt={album.title}
             loading="lazy"
             onError={() => setImgFailed(true)}
-            className="h-full w-full object-cover opacity-70 grayscale-[35%]"
+            className={`h-full w-full object-cover transition-all ${
+              job?.status === "completed"
+                ? "opacity-100"
+                : "opacity-75 grayscale-[28%] group-hover:opacity-95 group-hover:grayscale-0"
+            }`}
           />
         ) : (
           <div className="flex h-full w-full items-center justify-center text-ink-subtle">
             <Disc3 className="h-10 w-10 opacity-60" />
           </div>
         )}
-        <span className="pointer-events-none absolute top-2 left-2 rounded-md border border-white/15 bg-bg/80 px-1.5 py-0.5 font-mono text-[9px] font-semibold tracking-wider text-ink-muted uppercase backdrop-blur-md">
-          Faltando
+        <span
+          className={`pointer-events-none absolute top-2 left-2 inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 font-mono text-[9px] font-semibold tracking-wider uppercase backdrop-blur-md ${
+            job?.status === "completed"
+              ? "border-ok/45 bg-bg/85 text-ok"
+              : active
+                ? "border-accent/45 bg-bg/85 text-accent-strong"
+                : job?.status === "failed"
+                  ? "border-danger/45 bg-bg/85 text-danger"
+                  : slskdEnabled
+                    ? "border-accent/35 bg-bg/85 text-accent-strong"
+                    : "border-white/15 bg-bg/80 text-ink-muted"
+          }`}
+        >
+          {active && <Loader2 className="h-2.5 w-2.5 animate-spin" />}
+          {job?.status === "completed" && <CheckCircle2 className="h-2.5 w-2.5" />}
+          {!job && slskdEnabled && <Download className="h-2.5 w-2.5" />}
+          <span>{badgeLabel}</span>
         </span>
       </div>
       <div className="min-w-0">
-        <div className="truncate text-sm font-medium text-ink/90">{album.title}</div>
+        <div className="truncate text-sm font-medium text-ink/90 group-hover:text-ink">
+          {album.title}
+        </div>
         <div className="truncate font-mono text-xs text-ink-subtle tabular-nums">
           {album.year ?? "Estúdio"}
         </div>
       </div>
-    </div>
+    </button>
   );
 }
 
@@ -58,6 +153,9 @@ export function ArtistDetailView({ id }: { id: string }) {
   const navigate = useSarauStore((s) => s.navigate);
   const playTracks = useSarauStore((s) => s.playTracks);
   const toggleStar = useSarauStore((s) => s.toggleStar);
+  const slskdEnabled = useSarauStore((s) => s.slskdEnabled);
+  const downloadJobs = useSarauStore((s) => s.downloadJobs);
+  const requestAlbumDownload = useSarauStore((s) => s.requestAlbumDownload);
 
   const [detail, setDetail] = useState<ArtistDetail | null>(null);
   const [discography, setDiscography] = useState<ArtistDiscographyCheck | null>(null);
@@ -388,7 +486,23 @@ export function ArtistDetailView({ id }: { id: string }) {
           </div>
           <div className="album-grid">
             {missingAlbums.map((m) => (
-              <MissingAlbumCard key={m.mbid} album={m} />
+              <MissingAlbumCard
+                key={m.mbid}
+                album={m}
+                artistName={detail.artist.name}
+                slskdEnabled={slskdEnabled}
+                job={findMatchingJob(downloadJobs, detail.artist.name, m.title)}
+                onDownload={() =>
+                  void requestAlbumDownload({
+                    artist: detail.artist.name,
+                    album: m.title,
+                    year: m.year ?? null,
+                    mbid: m.mbid,
+                    cover_url: m.cover_url,
+                  })
+                }
+                onOpenAlbum={(albumId) => navigate({ name: "album", id: albumId })}
+              />
             ))}
           </div>
         </section>

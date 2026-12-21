@@ -24,6 +24,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FormatQuote
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -51,6 +53,8 @@ import androidx.compose.ui.unit.sp
 import app.sarau.data.SarauConfig
 import app.sarau.model.AlbumLinerNotes
 import app.sarau.model.Artist
+import app.sarau.model.DownloadJob
+import app.sarau.model.ExternalAlbum
 import app.sarau.model.LyricsSearchHit
 import app.sarau.model.MissingAlbum
 import app.sarau.model.Track
@@ -250,6 +254,11 @@ fun ArtistMissingDiscographyRow(
     ownedStudio: Int,
     totalStudio: Int,
     edgeToEdge: Boolean = true,
+    artistName: String = "",
+    slskdEnabled: Boolean = false,
+    downloadJobs: List<DownloadJob> = emptyList(),
+    onDownloadMissing: ((MissingAlbum) -> Unit)? = null,
+    onOpenDownloadedAlbum: ((String) -> Unit)? = null,
 ) {
     if (missingAlbums.isEmpty()) return
     val colors = LocalSarauColors.current
@@ -272,7 +281,11 @@ fun ArtistMissingDiscographyRow(
                     fontWeight = FontWeight.SemiBold,
                 )
                 Text(
-                    text = "Álbuns de estúdio via MusicBrainz",
+                    text = if (slskdEnabled) {
+                        "Toque para baixar automaticamente (FLAC 16/44 → MP3 320)"
+                    } else {
+                        "Álbuns de estúdio via MusicBrainz"
+                    },
                     color = colors.inkSubtle,
                     fontSize = 11.sp,
                 )
@@ -296,10 +309,42 @@ fun ArtistMissingDiscographyRow(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             items(missingAlbums, key = { it.mbid }) { m ->
+                val job = downloadJobs.firstOrNull {
+                    it.artist.equals(artistName, ignoreCase = true) &&
+                        it.album.equals(m.title, ignoreCase = true)
+                }
+                val badgeLabel = when {
+                    job == null && slskdEnabled -> "BAIXAR"
+                    job == null -> "FALTANDO"
+                    job.status == "searching" -> "BUSCANDO..."
+                    job.status == "downloading" -> "${job.qualityLabel ?: "FLAC"} ${job.percent}%"
+                    job.status == "processing" -> "TAGS..."
+                    job.status == "completed" -> "PRONTO!"
+                    job.status == "failed" -> "TENTAR DNV"
+                    else -> "BAIXAR"
+                }
+                val badgeColor = when {
+                    job?.status == "completed" -> colors.ok
+                    job?.status == "failed" -> colors.danger
+                    job?.isActive == true -> colors.accentStrong
+                    slskdEnabled -> colors.accentStrong
+                    else -> colors.inkMuted
+                }
+                val clickable = (job?.navidromeAlbumId != null && onOpenDownloadedAlbum != null) ||
+                    (slskdEnabled && job?.isActive != true && onDownloadMissing != null)
+
                 Column(
                     modifier = Modifier
                         .width(136.dp)
-                        .alpha(0.84f),
+                        .alpha(if (job?.status == "completed" || slskdEnabled) 0.96f else 0.84f)
+                        .clickable(enabled = clickable) {
+                            val navId = job?.navidromeAlbumId
+                            if (navId != null && onOpenDownloadedAlbum != null) {
+                                onOpenDownloadedAlbum(navId)
+                            } else if (slskdEnabled && job?.isActive != true && onDownloadMissing != null) {
+                                onDownloadMissing(m)
+                            }
+                        },
                 ) {
                     Box(
                         modifier = Modifier
@@ -307,7 +352,12 @@ fun ArtistMissingDiscographyRow(
                             .aspectRatio(1f)
                             .clip(shape)
                             .background(colors.surface)
-                            .border(1.dp, colors.border.copy(alpha = 0.55f), shape),
+                            .border(
+                                1.dp,
+                                if (slskdEnabled || job != null) badgeColor.copy(alpha = 0.45f)
+                                else colors.border.copy(alpha = 0.55f),
+                                shape,
+                            ),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
@@ -322,21 +372,31 @@ fun ArtistMissingDiscographyRow(
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
                                 .fillMaxSize()
-                                .alpha(0.75f),
+                                .alpha(if (job?.status == "completed") 1f else 0.8f),
                         )
-                        Text(
-                            text = "FALTANDO",
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 8.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = colors.inkMuted,
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
                             modifier = Modifier
                                 .align(Alignment.TopStart)
                                 .padding(6.dp)
                                 .clip(RoundedCornerShape(5.dp))
-                                .background(Color(0xD00D0D12))
+                                .background(Color(0xD80D0D12))
                                 .padding(horizontal = 5.dp, vertical = 2.dp),
-                        )
+                        ) {
+                            if (job?.status == "completed") {
+                                Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = badgeColor, modifier = Modifier.size(10.dp))
+                            } else if (job == null && slskdEnabled) {
+                                Icon(Icons.Rounded.Download, contentDescription = null, tint = badgeColor, modifier = Modifier.size(10.dp))
+                            }
+                            Text(
+                                text = badgeLabel,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 8.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = badgeColor,
+                            )
+                        }
                     }
                     Spacer(Modifier.height(6.dp))
                     Text(
@@ -352,6 +412,122 @@ fun ArtistMissingDiscographyRow(
                         color = colors.inkSubtle,
                         fontSize = 11.sp,
                         fontFamily = FontFamily.Monospace,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ExternalAlbumsSection(
+    albums: List<ExternalAlbum>,
+    downloadJobs: List<DownloadJob>,
+    onDownload: (ExternalAlbum) -> Unit,
+    onOpenDownloadedAlbum: (String) -> Unit,
+) {
+    if (albums.isEmpty()) return
+    val colors = LocalSarauColors.current
+    val shape = RoundedCornerShape(14.dp)
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(
+                Icons.Rounded.Download,
+                contentDescription = null,
+                tint = colors.accentStrong,
+                modifier = Modifier.size(18.dp),
+            )
+            Text(
+                text = "Fora da biblioteca",
+                color = colors.ink,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            items(albums, key = { it.mbid }) { ext ->
+                val job = downloadJobs.firstOrNull {
+                    it.artist.equals(ext.artist, ignoreCase = true) &&
+                        it.album.equals(ext.title, ignoreCase = true)
+                }
+                val badgeText = when {
+                    job == null -> "BAIXAR"
+                    job.status == "searching" -> "BUSCANDO..."
+                    job.status == "downloading" -> "${job.qualityLabel ?: "FLAC"} ${job.percent}%"
+                    job.status == "processing" -> "TAGS..."
+                    job.status == "completed" -> "PRONTO!"
+                    else -> "TENTAR DNV"
+                }
+                val badgeColor = when (job?.status) {
+                    "completed" -> colors.ok
+                    "failed" -> colors.danger
+                    else -> colors.accentStrong
+                }
+
+                Column(
+                    modifier = Modifier
+                        .width(134.dp)
+                        .clickable {
+                            val navId = job?.navidromeAlbumId
+                            if (navId != null) {
+                                onOpenDownloadedAlbum(navId)
+                            } else if (job?.isActive != true) {
+                                onDownload(ext)
+                            }
+                        },
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(1f)
+                            .clip(shape)
+                            .background(colors.surface)
+                            .border(1.dp, badgeColor.copy(alpha = 0.4f), shape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Rounded.Album, contentDescription = null, tint = colors.inkSubtle, modifier = Modifier.size(34.dp))
+                        AsyncImage(
+                            model = ext.coverUrl,
+                            contentDescription = ext.title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                        Text(
+                            text = badgeText,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 8.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = badgeColor,
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .padding(6.dp)
+                                .clip(RoundedCornerShape(5.dp))
+                                .background(Color(0xD80D0D12))
+                                .padding(horizontal = 5.dp, vertical = 2.dp),
+                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = ext.title,
+                        color = colors.ink,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = buildString {
+                            append(ext.artist)
+                            ext.year?.let { append(" · $it") }
+                        },
+                        color = colors.inkSubtle,
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }

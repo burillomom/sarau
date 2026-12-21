@@ -1,6 +1,16 @@
 import { useEffect, useRef, useState } from "react";
-import { Play, Quote, RefreshCw, Search as SearchIcon } from "lucide-react";
+import {
+  CheckCircle2,
+  Disc3,
+  Download,
+  Loader2,
+  Play,
+  Quote,
+  RefreshCw,
+  Search as SearchIcon,
+} from "lucide-react";
 import type {
+  ExternalAlbum,
   LyricsIndexStatus,
   LyricsSearchHit,
   LyricsSearchResponse,
@@ -8,6 +18,7 @@ import type {
   Track,
 } from "../types/protocol";
 import {
+  discoverExternalAlbums,
   getAlbumDetail,
   getLyricsIndexStatus,
   searchLibrary,
@@ -24,8 +35,12 @@ export function SearchView({ initialQuery = "" }: { initialQuery?: string }) {
   const config = useSarauStore((s) => s.config);
   const navigate = useSarauStore((s) => s.navigate);
   const playTracks = useSarauStore((s) => s.playTracks);
+  const slskdEnabled = useSarauStore((s) => s.slskdEnabled);
+  const downloadJobs = useSarauStore((s) => s.downloadJobs);
+  const requestAlbumDownload = useSarauStore((s) => s.requestAlbumDownload);
   const [query, setQuery] = useState(initialQuery);
   const [results, setResults] = useState<SearchResults | null>(null);
+  const [externalAlbums, setExternalAlbums] = useState<ExternalAlbum[]>([]);
   const [lyricsRes, setLyricsRes] = useState<LyricsSearchResponse | null>(null);
   const [indexStatus, setIndexStatus] = useState<LyricsIndexStatus | null>(null);
   const [loading, setLoading] = useState(false);
@@ -65,6 +80,7 @@ export function SearchView({ initialQuery = "" }: { initialQuery?: string }) {
     const trimmed = query.trim();
     if (!trimmed) {
       setResults(null);
+      setExternalAlbums([]);
       setLyricsRes(null);
       setError(null);
       return;
@@ -78,12 +94,17 @@ export function SearchView({ initialQuery = "" }: { initialQuery?: string }) {
         trimmed.length >= 3
           ? searchLyrics(config, trimmed, 12).catch(() => null)
           : Promise.resolve(null);
+      const discoverPromise =
+        slskdEnabled && trimmed.length >= 2
+          ? discoverExternalAlbums(config, trimmed).catch(() => [] as ExternalAlbum[])
+          : Promise.resolve([] as ExternalAlbum[]);
 
-      Promise.all([searchLibrary(config, trimmed), lyricsPromise])
-        .then(([data, lyr]) => {
+      Promise.all([searchLibrary(config, trimmed), lyricsPromise, discoverPromise])
+        .then(([data, lyr, ext]) => {
           if (!cancelled) {
             setResults(data);
             setLyricsRes(lyr);
+            setExternalAlbums(ext);
             setLoading(false);
           }
         })
@@ -146,12 +167,20 @@ export function SearchView({ initialQuery = "" }: { initialQuery?: string }) {
   const lyricHits = lyricsRes?.hits ?? [];
   const indexedCount = indexStatus?.indexed_count ?? lyricsRes?.indexed_count ?? 0;
 
+  const ownedAlbumTitles = new Set(
+    (results?.albums ?? []).map((a) => a.name.trim().toLowerCase()),
+  );
+  const filteredExternal = externalAlbums.filter(
+    (e) => !ownedAlbumTitles.has(e.title.trim().toLowerCase()),
+  );
+
   const noMatches =
     results &&
     results.artists.length === 0 &&
     results.albums.length === 0 &&
     results.tracks.length === 0 &&
-    lyricHits.length === 0;
+    lyricHits.length === 0 &&
+    filteredExternal.length === 0;
 
   return (
     <div className="flex flex-col gap-8">
@@ -305,6 +334,104 @@ export function SearchView({ initialQuery = "" }: { initialQuery?: string }) {
                       allTracks={results.tracks}
                     />
                   ))}
+                </div>
+              </section>
+            )}
+
+            {slskdEnabled && filteredExternal.length > 0 && (
+              <section className="flex flex-col gap-4">
+                <div>
+                  <h2 className="flex items-center gap-2 text-lg font-semibold tracking-tight text-ink">
+                    <Download className="h-4 w-4 text-accent" />
+                    <span>Fora da biblioteca</span>
+                  </h2>
+                  <p className="text-xs text-ink-muted">
+                    Clique para baixar automaticamente via slskd (FLAC 16/44 primeiro, MP3 320 como
+                    fallback).
+                  </p>
+                </div>
+                <div className="album-grid">
+                  {filteredExternal.map((ext) => {
+                    const job = downloadJobs.find(
+                      (j) =>
+                        j.artist.trim().toLowerCase() === ext.artist.trim().toLowerCase() &&
+                        j.album.trim().toLowerCase() === ext.title.trim().toLowerCase(),
+                    );
+                    const active =
+                      job &&
+                      (job.status === "searching" ||
+                        job.status === "downloading" ||
+                        job.status === "processing");
+                    const pillText = job
+                      ? job.status === "searching"
+                        ? "Buscando..."
+                        : job.status === "downloading"
+                          ? `${job.quality_label ?? "FLAC"} ${job.percent}%`
+                          : job.status === "processing"
+                            ? "Tags..."
+                            : job.status === "completed"
+                              ? "Pronto!"
+                              : "Tentar dnv"
+                      : "Baixar";
+                    return (
+                      <button
+                        key={ext.mbid}
+                        type="button"
+                        onClick={() => {
+                          if (job?.navidrome_album_id) {
+                            navigate({ name: "album", id: job.navidrome_album_id });
+                            return;
+                          }
+                          if (!active) {
+                            void requestAlbumDownload({
+                              artist: ext.artist,
+                              album: ext.title,
+                              year: ext.year ?? null,
+                              mbid: ext.mbid,
+                              cover_url: ext.cover_url,
+                            });
+                          }
+                        }}
+                        className="group flex min-w-0 flex-col gap-2 text-left"
+                      >
+                        <div className="relative aspect-square w-full overflow-hidden rounded-lg border border-dashed border-border bg-surface/60">
+                          <img
+                            src={ext.cover_url}
+                            alt={ext.title}
+                            loading="lazy"
+                            onError={(e) => {
+                              (e.currentTarget as HTMLImageElement).style.display = "none";
+                            }}
+                            className="h-full w-full object-cover opacity-80 transition-opacity group-hover:opacity-100"
+                          />
+                          <div className="absolute inset-0 -z-10 flex items-center justify-center text-ink-subtle">
+                            <Disc3 className="h-9 w-9 opacity-50" />
+                          </div>
+                          <span
+                            className={`pointer-events-none absolute top-2 left-2 inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 font-mono text-[9px] font-semibold tracking-wider uppercase backdrop-blur-md ${
+                              job?.status === "completed"
+                                ? "border-ok/45 bg-bg/85 text-ok"
+                                : active
+                                  ? "border-accent/45 bg-bg/85 text-accent-strong"
+                                  : "border-accent/35 bg-bg/85 text-accent-strong"
+                            }`}
+                          >
+                            {active && <Loader2 className="h-2.5 w-2.5 animate-spin" />}
+                            {job?.status === "completed" && <CheckCircle2 className="h-2.5 w-2.5" />}
+                            {!job && <Download className="h-2.5 w-2.5" />}
+                            <span>{pillText}</span>
+                          </span>
+                        </div>
+                        <div className="min-w-0">
+                          <div className="truncate text-sm font-medium text-ink">{ext.title}</div>
+                          <div className="truncate text-xs text-ink-muted">
+                            {ext.artist}
+                            {ext.year ? ` · ${ext.year}` : ""}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
                 </div>
               </section>
             )}

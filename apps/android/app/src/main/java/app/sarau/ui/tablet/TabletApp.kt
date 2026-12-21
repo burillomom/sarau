@@ -136,6 +136,8 @@ import app.sarau.model.AlbumLinerNotes
 import app.sarau.model.Artist
 import app.sarau.model.ArtistDetail
 import app.sarau.model.ClientCommand
+import app.sarau.model.DownloadJob
+import app.sarau.model.ExternalAlbum
 import app.sarau.model.Genre
 import app.sarau.model.HomeShelf
 import app.sarau.model.Lyrics
@@ -144,11 +146,14 @@ import app.sarau.model.LyricsSearchHit
 import app.sarau.model.LyricsSearchResponse
 import app.sarau.model.PlaybackStatus
 import app.sarau.model.RepeatMode
+import app.sarau.model.RequestDownloadBody
 import app.sarau.model.SearchResults
 import app.sarau.model.Track
 import app.sarau.playback.SarauAppContainer
 import app.sarau.ui.components.AlbumLinerNotesCard
 import app.sarau.ui.components.AudioVisualizerCanvas
+import app.sarau.ui.components.DownloadsScreen
+import app.sarau.ui.components.ExternalAlbumsSection
 import app.sarau.ui.components.LyricsHitsSection
 import app.sarau.ui.components.MomentAmbientCorner
 import app.sarau.ui.components.ArtistBioCard
@@ -208,6 +213,38 @@ fun TabletApp(container: SarauAppContainer) {
     val snapshot by container.snapshot.collectAsState()
 
     val reducedMotion = rememberReducedMotion()
+    val rootScope = rememberCoroutineScope()
+    var slskdEnabled by remember { mutableStateOf(false) }
+    var downloadJobs by remember { mutableStateOf<List<DownloadJob>>(emptyList()) }
+
+    val refreshDownloads: suspend () -> Unit = {
+        runCatching { container.api.getDownloads(config) }.onSuccess {
+            slskdEnabled = it.enabled
+            downloadJobs = it.jobs
+        }
+    }
+    val requestDownload: (RequestDownloadBody) -> Unit = { body ->
+        rootScope.launch {
+            runCatching { container.api.requestAlbumDownload(config, body) }.onSuccess { job ->
+                downloadJobs = listOf(job) + downloadJobs.filterNot { it.id == job.id }
+            }
+            refreshDownloads()
+        }
+    }
+    LaunchedEffect(config.hubUrl, connection) {
+        refreshDownloads()
+    }
+    LaunchedEffect(downloadJobs.any { it.isActive }, config.hubUrl) {
+        if (downloadJobs.any { it.isActive }) {
+            while (true) {
+                kotlinx.coroutines.delay(3000L)
+                refreshDownloads()
+                if (downloadJobs.none { it.isActive }) break
+            }
+        }
+    }
+    val activeDownloadCount = downloadJobs.count { it.isActive }
+
     val rootTabs = remember {
         listOf(
             PhoneScreen.Home,
@@ -365,6 +402,45 @@ fun TabletApp(container: SarauAppContainer) {
                 }
 
                 Spacer(Modifier.weight(1f))
+
+                if (slskdEnabled) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .bounceClickable(pressedScale = 0.95f) { pushScreen(PhoneScreen.Downloads) }
+                            .padding(horizontal = if (wideSidebar) 14.dp else 0.dp, vertical = 10.dp),
+                        horizontalArrangement = if (wideSidebar) Arrangement.Start else Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                Icons.Rounded.Download,
+                                contentDescription = "Downloads",
+                                tint = if (screen == PhoneScreen.Downloads || activeDownloadCount > 0) colors.accentStrong else colors.inkMuted,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            if (activeDownloadCount > 0) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .size(7.dp)
+                                        .clip(CircleShape)
+                                        .background(colors.accent),
+                                )
+                            }
+                        }
+                        if (wideSidebar) {
+                            Spacer(Modifier.width(12.dp))
+                            Text(
+                                if (activeDownloadCount > 0) "Downloads ($activeDownloadCount)" else "Downloads",
+                                color = if (screen == PhoneScreen.Downloads || activeDownloadCount > 0) colors.accentStrong else colors.inkMuted,
+                                fontSize = 13.sp,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
 
                 Row(
                     modifier = Modifier
@@ -528,6 +604,9 @@ fun TabletApp(container: SarauAppContainer) {
                         PhoneScreen.Search -> TabletSearchView(
                             container = container,
                             config = config,
+                            slskdEnabled = slskdEnabled,
+                            downloadJobs = downloadJobs,
+                            onRequestDownload = requestDownload,
                             onOpenAlbum = { pushScreen(PhoneScreen.AlbumView(it)) },
                             onOpenArtist = { pushScreen(PhoneScreen.ArtistView(it)) },
                         )
@@ -543,6 +622,9 @@ fun TabletApp(container: SarauAppContainer) {
                             container = container,
                             config = config,
                             id = currentScreen.id,
+                            slskdEnabled = slskdEnabled,
+                            downloadJobs = downloadJobs,
+                            onRequestDownload = requestDownload,
                             onOpenAlbum = { pushScreen(PhoneScreen.AlbumView(it)) },
                             onOpenArtist = { pushScreen(PhoneScreen.ArtistView(it)) },
                         )
@@ -556,6 +638,11 @@ fun TabletApp(container: SarauAppContainer) {
                             container = container,
                             onOpenAlbum = { pushScreen(PhoneScreen.AlbumView(it)) },
                             onOpenArtist = { pushScreen(PhoneScreen.ArtistView(it)) },
+                            onBack = popScreen,
+                        )
+                        PhoneScreen.Downloads -> DownloadsScreen(
+                            container = container,
+                            onOpenAlbum = { pushScreen(PhoneScreen.AlbumView(it)) },
                             onBack = popScreen,
                         )
                     }
@@ -1219,6 +1306,9 @@ private fun TabletGenresView(container: SarauAppContainer, config: SarauConfig, 
 private fun TabletSearchView(
     container: SarauAppContainer,
     config: SarauConfig,
+    slskdEnabled: Boolean,
+    downloadJobs: List<DownloadJob>,
+    onRequestDownload: (RequestDownloadBody) -> Unit,
     onOpenAlbum: (String) -> Unit,
     onOpenArtist: (String) -> Unit,
 ) {
@@ -1226,6 +1316,7 @@ private fun TabletSearchView(
     val scope = rememberCoroutineScope()
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<SearchResults?>(null) }
+    var externalAlbums by remember { mutableStateOf<List<ExternalAlbum>>(emptyList()) }
     var lyricsRes by remember { mutableStateOf<LyricsSearchResponse?>(null) }
     var indexStatus by remember { mutableStateOf<LyricsIndexStatus?>(null) }
 
@@ -1233,10 +1324,11 @@ private fun TabletSearchView(
         runCatching { container.api.getLyricsIndexStatus(config) }.onSuccess { indexStatus = it }
     }
 
-    LaunchedEffect(query) {
+    LaunchedEffect(query, slskdEnabled) {
         val q = query.trim()
         if (q.length < 2) {
             results = null
+            externalAlbums = emptyList()
             lyricsRes = null
             return@LaunchedEffect
         }
@@ -1245,6 +1337,13 @@ private fun TabletSearchView(
             runCatching { container.api.searchLyrics(config, q, 12) }.onSuccess { lyricsRes = it }
         } else {
             lyricsRes = null
+        }
+        if (slskdEnabled) {
+            runCatching { container.api.discoverExternalAlbums(config, q) }
+                .onSuccess { externalAlbums = it }
+                .onFailure { externalAlbums = emptyList() }
+        } else {
+            externalAlbums = emptyList()
         }
     }
 
@@ -1313,7 +1412,13 @@ private fun TabletSearchView(
         }
         Spacer(Modifier.height(16.dp))
         val hits = lyricsRes?.hits.orEmpty()
-        if (results != null || hits.isNotEmpty()) {
+        val ownedTitles = results?.albums?.map { it.name.trim().lowercase(java.util.Locale.ROOT) }?.toSet().orEmpty()
+        val filteredExternal = if (slskdEnabled) {
+            externalAlbums.filterNot { it.title.trim().lowercase(java.util.Locale.ROOT) in ownedTitles }
+        } else {
+            emptyList()
+        }
+        if (results != null || hits.isNotEmpty() || filteredExternal.isNotEmpty()) {
             val data = results
             LazyColumn(contentPadding = PaddingValues(bottom = 128.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 if (data != null && data.artists.isNotEmpty()) {
@@ -1346,6 +1451,26 @@ private fun TabletSearchView(
                 if (data != null) {
                     itemsIndexed(data.tracks, key = { idx, t -> "${t.id}-$idx" }) { idx, track ->
                         TrackRowItem(track, idx, data.tracks, container)
+                    }
+                }
+                if (filteredExternal.isNotEmpty()) {
+                    item {
+                        ExternalAlbumsSection(
+                            albums = filteredExternal,
+                            downloadJobs = downloadJobs,
+                            onDownload = { ext ->
+                                onRequestDownload(
+                                    RequestDownloadBody(
+                                        artist = ext.artist,
+                                        album = ext.title,
+                                        year = ext.year,
+                                        mbid = ext.mbid,
+                                        coverUrl = ext.coverUrl,
+                                    ),
+                                )
+                            },
+                            onOpenDownloadedAlbum = onOpenAlbum,
+                        )
                     }
                 }
             }
@@ -1580,6 +1705,9 @@ private fun TabletArtistDetailView(
     container: SarauAppContainer,
     config: SarauConfig,
     id: String,
+    slskdEnabled: Boolean,
+    downloadJobs: List<DownloadJob>,
+    onRequestDownload: (RequestDownloadBody) -> Unit,
     onOpenAlbum: (String) -> Unit,
     onOpenArtist: (String) -> Unit,
 ) {
@@ -1674,7 +1802,29 @@ private fun TabletArtistDetailView(
         }
         item { AlbumCarousel("Discografia", d.albums, container, config, onOpenAlbum, edgeToEdge = true) }
         discography?.takeIf { it.missingAlbums.isNotEmpty() }?.let { disc ->
-            item { ArtistMissingDiscographyRow(disc.missingAlbums, disc.ownedStudioAlbums, disc.totalStudioAlbums, edgeToEdge = true) }
+            item {
+                ArtistMissingDiscographyRow(
+                    missingAlbums = disc.missingAlbums,
+                    ownedStudio = disc.ownedStudioAlbums,
+                    totalStudio = disc.totalStudioAlbums,
+                    edgeToEdge = true,
+                    artistName = d.artist.name,
+                    slskdEnabled = slskdEnabled,
+                    downloadJobs = downloadJobs,
+                    onDownloadMissing = { m ->
+                        onRequestDownload(
+                            RequestDownloadBody(
+                                artist = d.artist.name,
+                                album = m.title,
+                                year = m.year,
+                                mbid = m.mbid,
+                                coverUrl = m.coverUrl,
+                            ),
+                        )
+                    },
+                    onOpenDownloadedAlbum = onOpenAlbum,
+                )
+            }
         }
         if (d.similarArtists.isNotEmpty()) {
             item { ArtistSimilarRow(d.similarArtists, container, config, onOpenArtist, edgeToEdge = true) }

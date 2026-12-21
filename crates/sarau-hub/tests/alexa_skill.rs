@@ -48,6 +48,8 @@ async fn alexa_skill_lifecycle_returns_signed_live_stream_and_controls() {
         alexa_locale: "pt-BR".into(),
         alexa_invocation: "sarau".into(),
         alexa_cookie: None,
+        slskd_url: None,
+        slskd_api_key: None,
     };
     let store = SessionStore::in_memory().unwrap();
     let subsonic = OpenSubsonicClient::new(&config.navidrome_url, "test", "test").unwrap();

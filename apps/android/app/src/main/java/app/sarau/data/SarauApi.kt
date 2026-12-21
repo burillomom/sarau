@@ -8,6 +8,9 @@ import app.sarau.model.AlexaRemoteStatusResponse
 import app.sarau.model.Artist
 import app.sarau.model.ArtistDetail
 import app.sarau.model.ArtistDiscographyCheck
+import app.sarau.model.DownloadJob
+import app.sarau.model.DownloadsState
+import app.sarau.model.ExternalAlbum
 import app.sarau.model.Genre
 import app.sarau.model.HealthResponse
 import app.sarau.model.HomeShelf
@@ -21,6 +24,7 @@ import app.sarau.model.PartyStatus
 import app.sarau.model.Playlist
 import app.sarau.model.PlaylistDetail
 import app.sarau.model.QrMatrix
+import app.sarau.model.RequestDownloadBody
 import app.sarau.model.SearchResults
 import app.sarau.model.StarredItems
 import app.sarau.model.StatMonthsResponse
@@ -288,6 +292,73 @@ class SarauApi(
 
     suspend fun search(config: SarauConfig, query: String): SearchResults =
         getJson(config, "/api/library/search?q=${enc(query)}")
+
+    suspend fun discoverExternalAlbums(config: SarauConfig, query: String): List<ExternalAlbum> =
+        getJson(config, "/api/library/discover?q=${enc(query)}")
+
+    suspend fun getDownloads(config: SarauConfig): DownloadsState =
+        getJson(config, "/api/downloads")
+
+    suspend fun requestAlbumDownload(
+        config: SarauConfig,
+        body: RequestDownloadBody,
+    ): DownloadJob = withContext(Dispatchers.IO) {
+        val payload = json.encodeToString(body).toRequestBody("application/json".toMediaType())
+        val req = Request.Builder()
+            .url("${config.hubUrl}/api/downloads")
+            .withAuth(config)
+            .post(payload)
+            .build()
+        http.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) throw IllegalStateException("Hub retornou ${resp.code}")
+            json.decodeFromString(resp.body?.string().orEmpty())
+        }
+    }
+
+    suspend fun nextDownloadSource(config: SarauConfig, id: String): DownloadJob = withContext(Dispatchers.IO) {
+        val req = Request.Builder()
+            .url("${config.hubUrl}/api/downloads/${enc(id)}/next-source")
+            .withAuth(config)
+            .post("".toRequestBody("application/json".toMediaType()))
+            .build()
+        http.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) throw IllegalStateException("Hub retornou ${resp.code}")
+            json.decodeFromString(resp.body?.string().orEmpty())
+        }
+    }
+
+    suspend fun cancelDownload(config: SarauConfig, id: String): DownloadJob = withContext(Dispatchers.IO) {
+        val req = Request.Builder()
+            .url("${config.hubUrl}/api/downloads/${enc(id)}/cancel")
+            .withAuth(config)
+            .post("".toRequestBody("application/json".toMediaType()))
+            .build()
+        http.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) throw IllegalStateException("Hub retornou ${resp.code}")
+            json.decodeFromString(resp.body?.string().orEmpty())
+        }
+    }
+
+    suspend fun retryDownload(config: SarauConfig, id: String): DownloadJob = withContext(Dispatchers.IO) {
+        val req = Request.Builder()
+            .url("${config.hubUrl}/api/downloads/${enc(id)}/retry")
+            .withAuth(config)
+            .post("".toRequestBody("application/json".toMediaType()))
+            .build()
+        http.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) throw IllegalStateException("Hub retornou ${resp.code}")
+            json.decodeFromString(resp.body?.string().orEmpty())
+        }
+    }
+
+    suspend fun clearFinishedDownloads(config: SarauConfig) = withContext(Dispatchers.IO) {
+        val req = Request.Builder()
+            .url("${config.hubUrl}/api/downloads/finished")
+            .withAuth(config)
+            .delete()
+            .build()
+        http.newCall(req).execute().close()
+    }
 
     suspend fun searchLyrics(
         config: SarauConfig,

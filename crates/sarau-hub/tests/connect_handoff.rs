@@ -72,6 +72,8 @@ async fn two_device_websocket_handoff_end_to_end() {
         alexa_locale: "pt-BR".into(),
         alexa_invocation: "sarau".into(),
         alexa_cookie: None,
+        slskd_url: None,
+        slskd_api_key: None,
     };
     let store = SessionStore::in_memory().unwrap();
     let subsonic = OpenSubsonicClient::new(&config.navidrome_url, "test", "test").unwrap();

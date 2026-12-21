@@ -175,6 +175,8 @@ import app.sarau.model.ArtistDetail
 import app.sarau.model.ClientCommand
 import app.sarau.model.DeviceInfo
 import app.sarau.model.DeviceKind
+import app.sarau.model.DownloadJob
+import app.sarau.model.ExternalAlbum
 import app.sarau.model.Genre
 import app.sarau.model.HomeShelf
 import app.sarau.model.ListenBrainzStatus
@@ -185,6 +187,7 @@ import app.sarau.model.LyricsSearchResponse
 import app.sarau.model.PlaybackStatus
 import app.sarau.model.PlaylistDetail
 import app.sarau.model.RepeatMode
+import app.sarau.model.RequestDownloadBody
 import app.sarau.model.SearchResults
 import app.sarau.model.StarredItems
 import app.sarau.model.Track
@@ -196,6 +199,8 @@ import app.sarau.ui.components.ArtistMissingDiscographyRow
 import app.sarau.ui.components.ArtistSimilarRow
 import app.sarau.ui.components.ArtistTopTracksSection
 import app.sarau.ui.components.AudioFormatBadge
+import app.sarau.ui.components.DownloadsScreen
+import app.sarau.ui.components.ExternalAlbumsSection
 import app.sarau.ui.components.LyricsHitsSection
 import app.sarau.ui.components.MomentHeroCard
 import app.sarau.ui.components.PartyDialog
@@ -225,6 +230,7 @@ sealed class PhoneScreen {
     data object Genres : PhoneScreen()
     data object Search : PhoneScreen()
     data object Stats : PhoneScreen()
+    data object Downloads : PhoneScreen()
     data class AlbumView(val id: String) : PhoneScreen()
     data class ArtistView(val id: String) : PhoneScreen()
     data class GenreView(val name: String) : PhoneScreen()
@@ -340,6 +346,38 @@ fun PhoneApp(container: SarauAppContainer) {
     val errorMsg by container.errorMessage.collectAsState()
 
     val reducedMotion = rememberReducedMotion()
+    val rootScope = rememberCoroutineScope()
+    var slskdEnabled by remember { mutableStateOf(false) }
+    var downloadJobs by remember { mutableStateOf<List<DownloadJob>>(emptyList()) }
+
+    val refreshDownloads: suspend () -> Unit = {
+        runCatching { container.api.getDownloads(config) }.onSuccess {
+            slskdEnabled = it.enabled
+            downloadJobs = it.jobs
+        }
+    }
+    val requestDownload: (RequestDownloadBody) -> Unit = { body ->
+        rootScope.launch {
+            runCatching { container.api.requestAlbumDownload(config, body) }.onSuccess { job ->
+                downloadJobs = listOf(job) + downloadJobs.filterNot { it.id == job.id }
+            }
+            refreshDownloads()
+        }
+    }
+    LaunchedEffect(config.hubUrl, connection) {
+        refreshDownloads()
+    }
+    LaunchedEffect(downloadJobs.any { it.isActive }, config.hubUrl) {
+        if (downloadJobs.any { it.isActive }) {
+            while (true) {
+                kotlinx.coroutines.delay(3000L)
+                refreshDownloads()
+                if (downloadJobs.none { it.isActive }) break
+            }
+        }
+    }
+    val activeDownloadCount = downloadJobs.count { it.isActive }
+
     val rootTabs = remember {
         listOf(
             PhoneScreen.Home,
@@ -462,6 +500,9 @@ fun PhoneApp(container: SarauAppContainer) {
                     container = container,
                     config = config,
                     topInset = topHeaderPadding,
+                    slskdEnabled = slskdEnabled,
+                    downloadJobs = downloadJobs,
+                    onRequestDownload = requestDownload,
                     onOpenAlbum = { pushScreen(PhoneScreen.AlbumView(it)) },
                     onOpenArtist = { pushScreen(PhoneScreen.ArtistView(it)) },
                 )
@@ -478,6 +519,9 @@ fun PhoneApp(container: SarauAppContainer) {
                     config = config,
                     id = currentScreen.id,
                     topInset = topHeaderPadding,
+                    slskdEnabled = slskdEnabled,
+                    downloadJobs = downloadJobs,
+                    onRequestDownload = requestDownload,
                     onOpenAlbum = { pushScreen(PhoneScreen.AlbumView(it)) },
                     onOpenArtist = { pushScreen(PhoneScreen.ArtistView(it)) },
                 )
@@ -493,6 +537,13 @@ fun PhoneApp(container: SarauAppContainer) {
                         container = container,
                         onOpenAlbum = { pushScreen(PhoneScreen.AlbumView(it)) },
                         onOpenArtist = { pushScreen(PhoneScreen.ArtistView(it)) },
+                        onBack = { popScreen() },
+                    )
+                }
+                PhoneScreen.Downloads -> Box(modifier = Modifier.padding(top = topHeaderPadding)) {
+                    DownloadsScreen(
+                        container = container,
+                        onOpenAlbum = { pushScreen(PhoneScreen.AlbumView(it)) },
                         onBack = { popScreen() },
                     )
                 }
@@ -555,6 +606,30 @@ fun PhoneApp(container: SarauAppContainer) {
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (slskdEnabled) {
+                    TopHeaderGlassButton(
+                        highlighted = activeDownloadCount > 0,
+                        onClick = { pushScreen(PhoneScreen.Downloads) },
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                Icons.Rounded.Download,
+                                contentDescription = "Downloads",
+                                tint = if (activeDownloadCount > 0) colors.accentStrong else colors.ink,
+                                modifier = Modifier.size(19.dp),
+                            )
+                            if (activeDownloadCount > 0) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .size(7.dp)
+                                        .clip(CircleShape)
+                                        .background(colors.accent),
+                                )
+                            }
+                        }
+                    }
+                }
                 TopHeaderGlassButton(onClick = { pushScreen(PhoneScreen.Stats) }) {
                     Icon(
                         Icons.Rounded.BarChart,
@@ -2201,6 +2276,9 @@ private fun SearchTab(
     container: SarauAppContainer,
     config: SarauConfig,
     topInset: androidx.compose.ui.unit.Dp,
+    slskdEnabled: Boolean,
+    downloadJobs: List<DownloadJob>,
+    onRequestDownload: (RequestDownloadBody) -> Unit,
     onOpenAlbum: (String) -> Unit,
     onOpenArtist: (String) -> Unit,
 ) {
@@ -2208,6 +2286,7 @@ private fun SearchTab(
     val scope = rememberCoroutineScope()
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<SearchResults?>(null) }
+    var externalAlbums by remember { mutableStateOf<List<ExternalAlbum>>(emptyList()) }
     var lyricsRes by remember { mutableStateOf<LyricsSearchResponse?>(null) }
     var indexStatus by remember { mutableStateOf<LyricsIndexStatus?>(null) }
 
@@ -2230,10 +2309,11 @@ private fun SearchTab(
         }
     }
 
-    LaunchedEffect(query) {
+    LaunchedEffect(query, slskdEnabled) {
         val q = query.trim()
         if (q.length < 2) {
             results = null
+            externalAlbums = emptyList()
             lyricsRes = null
             return@LaunchedEffect
         }
@@ -2242,6 +2322,13 @@ private fun SearchTab(
             runCatching { container.api.searchLyrics(config, q, 12) }.onSuccess { lyricsRes = it }
         } else {
             lyricsRes = null
+        }
+        if (slskdEnabled) {
+            runCatching { container.api.discoverExternalAlbums(config, q) }
+                .onSuccess { externalAlbums = it }
+                .onFailure { externalAlbums = emptyList() }
+        } else {
+            externalAlbums = emptyList()
         }
     }
 
@@ -2329,7 +2416,13 @@ private fun SearchTab(
         Spacer(Modifier.height(12.dp))
         val data = results
         val hits = lyricsRes?.hits.orEmpty()
-        if (data != null || hits.isNotEmpty()) {
+        val ownedTitles = data?.albums?.map { it.name.trim().lowercase(Locale.ROOT) }?.toSet().orEmpty()
+        val filteredExternal = if (slskdEnabled) {
+            externalAlbums.filterNot { it.title.trim().lowercase(Locale.ROOT) in ownedTitles }
+        } else {
+            emptyList()
+        }
+        if (data != null || hits.isNotEmpty() || filteredExternal.isNotEmpty()) {
             LazyColumn(
                 contentPadding = PaddingValues(bottom = 186.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -2374,6 +2467,26 @@ private fun SearchTab(
                         TrackRowItem(track, idx, data.tracks, container)
                     }
                 }
+                if (filteredExternal.isNotEmpty()) {
+                    item {
+                        ExternalAlbumsSection(
+                            albums = filteredExternal,
+                            downloadJobs = downloadJobs,
+                            onDownload = { ext ->
+                                onRequestDownload(
+                                    RequestDownloadBody(
+                                        artist = ext.artist,
+                                        album = ext.title,
+                                        year = ext.year,
+                                        mbid = ext.mbid,
+                                        coverUrl = ext.coverUrl,
+                                    ),
+                                )
+                            },
+                            onOpenDownloadedAlbum = onOpenAlbum,
+                        )
+                    }
+                }
             }
         }
     }
@@ -2385,6 +2498,9 @@ private fun ArtistDetailScreen(
     config: SarauConfig,
     id: String,
     topInset: androidx.compose.ui.unit.Dp,
+    slskdEnabled: Boolean,
+    downloadJobs: List<DownloadJob>,
+    onRequestDownload: (RequestDownloadBody) -> Unit,
     onOpenAlbum: (String) -> Unit,
     onOpenArtist: (String) -> Unit,
 ) {
@@ -2576,6 +2692,21 @@ private fun ArtistDetailScreen(
                         ownedStudio = disc.ownedStudioAlbums,
                         totalStudio = disc.totalStudioAlbums,
                         edgeToEdge = true,
+                        artistName = d.artist.name,
+                        slskdEnabled = slskdEnabled,
+                        downloadJobs = downloadJobs,
+                        onDownloadMissing = { m ->
+                            onRequestDownload(
+                                RequestDownloadBody(
+                                    artist = d.artist.name,
+                                    album = m.title,
+                                    year = m.year,
+                                    mbid = m.mbid,
+                                    coverUrl = m.coverUrl,
+                                ),
+                            )
+                        },
+                        onOpenDownloadedAlbum = onOpenAlbum,
                     )
                 }
             }

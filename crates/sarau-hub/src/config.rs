@@ -23,6 +23,8 @@ pub struct HubConfig {
     pub alexa_locale: String,
     pub alexa_invocation: String,
     pub alexa_cookie: Option<String>,
+    pub slskd_url: Option<String>,
+    pub slskd_api_key: Option<String>,
 }
 
 impl HubConfig {
@@ -102,6 +104,15 @@ impl HubConfig {
             .map(|s| s.trim().to_owned())
             .filter(|s| !s.is_empty());
 
+        let slskd_url = env::var("SARAU_SLSKD_URL")
+            .ok()
+            .map(|s| s.trim().trim_end_matches('/').to_owned())
+            .filter(|s| !s.is_empty());
+        let slskd_api_key = env::var("SARAU_SLSKD_API_KEY")
+            .ok()
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty());
+
         Ok(Self {
             bind_addr,
             data_dir,
@@ -118,6 +129,8 @@ impl HubConfig {
             alexa_locale,
             alexa_invocation,
             alexa_cookie,
+            slskd_url,
+            slskd_api_key,
         })
     }
 }

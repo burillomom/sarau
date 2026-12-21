@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import type {
   ClientCommand,
+  DownloadJob,
   PartyStatus,
   Playlist,
   RepeatMode,
@@ -13,8 +14,11 @@ import type {
 import {
   buildCoverUrl,
   getCurrentWeather,
+  getDownloads,
   getPlaylists,
+  requestAlbumDownload as apiRequestAlbumDownload,
   setStarred as apiSetStarred,
+  type RequestDownloadPayload,
 } from "../lib/api";
 import { AudioEngine } from "../lib/audioEngine";
 import { applyAmbientFromCover } from "../lib/colorExtract";
@@ -40,6 +44,7 @@ export type AppView =
   | { name: "playlist"; id: string }
   | { name: "favorites" }
   | { name: "stats" }
+  | { name: "downloads" }
   | { name: "search"; query?: string };
 
 interface SarauState {
@@ -57,6 +62,8 @@ interface SarauState {
   setupOpen: boolean;
   partyOpen: boolean;
   partyStatus: PartyStatus | null;
+  slskdEnabled: boolean;
+  downloadJobs: DownloadJob[];
   errorToast: string | null;
 
   init: () => void;
@@ -74,6 +81,8 @@ interface SarauState {
   dismissToast: () => void;
   refreshPlaylists: () => Promise<void>;
   refreshWeather: () => Promise<void>;
+  refreshDownloads: () => Promise<void>;
+  requestAlbumDownload: (payload: RequestDownloadPayload) => Promise<DownloadJob | null>;
 
   sendCommand: (command: ClientCommand) => void;
   playTracks: (tracks: Track[], startIndex: number) => void;
@@ -99,6 +108,7 @@ let toastTimer: number | null = null;
 let unlistenMedia: (() => void) | null = null;
 let unlistenIsland: (() => void) | null = null;
 let lastIslandPushMs = 0;
+let downloadsTimer: number | null = null;
 
 function showToast(set: (partial: Partial<SarauState>) => void, message: string): void {
   if (toastTimer !== null) window.clearTimeout(toastTimer);
@@ -174,6 +184,8 @@ export const useSarauStore = create<SarauState>((set, get) => ({
   setupOpen: false,
   partyOpen: false,
   partyStatus: null,
+  slskdEnabled: false,
+  downloadJobs: [],
   errorToast: null,
 
   init: () => {
@@ -281,6 +293,7 @@ export const useSarauStore = create<SarauState>((set, get) => ({
         if (state === "connected") {
           void get().refreshPlaylists();
           void get().refreshWeather();
+          void get().refreshDownloads();
         }
       },
       onMessage: handleMessage,
@@ -333,6 +346,10 @@ export const useSarauStore = create<SarauState>((set, get) => ({
       window.clearTimeout(toastTimer);
       toastTimer = null;
     }
+    if (downloadsTimer !== null) {
+      window.clearTimeout(downloadsTimer);
+      downloadsTimer = null;
+    }
     unlistenMedia?.();
     unlistenMedia = null;
     unlistenIsland?.();
@@ -373,6 +390,7 @@ export const useSarauStore = create<SarauState>((set, get) => ({
         if (state === "connected") {
           void get().refreshPlaylists();
           void get().refreshWeather();
+          void get().refreshDownloads();
         }
       },
       onMessage: handleMessage,
@@ -428,6 +446,38 @@ export const useSarauStore = create<SarauState>((set, get) => ({
       set({ weather: data });
     } catch {
       // weather is optional
+    }
+  },
+
+  refreshDownloads: async () => {
+    try {
+      const data = await getDownloads(get().config);
+      set({ slskdEnabled: data.enabled, downloadJobs: data.jobs });
+      if (downloadsTimer !== null) {
+        window.clearTimeout(downloadsTimer);
+        downloadsTimer = null;
+      }
+      if (data.active_count > 0) {
+        downloadsTimer = window.setTimeout(() => {
+          void get().refreshDownloads();
+        }, 3000);
+      }
+    } catch {
+      // slskd is optional
+    }
+  },
+
+  requestAlbumDownload: async (payload) => {
+    try {
+      const job = await apiRequestAlbumDownload(get().config, payload);
+      set((s) => ({
+        downloadJobs: [job, ...s.downloadJobs.filter((j) => j.id !== job.id)],
+      }));
+      void get().refreshDownloads();
+      return job;
+    } catch (err) {
+      showToast(set, err instanceof Error ? err.message : "Erro ao iniciar download.");
+      return null;
     }
   },
 

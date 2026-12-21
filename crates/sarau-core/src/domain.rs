@@ -151,6 +151,76 @@ pub struct ArtistDiscographyCheck {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExternalAlbum {
+    pub mbid: String,
+    pub title: String,
+    pub artist: String,
+    #[serde(default)]
+    pub year: Option<u32>,
+    #[serde(default)]
+    pub release_date: Option<String>,
+    pub cover_url: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DownloadJobStatus {
+    Searching,
+    Downloading,
+    Processing,
+    Completed,
+    Failed,
+    Cancelled,
+}
+
+impl DownloadJobStatus {
+    pub fn is_active(self) -> bool {
+        matches!(self, Self::Searching | Self::Downloading | Self::Processing)
+    }
+
+    pub fn is_finished(self) -> bool {
+        matches!(self, Self::Completed | Self::Failed | Self::Cancelled)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DownloadJob {
+    pub id: String,
+    pub artist: String,
+    pub album: String,
+    #[serde(default)]
+    pub year: Option<u32>,
+    #[serde(default)]
+    pub mbid: Option<String>,
+    #[serde(default)]
+    pub cover_url: Option<String>,
+    pub status: DownloadJobStatus,
+    pub status_detail: String,
+    #[serde(default)]
+    pub quality_label: Option<String>,
+    #[serde(default)]
+    pub current_peer: Option<String>,
+    pub attempt: u32,
+    pub total_candidates: u32,
+    pub completed_tracks: u32,
+    pub total_tracks: u32,
+    pub percent: u8,
+    #[serde(default)]
+    pub navidrome_album_id: Option<String>,
+    #[serde(default)]
+    pub error: Option<String>,
+    pub created_at_ms: u64,
+    pub updated_at_ms: u64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DownloadsState {
+    pub enabled: bool,
+    pub active_count: usize,
+    pub jobs: Vec<DownloadJob>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Genre {
     pub name: String,
     pub album_count: u32,

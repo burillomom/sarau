@@ -10,6 +10,7 @@ pub mod listenbrainz;
 pub mod lyrics_index;
 pub mod party;
 pub mod routes;
+pub mod slskd;
 pub mod stats;
 pub mod store;
 pub mod weather;
@@ -26,6 +27,7 @@ use crate::coordinator::SessionCoordinator;
 use crate::listenbrainz::ListenBrainzService;
 use crate::lyrics_index::LyricsIndexer;
 use crate::party::PartyManager;
+use crate::slskd::SlskdManager;
 use crate::store::SessionStore;
 use crate::weather::WeatherService;
 
@@ -40,6 +42,7 @@ pub struct AppState {
     pub party: Arc<PartyManager>,
     pub listenbrainz: Arc<ListenBrainzService>,
     pub lyrics_indexer: Arc<LyricsIndexer>,
+    pub slskd: Arc<SlskdManager>,
     pub auth_token: Option<String>,
     pub web_dir: Option<std::path::PathBuf>,
 }
@@ -74,6 +77,12 @@ pub fn build_app_state(
     let party = Arc::new(PartyManager::new(store.clone()));
     let listenbrainz = Arc::new(ListenBrainzService::new(store.clone()));
     let lyrics_indexer = Arc::new(LyricsIndexer::new());
+    let slskd = Arc::new(SlskdManager::new(
+        config.slskd_url.clone(),
+        config.slskd_api_key.clone(),
+        store.clone(),
+        subsonic.clone(),
+    ));
 
     Ok(AppState {
         coordinator,
@@ -85,6 +94,7 @@ pub fn build_app_state(
         party,
         listenbrainz,
         lyrics_indexer,
+        slskd,
         auth_token: config.auth_token.clone(),
         web_dir: config.web_dir.clone(),
     })

@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { AnimatePresence, LayoutGroup, MotionConfig, motion } from "motion/react";
-import { AlertCircle, BarChart3, Disc3, Heart, Home, MonitorSpeaker, PartyPopper, Search, Settings, X } from "lucide-react";
+import { AlertCircle, BarChart3, Disc3, Download, Heart, Home, MonitorSpeaker, PartyPopper, Search, Settings, X } from "lucide-react";
 import { useSarauStore } from "./store/useSarauStore";
 import { useStrings } from "./lib/i18n";
 import { BrandMark, BrandWordmark } from "./components/BrandMark";
@@ -15,6 +15,7 @@ import { AlbumDetailView } from "./views/AlbumDetailView";
 import { AlbumsView } from "./views/AlbumsView";
 import { ArtistDetailView } from "./views/ArtistDetailView";
 import { ArtistsView } from "./views/ArtistsView";
+import { DownloadsView } from "./views/DownloadsView";
 import { FavoritesView } from "./views/FavoritesView";
 import { HomeView } from "./views/HomeView";
 import { PlaylistDetailView } from "./views/PlaylistDetailView";
@@ -40,6 +41,7 @@ export function App() {
   const devicePickerOpen = useSarauStore((s) => s.devicePickerOpen);
   const errorToast = useSarauStore((s) => s.errorToast);
   const dismissToast = useSarauStore((s) => s.dismissToast);
+  const slskdEnabled = useSarauStore((s) => s.slskdEnabled);
 
   useEffect(() => {
     init();
@@ -121,6 +123,8 @@ export function App() {
         return <FavoritesView />;
       case "stats":
         return <StatsView />;
+      case "downloads":
+        return <DownloadsView />;
       case "search":
         return <SearchView initialQuery={view.query} />;
     }
@@ -140,6 +144,16 @@ export function App() {
                 <BrandWordmark height={16} />
               </div>
               <div className="flex items-center gap-1">
+                {slskdEnabled && (
+                  <button
+                    type="button"
+                    onClick={() => navigate({ name: "downloads" })}
+                    aria-label="Downloads"
+                    className="btn-press rounded-lg p-2 text-ink-muted hover:bg-surface-hover hover:text-ink"
+                  >
+                    <Download className="h-4 w-4" />
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => navigate({ name: "stats" })}

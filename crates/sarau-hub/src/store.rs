@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 
 use anyhow::{Context, Result};
 use rusqlite::{params, Connection, OptionalExtension};
-use sarau_core::{DeviceInfo, Lyrics, LyricsSearchHit, PersistedSession, Track};
+use sarau_core::{DeviceInfo, DownloadJob, Lyrics, LyricsSearchHit, PersistedSession, Track};
 
 use crate::stats::{
     current_month_key, month_key_for_ms, HourBucket, ListeningStats, RecentPlay, StatAlbum,
@@ -93,7 +93,12 @@ impl SessionStore {
                 search_text TEXT NOT NULL,
                 updated_at_ms INTEGER NOT NULL
             );
-            CREATE INDEX IF NOT EXISTS idx_lyrics_cache_updated ON lyrics_cache(updated_at_ms);",
+            CREATE INDEX IF NOT EXISTS idx_lyrics_cache_updated ON lyrics_cache(updated_at_ms);
+            CREATE TABLE IF NOT EXISTS download_jobs (
+                id TEXT PRIMARY KEY,
+                payload TEXT NOT NULL,
+                updated_at_ms INTEGER NOT NULL
+            );",
         )?;
         Ok(Self {
             conn: Arc::new(Mutex::new(conn)),
@@ -275,6 +280,47 @@ impl SessionStore {
                updated_at_ms = excluded.updated_at_ms",
             params![cache_key, payload, updated_at_ms as i64],
         );
+    }
+
+    pub fn save_download_job(&self, job: &DownloadJob) {
+        let Ok(payload) = serde_json::to_string(job) else {
+            return;
+        };
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let _ = conn.execute(
+            "INSERT INTO download_jobs (id, payload, updated_at_ms)
+             VALUES (?1, ?2, ?3)
+             ON CONFLICT(id) DO UPDATE SET
+               payload = excluded.payload,
+               updated_at_ms = excluded.updated_at_ms",
+            params![job.id, payload, job.updated_at_ms as i64],
+        );
+    }
+
+    pub fn load_download_jobs(&self) -> Vec<DownloadJob> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let Ok(mut stmt) =
+            conn.prepare("SELECT payload FROM download_jobs ORDER BY updated_at_ms DESC")
+        else {
+            return Vec::new();
+        };
+        let rows = match stmt.query_map([], |r| r.get::<_, String>(0)) {
+            Ok(iter) => iter.flatten().collect::<Vec<_>>(),
+            Err(_) => return Vec::new(),
+        };
+        rows.into_iter()
+            .filter_map(|json| serde_json::from_str::<DownloadJob>(&json).ok())
+            .collect()
+    }
+
+    pub fn delete_download_jobs(&self, ids: &[String]) {
+        if ids.is_empty() {
+            return;
+        }
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        for id in ids {
+            let _ = conn.execute("DELETE FROM download_jobs WHERE id = ?1", params![id]);
+        }
     }
 
     pub fn has_lyrics_cache(&self, track_id: &str) -> bool {

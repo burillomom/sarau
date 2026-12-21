@@ -5,6 +5,9 @@ import type {
   Artist,
   ArtistDetail,
   ArtistDiscographyCheck,
+  DownloadJob,
+  DownloadsState,
+  ExternalAlbum,
   HealthResponse,
   HomeShelf,
   ListenBrainzStatus,
@@ -260,6 +263,68 @@ export async function setStarred(config: SarauConfig, id: string, starred: boole
 
 export function searchLibrary(config: SarauConfig, query: string): Promise<SearchResults> {
   return fetchJson<SearchResults>(config, `/api/library/search?q=${encodeURIComponent(query)}`);
+}
+
+export function discoverExternalAlbums(
+  config: SarauConfig,
+  query: string,
+): Promise<ExternalAlbum[]> {
+  return fetchJson<ExternalAlbum[]>(
+    config,
+    `/api/library/discover?q=${encodeURIComponent(query)}`,
+  );
+}
+
+export function getDownloads(config: SarauConfig): Promise<DownloadsState> {
+  return fetchJson<DownloadsState>(config, "/api/downloads");
+}
+
+export interface RequestDownloadPayload {
+  artist: string;
+  album: string;
+  year?: number | null;
+  mbid?: string | null;
+  cover_url?: string | null;
+}
+
+export function requestAlbumDownload(
+  config: SarauConfig,
+  payload: RequestDownloadPayload,
+): Promise<DownloadJob> {
+  return fetchJson<DownloadJob>(config, "/api/downloads", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function nextDownloadSource(config: SarauConfig, id: string): Promise<DownloadJob> {
+  return fetchJson<DownloadJob>(
+    config,
+    `/api/downloads/${encodeURIComponent(id)}/next-source`,
+    { method: "POST" },
+  );
+}
+
+export function cancelDownload(config: SarauConfig, id: string): Promise<DownloadJob> {
+  return fetchJson<DownloadJob>(
+    config,
+    `/api/downloads/${encodeURIComponent(id)}/cancel`,
+    { method: "POST" },
+  );
+}
+
+export function retryDownload(config: SarauConfig, id: string): Promise<DownloadJob> {
+  return fetchJson<DownloadJob>(
+    config,
+    `/api/downloads/${encodeURIComponent(id)}/retry`,
+    { method: "POST" },
+  );
+}
+
+export function clearFinishedDownloads(config: SarauConfig): Promise<{ removed: number }> {
+  return fetchJson<{ removed: number }>(config, "/api/downloads/finished", {
+    method: "DELETE",
+  });
 }
 
 export function searchLyrics(

@@ -21,5 +21,7 @@ services:
       - SARAU_ALEXA_DOMAIN=${SARAU_ALEXA_DOMAIN:-amazon.com.br}
       - SARAU_ALEXA_LOCALE=${SARAU_ALEXA_LOCALE:-pt-BR}
       - SARAU_ALEXA_INVOCATION=${SARAU_ALEXA_INVOCATION:-sarau}
+      - SARAU_SLSKD_URL=${SARAU_SLSKD_URL:-}
+      - SARAU_SLSKD_API_KEY=${SARAU_SLSKD_API_KEY:-}
     volumes:
       - ./data:/data
