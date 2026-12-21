@@ -14,6 +14,7 @@
     <string name="nav_genres">Gêneros</string>
     <string name="nav_search">Buscar</string>
     <string name="nav_now_playing">Tocando</string>
+    <string name="nav_stats">Resumo</string>
     <string name="nav_settings">Configurações</string>
     <string name="action_back">Voltar</string>
 

@@ -51,6 +51,7 @@ data class Track(
     @SerialName("bit_rate") val bitRate: Int? = null,
     @SerialName("bit_depth") val bitDepth: Int? = null,
     @SerialName("sampling_rate") val samplingRate: Int? = null,
+    val genre: String? = null,
     val starred: Boolean = false,
 )
 
@@ -205,6 +206,19 @@ enum class PlaybackStatus {
 }
 
 @Serializable
+enum class SleepTimerMode {
+    @SerialName("after_ms") AFTER_MS,
+    @SerialName("end_of_album") END_OF_ALBUM,
+}
+
+@Serializable
+data class SleepTimer(
+    val mode: SleepTimerMode,
+    @SerialName("ends_at_ms") val endsAtMs: Long? = null,
+    @SerialName("target_album_id") val targetAlbumId: String? = null,
+)
+
+@Serializable
 data class SessionSnapshot(
     val revision: Long = 0,
     val status: PlaybackStatus = PlaybackStatus.STOPPED,
@@ -217,6 +231,100 @@ data class SessionSnapshot(
     val volume: Int = 80,
     val shuffle: Boolean = false,
     val repeat: RepeatMode = RepeatMode.OFF,
+    @SerialName("radio_enabled") val radioEnabled: Boolean = false,
+    @SerialName("sleep_timer") val sleepTimer: SleepTimer? = null,
+)
+
+@Serializable
+data class StatAlbum(
+    @SerialName("album_id") val albumId: String? = null,
+    val album: String = "",
+    val artist: String = "",
+    @SerialName("artist_id") val artistId: String? = null,
+    @SerialName("cover_art_id") val coverArtId: String? = null,
+    val plays: Long = 0,
+    @SerialName("listened_ms") val listenedMs: Long = 0,
+)
+
+@Serializable
+data class StatArtist(
+    @SerialName("artist_id") val artistId: String? = null,
+    val artist: String = "",
+    @SerialName("cover_art_id") val coverArtId: String? = null,
+    val plays: Long = 0,
+    @SerialName("listened_ms") val listenedMs: Long = 0,
+)
+
+@Serializable
+data class StatGenre(
+    val genre: String = "",
+    val plays: Long = 0,
+    @SerialName("listened_ms") val listenedMs: Long = 0,
+)
+
+@Serializable
+data class HourBucket(
+    val hour: Int = 0,
+    val plays: Long = 0,
+)
+
+@Serializable
+data class StatDevice(
+    @SerialName("device_id") val deviceId: String = "",
+    @SerialName("device_name") val deviceName: String = "",
+    @SerialName("device_kind") val deviceKind: String = "",
+    val plays: Long = 0,
+    @SerialName("listened_ms") val listenedMs: Long = 0,
+)
+
+@Serializable
+data class ListeningStats(
+    val range: String = "30d",
+    @SerialName("total_plays") val totalPlays: Long = 0,
+    @SerialName("total_listened_ms") val totalListenedMs: Long = 0,
+    @SerialName("unique_tracks") val uniqueTracks: Long = 0,
+    @SerialName("unique_albums") val uniqueAlbums: Long = 0,
+    @SerialName("unique_artists") val uniqueArtists: Long = 0,
+    @SerialName("peak_hour") val peakHour: Int? = null,
+    @SerialName("top_albums") val topAlbums: List<StatAlbum> = emptyList(),
+    @SerialName("top_artists") val topArtists: List<StatArtist> = emptyList(),
+    @SerialName("top_genres") val topGenres: List<StatGenre> = emptyList(),
+    @SerialName("by_hour") val byHour: List<HourBucket> = emptyList(),
+    @SerialName("by_device") val byDevice: List<StatDevice> = emptyList(),
+)
+
+@Serializable
+data class PartyAddition(
+    @SerialName("guest_name") val guestName: String = "",
+    @SerialName("track_id") val trackId: String = "",
+    val title: String = "",
+    val artist: String = "",
+    @SerialName("cover_art_id") val coverArtId: String? = null,
+    @SerialName("added_at_ms") val addedAtMs: Long = 0,
+)
+
+@Serializable
+data class PartyStatus(
+    val active: Boolean = false,
+    val code: String? = null,
+    @SerialName("guest_path") val guestPath: String? = null,
+    @SerialName("started_at_ms") val startedAtMs: Long? = null,
+    @SerialName("added_count") val addedCount: Long = 0,
+    @SerialName("recent_additions") val recentAdditions: List<PartyAddition> = emptyList(),
+)
+
+@Serializable
+data class QrMatrix(
+    val size: Int = 0,
+    val rows: List<String> = emptyList(),
+)
+
+@Serializable
+data class ListenBrainzStatus(
+    val configured: Boolean = false,
+    val enabled: Boolean = false,
+    @SerialName("api_url") val apiUrl: String = "https://api.listenbrainz.org",
+    val username: String? = null,
 )
 
 @Serializable
@@ -278,6 +386,8 @@ sealed class ClientCommand {
     @Serializable @SerialName("move_queue_item") data class MoveQueueItem(val from: Int, val to: Int) : ClientCommand()
     @Serializable @SerialName("jump_to_index") data class JumpToIndex(val index: Int) : ClientCommand()
     @Serializable @SerialName("clear_queue") data object ClearQueue : ClientCommand()
+    @Serializable @SerialName("set_radio") data class SetRadio(val enabled: Boolean) : ClientCommand()
+    @Serializable @SerialName("set_sleep_timer") data class SetSleepTimer(val timer: SleepTimer?) : ClientCommand()
 }
 
 @OptIn(ExperimentalSerializationApi::class)

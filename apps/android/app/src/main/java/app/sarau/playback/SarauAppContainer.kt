@@ -17,17 +17,21 @@ import app.sarau.data.AccentTint
 import app.sarau.data.SarauApi
 import app.sarau.data.SarauConfig
 import app.sarau.data.SarauConfigStore
+import app.sarau.data.SarauOfflineStore
 import app.sarau.model.ClientCommand
 import app.sarau.model.ClientMessage
 import app.sarau.model.DeviceDirective
+import app.sarau.model.PartyStatus
 import app.sarau.model.PlaybackStatus
 import app.sarau.model.Playlist
 import app.sarau.model.RepeatMode
 import app.sarau.model.ServerMessage
 import app.sarau.model.SessionSnapshot
+import app.sarau.model.SleepTimer
 import app.sarau.model.Track
 import app.sarau.model.WeatherCurrentResponse
 import app.sarau.ui.theme.DynamicTintExtractor
+import app.sarau.widget.SarauWidgetProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -43,6 +47,7 @@ class SarauAppContainer(context: Context) {
 
     val configStore = SarauConfigStore(appContext)
     val api = SarauApi()
+    val offlineStore = SarauOfflineStore(appContext, api)
     val connect = ConnectClient(api, scope)
 
     private val _config = MutableStateFlow(configStore.load())
@@ -75,10 +80,15 @@ class SarauAppContainer(context: Context) {
     val weather: StateFlow<WeatherCurrentResponse?> = _weather
     private var lastWeatherFetchMs = 0L
 
+    private val _partyStatus = MutableStateFlow<PartyStatus?>(null)
+    val partyStatus: StateFlow<PartyStatus?> = _partyStatus
+
     private var player: Player? = null
     private var mediaController: MediaController? = null
     private var pendingDirective: DeviceDirective? = null
     private var activeTrack: Track? = null
+    private var gaplessNextTrackId: String? = null
+    private var lastWidgetKey: String? = null
     private var localQueue: List<Track> = emptyList()
     private var localIndex: Int = 0
     private var lastExtractedCoverId: String? = null
@@ -201,6 +211,33 @@ class SarauAppContainer(context: Context) {
         _config.value = saved
     }
 
+    fun setAutoCacheSettings(enabled: Boolean, maxGb: Int) {
+        val saved = configStore.save(
+            _config.value.copy(autoCacheEnabled = enabled, maxCacheGb = maxGb.coerceIn(1, 20)),
+        )
+        _config.value = saved
+    }
+
+    fun refreshPartyStatus() {
+        scope.launch {
+            runCatching { api.getPartyStatus(_config.value) }
+                .onSuccess { _partyStatus.value = it }
+        }
+    }
+
+    fun setPartyStatus(status: PartyStatus?) {
+        _partyStatus.value = status
+    }
+
+    fun toggleRadio() {
+        val curr = _snapshot.value?.radioEnabled ?: false
+        sendCommand(ClientCommand.SetRadio(!curr))
+    }
+
+    fun setSleepTimer(timer: SleepTimer?) {
+        sendCommand(ClientCommand.SetSleepTimer(timer))
+    }
+
     fun refreshWeather(force: Boolean = false) {
         val now = System.currentTimeMillis()
         if (!force && now - lastWeatherFetchMs < 20 * 60 * 1000L && _weather.value != null) {
@@ -244,11 +281,83 @@ class SarauAppContainer(context: Context) {
             .setIsPlayable(true)
             .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
             .build()
+        val localFile = offlineStore.localFileFor(track.id)
+        val uri = if (localFile != null) Uri.fromFile(localFile) else Uri.parse(api.streamUrl(cfg, track.id))
         return MediaItem.Builder()
             .setMediaId(track.id)
-            .setUri(api.streamUrl(cfg, track.id))
+            .setUri(uri)
             .setMediaMetadata(metadata)
             .build()
+    }
+
+    /**
+     * Pre-queues the upcoming track into ExoPlayer for true zero-gap lossless FLAC playback.
+     */
+    private fun syncGaplessNextTrack(snap: SessionSnapshot? = _snapshot.value) {
+        val p = player ?: return
+        if (!isThisDeviceActive()) return
+        val s = snap ?: return
+        if (s.queue.isEmpty() || s.currentIndex == null) return
+        val curr = activeTrack ?: currentTrack(s) ?: return
+        if (p.mediaItemCount == 0) return
+
+        val idx = s.currentIndex
+        val nextTrack: Track? = when {
+            s.repeat == RepeatMode.ONE -> null
+            idx + 1 < s.queue.size -> s.queue[idx + 1]
+            s.repeat == RepeatMode.ALL && s.queue.size > 1 -> s.queue[0]
+            else -> null
+        }
+
+        if (nextTrack == null || nextTrack.id == curr.id) {
+            if (p.mediaItemCount > 1) {
+                p.removeMediaItems(p.currentMediaItemIndex + 1, p.mediaItemCount)
+            }
+            gaplessNextTrackId = null
+            return
+        }
+
+        val nextIdxInPlayer = p.currentMediaItemIndex + 1
+        if (nextIdxInPlayer < p.mediaItemCount && p.getMediaItemAt(nextIdxInPlayer).mediaId == nextTrack.id) {
+            gaplessNextTrackId = nextTrack.id
+            return
+        }
+
+        if (nextIdxInPlayer < p.mediaItemCount) {
+            p.removeMediaItems(nextIdxInPlayer, p.mediaItemCount)
+        }
+        p.addMediaItem(buildTrackMediaItem(nextTrack, _config.value))
+        gaplessNextTrackId = nextTrack.id
+    }
+
+    fun handleGaplessAutoTransition(newMediaId: String) {
+        if (!isThisDeviceActive()) return
+        val snap = _snapshot.value ?: return
+        val nextTrack = snap.queue.firstOrNull { it.id == newMediaId } ?: return
+        if (activeTrack?.id == newMediaId) return
+
+        Log.i("SarauPlayer", "gapless auto-transition -> ${nextTrack.title} ($newMediaId)")
+        val p = player
+        if (p != null && p.currentMediaItemIndex > 0) {
+            p.removeMediaItems(0, p.currentMediaItemIndex)
+        }
+        activeTrack = nextTrack
+        _currentTrackStarred.value = nextTrack.starred
+        scrobbledTrackId = null
+        nowPlayingTrackId = newMediaId
+        maybeExtractDynamicAccent(nextTrack.coverArtId)
+        scope.launch { api.scrobble(_config.value, newMediaId, submission = false) }
+        sendCommand(ClientCommand.Next(autoAdvance = true))
+        notifyWidgetIfChanged(snap)
+    }
+
+    private fun notifyWidgetIfChanged(snap: SessionSnapshot) {
+        val track = currentTrack(snap)
+        val key = "${track?.id}|${snap.status}|${snap.activeDeviceId}|${snap.devices.size}"
+        if (key != lastWidgetKey) {
+            lastWidgetKey = key
+            SarauWidgetProvider.refreshAll(appContext)
+        }
     }
 
     fun playTracks(tracks: List<Track>, startIndex: Int) {
@@ -435,6 +544,11 @@ class SarauAppContainer(context: Context) {
         val maxDur = track?.durationMs?.takeIf { it > 0 } ?: Long.MAX_VALUE
         _positionMs.value = (snap.positionMs + elapsed).coerceAtMost(maxDur)
         maybeExtractDynamicAccent(track?.coverArtId)
+        if (isThisDeviceActive()) {
+            syncGaplessNextTrack(snap)
+        }
+        offlineStore.prefetchQueueAhead(_config.value, snap)
+        notifyWidgetIfChanged(snap)
     }
 
     private fun maybeExtractDynamicAccent(coverId: String?) {
@@ -474,8 +588,10 @@ class SarauAppContainer(context: Context) {
                     if (!sameTrack) {
                         scrobbledTrackId = null
                         nowPlayingTrackId = null
+                        gaplessNextTrackId = null
                         p.setMediaItem(buildTrackMediaItem(directive.track, cfg), directive.positionMs)
                         p.prepare()
+                        syncGaplessNextTrack()
                     } else if (kotlin.math.abs(p.currentPosition - directive.positionMs) > 1500L) {
                         p.seekTo(directive.positionMs)
                     }

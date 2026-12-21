@@ -1101,6 +1101,7 @@ mod tests {
             bit_rate: Some(1000),
             bit_depth: None,
             sampling_rate: None,
+            genre: None,
             starred: false,
         }
     }

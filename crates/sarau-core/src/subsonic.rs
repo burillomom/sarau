@@ -321,6 +321,14 @@ impl OpenSubsonicClient {
             .unwrap_or_default())
     }
 
+    pub async fn get_song(&self, id: &str) -> Result<Track, SubsonicError> {
+        let resp: SongEnvelope = self.get_json("getSong", &[("id", id)]).await?;
+        let raw = resp
+            .song
+            .ok_or_else(|| SubsonicError::InvalidPayload("missing song object".into()))?;
+        Ok(raw.into())
+    }
+
     pub async fn scrobble(&self, track_id: &str, submission: bool) -> Result<(), SubsonicError> {
         let sub_str = if submission { "true" } else { "false" };
         let _: EmptyPayload = self
@@ -633,6 +641,11 @@ struct RawAlbumWithSongs {
 }
 
 #[derive(Debug, Deserialize)]
+struct SongEnvelope {
+    song: Option<RawSong>,
+}
+
+#[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct RawSong {
     id: String,
@@ -651,6 +664,7 @@ struct RawSong {
     bit_rate: Option<u32>,
     bit_depth: Option<u32>,
     sampling_rate: Option<u32>,
+    genre: Option<String>,
     starred: Option<String>,
 }
 
@@ -673,6 +687,7 @@ impl From<RawSong> for Track {
             bit_rate: raw.bit_rate,
             bit_depth: raw.bit_depth,
             sampling_rate: raw.sampling_rate,
+            genre: raw.genre,
             starred: raw.starred.is_some(),
         }
     }

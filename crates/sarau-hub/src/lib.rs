@@ -4,7 +4,10 @@ pub mod alexa_remote;
 pub mod alexa_stream;
 pub mod config;
 pub mod coordinator;
+pub mod listenbrainz;
+pub mod party;
 pub mod routes;
+pub mod stats;
 pub mod store;
 pub mod weather;
 
@@ -17,6 +20,8 @@ use crate::alexa_auth::AlexaAuthManager;
 use crate::alexa_remote::AlexaRemoteConfig;
 use crate::config::HubConfig;
 use crate::coordinator::SessionCoordinator;
+use crate::listenbrainz::ListenBrainzService;
+use crate::party::PartyManager;
 use crate::store::SessionStore;
 use crate::weather::WeatherService;
 
@@ -28,6 +33,8 @@ pub struct AppState {
     pub alexa: Arc<AlexaAdapter>,
     pub alexa_auth: Arc<AlexaAuthManager>,
     pub weather: Arc<WeatherService>,
+    pub party: Arc<PartyManager>,
+    pub listenbrainz: Arc<ListenBrainzService>,
     pub auth_token: Option<String>,
     pub web_dir: Option<std::path::PathBuf>,
 }
@@ -59,6 +66,8 @@ pub fn build_app_state(
     alexa.bootstrap(&coordinator, &store, env_remote);
     let alexa_auth = Arc::new(AlexaAuthManager::new());
     let weather = Arc::new(WeatherService::new());
+    let party = Arc::new(PartyManager::new(store.clone()));
+    let listenbrainz = Arc::new(ListenBrainzService::new(store.clone()));
 
     Ok(AppState {
         coordinator,
@@ -67,7 +76,20 @@ pub fn build_app_state(
         alexa,
         alexa_auth,
         weather,
+        party,
+        listenbrainz,
         auth_token: config.auth_token.clone(),
         web_dir: config.web_dir.clone(),
     })
+}
+
+pub fn spawn_background_tasks(state: AppState) {
+    let coordinator = state.coordinator.clone();
+    tokio::spawn(async move {
+        let mut interval = tokio::time::interval(std::time::Duration::from_secs(1));
+        loop {
+            interval.tick().await;
+            coordinator.tick_sleep_timer();
+        }
+    });
 }

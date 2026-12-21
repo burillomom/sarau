@@ -1,10 +1,10 @@
-import type { DeviceDirective, Track } from "../types/protocol";
+import type { DeviceDirective, RepeatMode, SessionSnapshot, Track } from "../types/protocol";
 import { buildCoverUrl, buildStreamUrl, scrobbleTrack } from "./api";
 import type { SarauConfig } from "./config";
 
 interface AudioEngineCallbacks {
   onProgress: (trackId: string, positionMs: number) => void;
-  onTrackEnded: () => void;
+  onTrackEnded: (gaplessAdvancedTrackId?: string) => void;
   onMediaPlay: () => void;
   onMediaPause: () => void;
   onMediaNext: () => void;
@@ -13,11 +13,20 @@ interface AudioEngineCallbacks {
   onPlaybackError: (message: string) => void;
 }
 
+/**
+ * Dual-element lossless gapless AudioEngine.
+ * Zero transcoding: streams the original FLAC/source files directly from the Hub.
+ */
 export class AudioEngine {
-  private audio: HTMLAudioElement;
+  private audioA: HTMLAudioElement;
+  private audioB: HTMLAudioElement;
+  private activeSlot: "a" | "b" = "a";
   private config: SarauConfig;
   private callbacks: AudioEngineCallbacks;
   private activeTrack: Track | null = null;
+  private upcomingTrack: Track | null = null;
+  private preloadedTrackId: string | null = null;
+  private repeatMode: RepeatMode = "off";
   private isActiveDevice = false;
   private scrobbledTrackId: string | null = null;
   private nowPlayingSentId: string | null = null;
@@ -30,11 +39,26 @@ export class AudioEngine {
   constructor(config: SarauConfig, callbacks: AudioEngineCallbacks) {
     this.config = config;
     this.callbacks = callbacks;
-    this.audio = new Audio();
-    this.audio.crossOrigin = "anonymous";
-    this.audio.preload = "auto";
-    this.bindAudioEvents();
+    this.audioA = this.createElement();
+    this.audioB = this.createElement();
+    this.bindAudioEvents(this.audioA, "a");
+    this.bindAudioEvents(this.audioB, "b");
     this.bindMediaSession();
+  }
+
+  private get audio(): HTMLAudioElement {
+    return this.activeSlot === "a" ? this.audioA : this.audioB;
+  }
+
+  private get standby(): HTMLAudioElement {
+    return this.activeSlot === "a" ? this.audioB : this.audioA;
+  }
+
+  private createElement(): HTMLAudioElement {
+    const el = new Audio();
+    el.crossOrigin = "anonymous";
+    el.preload = "auto";
+    return el;
   }
 
   private ensureAnalyser(): void {
@@ -48,11 +72,13 @@ export class AudioEngine {
         return;
       }
       const ctx = new Ctor();
-      const source = ctx.createMediaElementSource(this.audio);
       const analyser = ctx.createAnalyser();
       analyser.fftSize = 256;
       analyser.smoothingTimeConstant = 0.82;
-      source.connect(analyser);
+      const srcA = ctx.createMediaElementSource(this.audioA);
+      const srcB = ctx.createMediaElementSource(this.audioB);
+      srcA.connect(analyser);
+      srcB.connect(analyser);
       analyser.connect(ctx.destination);
       this.audioCtx = ctx;
       this.analyser = analyser;
@@ -90,22 +116,74 @@ export class AudioEngine {
     this.config = config;
   }
 
+  syncUpcoming(snapshot: SessionSnapshot): void {
+    this.repeatMode = snapshot.repeat;
+    if (!this.isActiveDevice || snapshot.current_index === null || snapshot.queue.length === 0) {
+      this.upcomingTrack = null;
+      return;
+    }
+    const idx = snapshot.current_index;
+    let next: Track | null = null;
+    if (snapshot.repeat === "one") {
+      next = snapshot.queue[idx] ?? null;
+    } else if (idx + 1 < snapshot.queue.length) {
+      next = snapshot.queue[idx + 1] ?? null;
+    } else if (snapshot.repeat === "all" && snapshot.queue.length > 0) {
+      next = snapshot.queue[0] ?? null;
+    }
+    this.upcomingTrack = next;
+    // If current track is short (< 35s) or already close to ending, preload immediately.
+    if (next && this.activeTrack) {
+      const remaining = (this.activeTrack.duration_ms || this.audio.duration * 1000) - this.currentPositionMs();
+      if (!Number.isFinite(remaining) || remaining <= 25_000) {
+        this.maybePreloadStandby();
+      }
+    }
+  }
+
+  private maybePreloadStandby(): void {
+    const next = this.upcomingTrack;
+    if (!next || !this.isActiveDevice || this.repeatMode === "one") return;
+    if (this.activeTrack?.id === next.id) return;
+    if (this.preloadedTrackId === next.id) return;
+
+    this.preloadedTrackId = next.id;
+    const el = this.standby;
+    el.pause();
+    el.volume = this.audio.volume;
+    el.src = buildStreamUrl(this.config, next.id);
+    el.load();
+  }
+
   applyDirective(directive: DeviceDirective): void {
     switch (directive.action) {
       case "activate": {
         this.isActiveDevice = true;
-        this.audio.volume = Math.max(0, Math.min(1, directive.volume / 100));
+        const vol = Math.max(0, Math.min(1, directive.volume / 100));
+        this.audioA.volume = vol;
+        this.audioB.volume = vol;
+
         const sameTrack = this.activeTrack?.id === directive.track.id;
         this.activeTrack = directive.track;
 
         if (!sameTrack) {
+          // If standby already has this exact track preloaded, swap into it cleanly.
+          if (this.preloadedTrackId === directive.track.id && this.standby.src) {
+            this.audio.pause();
+            this.activeSlot = this.activeSlot === "a" ? "b" : "a";
+            this.preloadedTrackId = null;
+          } else {
+            this.standby.pause();
+            this.audio.src = buildStreamUrl(this.config, directive.track.id);
+            this.audio.load();
+          }
           this.scrobbledTrackId = null;
           this.nowPlayingSentId = null;
-          this.audio.src = buildStreamUrl(this.config, directive.track.id);
-          this.audio.load();
         }
 
-        this.seekSafely(directive.position_ms);
+        if (!sameTrack || Math.abs(this.audio.currentTime * 1000 - directive.position_ms) > 1500) {
+          this.seekSafely(directive.position_ms);
+        }
         this.updateMediaMetadata(directive.track);
 
         if (directive.playing) {
@@ -113,11 +191,13 @@ export class AudioEngine {
           if (this.audioCtx?.state === "suspended") {
             void this.audioCtx.resume().catch(() => undefined);
           }
-          void this.audio.play().catch(() => {
-            this.callbacks.onPlaybackError(
-              "O navegador bloqueou a reprodução automática. Clique em Play para liberar o áudio.",
-            );
-          });
+          if (this.audio.paused) {
+            void this.audio.play().catch(() => {
+              this.callbacks.onPlaybackError(
+                "O navegador bloqueou a reprodução automática. Clique em Play para liberar o áudio.",
+              );
+            });
+          }
           if (this.nowPlayingSentId !== directive.track.id) {
             this.nowPlayingSentId = directive.track.id;
             void scrobbleTrack(this.config, directive.track.id, false);
@@ -133,7 +213,8 @@ export class AudioEngine {
       case "deactivate": {
         this.isActiveDevice = false;
         this.stopHeartbeat();
-        this.audio.pause();
+        this.audioA.pause();
+        this.audioB.pause();
         break;
       }
 
@@ -170,7 +251,9 @@ export class AudioEngine {
       }
 
       case "set_volume": {
-        this.audio.volume = Math.max(0, Math.min(1, directive.volume / 100));
+        const vol = Math.max(0, Math.min(1, directive.volume / 100));
+        this.audioA.volume = vol;
+        this.audioB.volume = vol;
         break;
       }
     }
@@ -193,8 +276,10 @@ export class AudioEngine {
 
   destroy(): void {
     this.stopHeartbeat();
-    this.audio.pause();
-    this.audio.src = "";
+    this.audioA.pause();
+    this.audioA.src = "";
+    this.audioB.pause();
+    this.audioB.src = "";
     if (this.audioCtx) {
       void this.audioCtx.close().catch(() => undefined);
       this.audioCtx = null;
@@ -204,23 +289,24 @@ export class AudioEngine {
   }
 
   private seekSafely(positionMs: number): void {
+    const el = this.audio;
     const targetSec = Math.max(0, positionMs / 1000);
     const apply = () => {
       try {
-        this.audio.currentTime = targetSec;
+        el.currentTime = targetSec;
       } catch {
         // wait for metadata
       }
     };
 
-    if (this.audio.readyState >= 1) {
+    if (el.readyState >= 1) {
       apply();
     } else {
       const onLoaded = () => {
         apply();
-        this.audio.removeEventListener("loadedmetadata", onLoaded);
+        el.removeEventListener("loadedmetadata", onLoaded);
       };
-      this.audio.addEventListener("loadedmetadata", onLoaded);
+      el.addEventListener("loadedmetadata", onLoaded);
     }
   }
 
@@ -232,6 +318,10 @@ export class AudioEngine {
       this.callbacks.onProgress(this.activeTrack.id, posMs);
 
       const durMs = this.activeTrack.duration_ms || this.audio.duration * 1000;
+      if (Number.isFinite(durMs) && durMs > 0 && durMs - posMs <= 25_000) {
+        this.maybePreloadStandby();
+      }
+
       const scrobbleThreshold = Math.min(durMs * 0.5, 240_000);
       if (
         durMs > 10_000 &&
@@ -251,27 +341,50 @@ export class AudioEngine {
     }
   }
 
-  private bindAudioEvents(): void {
-    this.audio.addEventListener("ended", () => {
-      if (this.isActiveDevice) {
-        this.callbacks.onTrackEnded();
+  private bindAudioEvents(el: HTMLAudioElement, slot: "a" | "b"): void {
+    el.addEventListener("ended", () => {
+      if (!this.isActiveDevice || this.activeSlot !== slot) return;
+
+      // Instantaneous gapless handoff when standby already buffered the upcoming track.
+      if (
+        this.upcomingTrack &&
+        this.repeatMode !== "one" &&
+        this.preloadedTrackId === this.upcomingTrack.id &&
+        this.standby.readyState >= 2
+      ) {
+        const nextTrack = this.upcomingTrack;
+        const oldVol = el.volume;
+        this.activeSlot = slot === "a" ? "b" : "a";
+        this.activeTrack = nextTrack;
+        this.preloadedTrackId = null;
+        this.scrobbledTrackId = null;
+        this.nowPlayingSentId = nextTrack.id;
+        this.audio.volume = oldVol;
+        this.audio.currentTime = 0;
+        void this.audio.play().catch(() => undefined);
+        this.updateMediaMetadata(nextTrack);
+        void scrobbleTrack(this.config, nextTrack.id, false);
+        this.callbacks.onTrackEnded(nextTrack.id);
+        return;
       }
+
+      this.callbacks.onTrackEnded();
     });
 
-    this.audio.addEventListener("play", () => {
-      if ("mediaSession" in navigator) {
+    el.addEventListener("play", () => {
+      if (this.activeSlot === slot && "mediaSession" in navigator) {
         navigator.mediaSession.playbackState = "playing";
       }
     });
 
-    this.audio.addEventListener("pause", () => {
-      if ("mediaSession" in navigator) {
+    el.addEventListener("pause", () => {
+      if (this.activeSlot === slot && "mediaSession" in navigator) {
         navigator.mediaSession.playbackState = "paused";
       }
     });
 
-    this.audio.addEventListener("error", () => {
-      if (this.isActiveDevice && this.activeTrack) {
+    el.addEventListener("error", () => {
+      if (this.isActiveDevice && this.activeSlot === slot && this.activeTrack) {
         this.callbacks.onPlaybackError(`Não foi possível carregar "${this.activeTrack.title}".`);
       }
     });

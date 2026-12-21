@@ -26,6 +26,7 @@ pub struct SessionCoordinator {
 struct Inner {
     engine: SessionEngine,
     peers: HashMap<DeviceId, mpsc::UnboundedSender<ServerMessage>>,
+    recorded_track_id: Option<TrackId>,
 }
 
 impl SessionCoordinator {
@@ -35,6 +36,7 @@ impl SessionCoordinator {
             inner: Mutex::new(Inner {
                 engine: SessionEngine::new(initial, now),
                 peers: HashMap::new(),
+                recorded_track_id: None,
             }),
             store,
         }
@@ -111,14 +113,14 @@ impl SessionCoordinator {
 
     pub fn report_progress(&self, device_id: DeviceId, track_id: TrackId, position_ms: u64) {
         let now = now_ms();
-        let (outcome, persisted) = {
+        let (outcome, persisted, auto_record) = {
             let mut inner = self.inner.lock().expect("coordinator mutex poisoned");
             let outcome = inner
                 .engine
                 .apply(
                     SessionCommand::ReportProgress {
-                        device_id,
-                        track_id,
+                        device_id: device_id.clone(),
+                        track_id: track_id.clone(),
                         position_ms,
                     },
                     now,
@@ -127,12 +129,69 @@ impl SessionCoordinator {
             let snapshot = inner.engine.snapshot(now);
             let persisted = inner.engine.persisted(now);
             self.dispatch_locked(&mut inner, &outcome, &snapshot);
-            (outcome, persisted)
+
+            let mut auto_record = None;
+            if let Some(track) = inner.engine.current_track().cloned() {
+                if track.id == track_id
+                    && snapshot.active_device_id.as_deref() == Some(device_id.as_str())
+                {
+                    if position_ms < 5_000
+                        && inner.recorded_track_id.as_deref() == Some(track_id.as_str())
+                    {
+                        inner.recorded_track_id = None;
+                    }
+                    let threshold = if track.duration_ms > 0 {
+                        (track.duration_ms / 2).min(240_000)
+                    } else {
+                        120_000
+                    };
+                    if track.duration_ms > 10_000
+                        && position_ms >= threshold
+                        && inner.recorded_track_id.as_deref() != Some(track_id.as_str())
+                    {
+                        inner.recorded_track_id = Some(track_id);
+                        let dev = snapshot.devices.iter().find(|d| d.id == device_id).cloned();
+                        auto_record = Some((track, position_ms, dev));
+                    }
+                }
+            }
+            (outcome, persisted, auto_record)
         };
 
+        if let Some((track, listened_ms, dev)) = auto_record {
+            if let Err(err) = self
+                .store
+                .record_play(&track, listened_ms, dev.as_ref(), now)
+            {
+                warn!(error = %err, "failed to record auto-tracked play");
+            }
+        }
         if outcome.broadcast_snapshot {
             self.persist(&persisted, now);
         }
+    }
+
+    pub fn tick_sleep_timer(&self) {
+        let now = now_ms();
+        let (outcome, persisted) = {
+            let mut inner = self.inner.lock().expect("coordinator mutex poisoned");
+            let outcome = inner.engine.check_sleep_timer(now);
+            if !outcome.broadcast_snapshot && outcome.directives.is_empty() {
+                return;
+            }
+            let snapshot = inner.engine.snapshot(now);
+            let persisted = inner.engine.persisted(now);
+            self.dispatch_locked(&mut inner, &outcome, &snapshot);
+            (outcome, persisted)
+        };
+        if outcome.broadcast_snapshot {
+            self.persist(&persisted, now);
+        }
+    }
+
+    pub fn radio_seed_if_low(&self) -> Option<(sarau_core::Track, Vec<TrackId>)> {
+        let inner = self.inner.lock().expect("coordinator mutex poisoned");
+        inner.engine.radio_seed_if_low()
     }
 
     pub fn touch_device(&self, device_id: &str) {

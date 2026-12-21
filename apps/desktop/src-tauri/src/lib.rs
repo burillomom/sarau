@@ -1,3 +1,8 @@
+mod island;
+mod media_controls;
+
+use tauri::Manager;
+
 #[tauri::command]
 fn open_external_url(url: String) -> Result<(), String> {
     let trimmed = url.trim();
@@ -34,7 +39,23 @@ fn open_external_url(url: String) -> Result<(), String> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![open_external_url])
+        .manage(island::IslandManager::default())
+        .setup(|app| {
+            let media_state = media_controls::MediaControlsState::new(app.handle());
+            app.manage(media_state);
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            open_external_url,
+            media_controls::update_os_media_metadata,
+            media_controls::update_os_playback_state,
+            island::configure_island,
+            island::set_island_expanded,
+            island::broadcast_island_state,
+            island::get_island_state,
+            island::island_command,
+            island::focus_main_window,
+        ])
         .run(tauri::generate_context!())
         .expect("error while running Sarau desktop application");
 }

@@ -28,6 +28,7 @@ fn sample_track(id: &str) -> Track {
         bit_rate: Some(920),
         bit_depth: None,
         sampling_rate: None,
+        genre: None,
         starred: false,
     }
 }

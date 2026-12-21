@@ -241,48 +241,62 @@ class SarauMediaLibraryCallback(
                     }
 
                     AutoNode.TabHome -> {
-                        val home = container.api.getHome(cfg)
-                        buildList {
-                            val recentGroup = context.getString(R.string.section_recently_played)
-                            home.recent.take(8).forEach { add(albumItem(it, groupTitle = recentGroup)) }
+                        val home = runCatching { container.api.getHome(cfg) }.getOrNull()
+                        if (home != null) {
+                            buildList {
+                                val recentGroup = context.getString(R.string.section_recently_played)
+                                home.recent.take(8).forEach { add(albumItem(it, groupTitle = recentGroup)) }
 
-                            val mixGroup = context.getString(R.string.auto_quick_mixes)
-                            add(
-                                playableMixItem(
-                                    node = AutoNode.PlayMix(kind = "random"),
-                                    title = context.getString(R.string.mix_discovery),
-                                    subtitle = context.getString(R.string.mix_discovery_sub),
-                                    groupTitle = mixGroup,
-                                ),
-                            )
-                            add(
-                                playableMixItem(
-                                    node = AutoNode.PlayMix(kind = "albums"),
-                                    title = context.getString(R.string.mix_albums),
-                                    subtitle = context.getString(R.string.mix_albums_sub),
-                                    groupTitle = mixGroup,
-                                ),
-                            )
+                                val mixGroup = context.getString(R.string.auto_quick_mixes)
+                                add(
+                                    playableMixItem(
+                                        node = AutoNode.PlayMix(kind = "random"),
+                                        title = context.getString(R.string.mix_discovery),
+                                        subtitle = context.getString(R.string.mix_discovery_sub),
+                                        groupTitle = mixGroup,
+                                    ),
+                                )
+                                add(
+                                    playableMixItem(
+                                        node = AutoNode.PlayMix(kind = "albums"),
+                                        title = context.getString(R.string.mix_albums),
+                                        subtitle = context.getString(R.string.mix_albums_sub),
+                                        groupTitle = mixGroup,
+                                    ),
+                                )
 
-                            val newestGroup = context.getString(R.string.section_recently_added)
-                            home.newest.take(8).forEach { add(albumItem(it, groupTitle = newestGroup)) }
+                                val newestGroup = context.getString(R.string.section_recently_added)
+                                home.newest.take(8).forEach { add(albumItem(it, groupTitle = newestGroup)) }
 
-                            val randomGroup = context.getString(R.string.section_random_albums)
-                            home.random.take(8).forEach { add(albumItem(it, groupTitle = randomGroup)) }
+                                val randomGroup = context.getString(R.string.section_random_albums)
+                                home.random.take(8).forEach { add(albumItem(it, groupTitle = randomGroup)) }
 
-                            val frequentGroup = context.getString(R.string.section_most_played)
-                            home.frequent.take(8).forEach { add(albumItem(it, groupTitle = frequentGroup)) }
+                                val frequentGroup = context.getString(R.string.section_most_played)
+                                home.frequent.take(8).forEach { add(albumItem(it, groupTitle = frequentGroup)) }
+                            }
+                        } else {
+                            // Offline fallback for Android Auto when Hub is unreachable.
+                            container.offlineStore.downloadedAlbums().map { albumItem(it.album, groupTitle = "Offline") }
                         }
                     }
 
-                    AutoNode.TabAlbums -> getAlbumsCached().map { albumItem(it) }
+                    AutoNode.TabAlbums -> {
+                        val online = runCatching { getAlbumsCached() }.getOrNull()
+                        if (online != null) {
+                            online.map { albumItem(it) }
+                        } else {
+                            container.offlineStore.downloadedAlbums().map { albumItem(it.album) }
+                        }
+                    }
 
                     AutoNode.TabArtists -> getArtistsCached().map { artistItem(it) }
 
                     AutoNode.TabGenres -> getGenresCached().map { genreItem(it) }
 
                     is AutoNode.Album -> {
-                        val detail = getAlbumDetailCached(node.id)
+                        val detail = runCatching { getAlbumDetailCached(node.id) }.getOrNull()
+                            ?: container.offlineStore.downloadedAlbums().firstOrNull { it.album.id == node.id }
+                            ?: throw IllegalStateException("Album unavailable offline")
                         detail.tracks.mapIndexed { idx, track ->
                             playableAlbumTrackItem(node.id, idx, track)
                         }

@@ -1,10 +1,12 @@
 import { create } from "zustand";
 import type {
   ClientCommand,
+  PartyStatus,
   Playlist,
   RepeatMode,
   ServerMessage,
   SessionSnapshot,
+  SleepTimer,
   Track,
   WeatherCurrentResponse,
 } from "../types/protocol";
@@ -18,6 +20,15 @@ import { AudioEngine } from "../lib/audioEngine";
 import { applyAmbientFromCover } from "../lib/colorExtract";
 import { ConnectClient, type ConnectionState } from "../lib/connect";
 import { applyTint, loadConfig, saveConfig, type AccentTint, type SarauConfig } from "../lib/config";
+import {
+  broadcastIslandState,
+  configureIsland,
+  focusMainWindow,
+  tauriListen,
+  updateOsMediaMetadata,
+  updateOsPlaybackState,
+  type MediaControlEventPayload,
+} from "../lib/tauriBridge";
 
 export type AppView =
   | { name: "home" }
@@ -28,6 +39,7 @@ export type AppView =
   | { name: "playlists" }
   | { name: "playlist"; id: string }
   | { name: "favorites" }
+  | { name: "stats" }
   | { name: "search"; query?: string };
 
 interface SarauState {
@@ -43,6 +55,8 @@ interface SarauState {
   devicePickerOpen: boolean;
   nowPlayingOpen: boolean;
   setupOpen: boolean;
+  partyOpen: boolean;
+  partyStatus: PartyStatus | null;
   errorToast: string | null;
 
   init: () => void;
@@ -55,6 +69,8 @@ interface SarauState {
   setDevicePickerOpen: (open: boolean) => void;
   setNowPlayingOpen: (open: boolean) => void;
   setSetupOpen: (open: boolean) => void;
+  setPartyOpen: (open: boolean) => void;
+  setPartyStatus: (status: PartyStatus | null) => void;
   dismissToast: () => void;
   refreshPlaylists: () => Promise<void>;
   refreshWeather: () => Promise<void>;
@@ -68,6 +84,8 @@ interface SarauState {
   setVolume: (volume: number) => void;
   cycleRepeat: () => void;
   toggleShuffle: () => void;
+  toggleRadio: () => void;
+  setSleepTimer: (timer: SleepTimer | null) => void;
   handoffTo: (deviceId: string) => void;
   toggleStar: (id: string, current: boolean) => Promise<boolean>;
 }
@@ -76,7 +94,11 @@ let connectClient: ConnectClient | null = null;
 let audioEngine: AudioEngine | null = null;
 let clockTimer: number | null = null;
 let lastCoverId: string | null = null;
+let lastOsTrackId: string | null = null;
 let toastTimer: number | null = null;
+let unlistenMedia: (() => void) | null = null;
+let unlistenIsland: (() => void) | null = null;
+let lastIslandPushMs = 0;
 
 function showToast(set: (partial: Partial<SarauState>) => void, message: string): void {
   if (toastTimer !== null) window.clearTimeout(toastTimer);
@@ -98,15 +120,43 @@ function estimatePosition(snapshot: SessionSnapshot): number {
   return Math.min(snapshot.position_ms + elapsed, maxDur);
 }
 
-function syncAmbientAndMeta(config: SarauConfig, snapshot: SessionSnapshot): void {
+function syncAmbientAndMeta(config: SarauConfig, snapshot: SessionSnapshot, posMs: number): void {
   const track =
     snapshot.current_index !== null ? (snapshot.queue[snapshot.current_index] ?? null) : null;
-  audioEngine?.syncRemoteMetadata(track, snapshot.status === "playing");
+  const playing = snapshot.status === "playing";
+  audioEngine?.syncUpcoming(snapshot);
+  audioEngine?.syncRemoteMetadata(track, playing);
   const coverId = track?.cover_art_id ?? null;
+  const coverUrl = buildCoverUrl(config, coverId, 256);
   if (coverId !== lastCoverId) {
     lastCoverId = coverId;
     applyAmbientFromCover(buildCoverUrl(config, coverId, 160));
   }
+  if (track && track.id !== lastOsTrackId) {
+    lastOsTrackId = track.id;
+    updateOsMediaMetadata({
+      title: track.title,
+      artist: track.artist,
+      album: track.album,
+      coverUrl,
+      durationMs: track.duration_ms,
+    });
+  }
+  updateOsPlaybackState(playing, posMs);
+
+  const activeDevice = snapshot.devices.find((d) => d.id === snapshot.active_device_id);
+  broadcastIslandState({
+    title: track?.title ?? "Sarau",
+    artist: track?.artist ?? "",
+    album: track?.album ?? "",
+    coverUrl,
+    deviceName: activeDevice?.name ?? "",
+    playing,
+    hasTrack: Boolean(track),
+    positionMs: posMs,
+    durationMs: track?.duration_ms ?? 0,
+    tint: config.tint,
+  });
 }
 
 export const useSarauStore = create<SarauState>((set, get) => ({
@@ -122,13 +172,64 @@ export const useSarauStore = create<SarauState>((set, get) => ({
   devicePickerOpen: false,
   nowPlayingOpen: false,
   setupOpen: false,
+  partyOpen: false,
+  partyStatus: null,
   errorToast: null,
 
   init: () => {
     if (connectClient) return;
     const config = loadConfig();
     applyTint(config.tint);
+    configureIsland(config.islandPosition, config.islandVisibility);
     set({ config });
+
+    void tauriListen<MediaControlEventPayload>("sarau://media-control", (evt) => {
+      switch (evt.action) {
+        case "play":
+          get().sendCommand({ action: "play" });
+          break;
+        case "pause":
+        case "stop":
+          get().sendCommand({ action: "pause" });
+          break;
+        case "toggle":
+          get().togglePlayPause();
+          break;
+        case "next":
+          get().nextTrack();
+          break;
+        case "previous":
+          get().previousTrack();
+          break;
+        case "seek":
+          if (typeof evt.position_ms === "number") get().seekTo(evt.position_ms);
+          break;
+      }
+    }).then((fn) => {
+      unlistenMedia = fn;
+    });
+
+    void tauriListen<{ action: string; position_ms?: number }>("sarau://island-command", (evt) => {
+      switch (evt.action) {
+        case "toggle_play_pause":
+          get().togglePlayPause();
+          break;
+        case "next":
+          get().nextTrack();
+          break;
+        case "previous":
+          get().previousTrack();
+          break;
+        case "seek":
+          if (typeof evt.position_ms === "number") get().seekTo(evt.position_ms);
+          break;
+        case "focus_main":
+          focusMainWindow();
+          break;
+      }
+    }).then((fn) => {
+      unlistenIsland = fn;
+    });
 
     audioEngine = new AudioEngine(config, {
       onProgress: (trackId, positionMs) => {
@@ -153,11 +254,12 @@ export const useSarauStore = create<SarauState>((set, get) => ({
           if (msg.type === "state" && prev && msg.snapshot.revision < prev.revision) {
             return;
           }
+          const nextPos = estimatePosition(msg.snapshot);
           set({
             snapshot: msg.snapshot,
-            positionMs: estimatePosition(msg.snapshot),
+            positionMs: nextPos,
           });
-          syncAmbientAndMeta(get().config, msg.snapshot);
+          syncAmbientAndMeta(get().config, msg.snapshot, nextPos);
           break;
         }
         case "directive": {
@@ -189,14 +291,36 @@ export const useSarauStore = create<SarauState>((set, get) => ({
       const snap = get().snapshot;
       if (!snap || snap.status !== "playing") return;
       const isMe = snap.active_device_id === get().config.deviceId;
+      let nextPos = estimatePosition(snap);
       if (isMe && audioEngine) {
         const localPos = audioEngine.currentPositionMs();
         if (localPos > 0) {
-          set({ positionMs: localPos });
-          return;
+          nextPos = localPos;
         }
       }
-      set({ positionMs: estimatePosition(snap) });
+      set({ positionMs: nextPos });
+
+      // Update floating island progress bar smoothly (~1 Hz).
+      const now = Date.now();
+      if (now - lastIslandPushMs >= 1000) {
+        lastIslandPushMs = now;
+        const cfg = get().config;
+        const track =
+          snap.current_index !== null ? (snap.queue[snap.current_index] ?? null) : null;
+        const activeDevice = snap.devices.find((d) => d.id === snap.active_device_id);
+        broadcastIslandState({
+          title: track?.title ?? "Sarau",
+          artist: track?.artist ?? "",
+          album: track?.album ?? "",
+          coverUrl: buildCoverUrl(cfg, track?.cover_art_id ?? null, 256),
+          deviceName: activeDevice?.name ?? "",
+          playing: true,
+          hasTrack: Boolean(track),
+          positionMs: nextPos,
+          durationMs: track?.duration_ms ?? 0,
+          tint: cfg.tint,
+        });
+      }
     }, 250);
   },
 
@@ -209,6 +333,10 @@ export const useSarauStore = create<SarauState>((set, get) => ({
       window.clearTimeout(toastTimer);
       toastTimer = null;
     }
+    unlistenMedia?.();
+    unlistenMedia = null;
+    unlistenIsland?.();
+    unlistenIsland = null;
     connectClient?.stop();
     connectClient = null;
     audioEngine?.destroy();
@@ -218,8 +346,10 @@ export const useSarauStore = create<SarauState>((set, get) => ({
   updateConfig: (next) => {
     const saved = saveConfig(next);
     applyTint(saved.tint);
+    configureIsland(saved.islandPosition, saved.islandVisibility);
     set({ config: saved, setupOpen: false, snapshot: null, positionMs: 0 });
     lastCoverId = null;
+    lastOsTrackId = null;
     audioEngine?.updateConfig(saved);
     connectClient?.stop();
 
@@ -227,8 +357,9 @@ export const useSarauStore = create<SarauState>((set, get) => ({
       if (msg.type === "welcome" || msg.type === "state") {
         const prev = get().snapshot;
         if (msg.type === "state" && prev && msg.snapshot.revision < prev.revision) return;
-        set({ snapshot: msg.snapshot, positionMs: estimatePosition(msg.snapshot) });
-        syncAmbientAndMeta(get().config, msg.snapshot);
+        const nextPos = estimatePosition(msg.snapshot);
+        set({ snapshot: msg.snapshot, positionMs: nextPos });
+        syncAmbientAndMeta(get().config, msg.snapshot, nextPos);
       } else if (msg.type === "directive") {
         audioEngine?.applyDirective(msg.directive);
       } else if (msg.type === "error") {
@@ -278,6 +409,8 @@ export const useSarauStore = create<SarauState>((set, get) => ({
   setDevicePickerOpen: (open) => set({ devicePickerOpen: open, queueOpen: false }),
   setNowPlayingOpen: (open) => set({ nowPlayingOpen: open, devicePickerOpen: false }),
   setSetupOpen: (open) => set({ setupOpen: open }),
+  setPartyOpen: (open) => set({ partyOpen: open }),
+  setPartyStatus: (partyStatus) => set({ partyStatus }),
   dismissToast: () => set({ errorToast: null }),
 
   refreshPlaylists: async () => {
@@ -339,6 +472,15 @@ export const useSarauStore = create<SarauState>((set, get) => ({
   toggleShuffle: () => {
     const curr = get().snapshot?.shuffle ?? false;
     get().sendCommand({ action: "set_shuffle", enabled: !curr });
+  },
+
+  toggleRadio: () => {
+    const curr = get().snapshot?.radio_enabled ?? false;
+    get().sendCommand({ action: "set_radio", enabled: !curr });
+  },
+
+  setSleepTimer: (timer) => {
+    get().sendCommand({ action: "set_sleep_timer", timer });
   },
 
   handoffTo: (deviceId) => {

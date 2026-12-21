@@ -12,7 +12,7 @@ exclude = [
 [workspace.package]
 edition = "2021"
 rust-version = "1.82"
-version = "0.4.1"
+version = "0.5.0"
 license = "MIT"
 repository = "https://github.com/burillomom/sarau"
 authors = ["Sarau Contributors <burillomom@users.noreply.github.com>"]
@@ -27,6 +27,7 @@ hex = "0.4"
 hmac = "0.12"
 http = "1.1"
 md5 = "0.7"
+qrcode = { version = "0.15", default-features = false, features = ["svg"] }
 rand = "0.8"
 reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls", "gzip"] }
 rusqlite = { version = "0.32", features = ["bundled"] }

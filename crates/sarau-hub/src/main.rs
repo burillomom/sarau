@@ -2,7 +2,7 @@ use anyhow::{Context, Result};
 use sarau_core::OpenSubsonicClient;
 use sarau_hub::config::HubConfig;
 use sarau_hub::store::SessionStore;
-use sarau_hub::{build_app_state, routes};
+use sarau_hub::{build_app_state, routes, spawn_background_tasks};
 use tokio::net::TcpListener;
 use tracing::info;
 use tracing_subscriber::EnvFilter;
@@ -29,6 +29,7 @@ async fn main() -> Result<()> {
     .context("failed to initialize OpenSubsonic client")?;
 
     let state = build_app_state(&config, store, subsonic)?;
+    spawn_background_tasks(state.clone());
     let app = routes::build_router(state);
 
     let listener = TcpListener::bind(&config.bind_addr)

@@ -9,10 +9,14 @@ import app.sarau.model.ArtistDetail
 import app.sarau.model.Genre
 import app.sarau.model.HealthResponse
 import app.sarau.model.HomeShelf
+import app.sarau.model.ListenBrainzStatus
+import app.sarau.model.ListeningStats
 import app.sarau.model.Lyrics
 import app.sarau.model.MixPlaylist
+import app.sarau.model.PartyStatus
 import app.sarau.model.Playlist
 import app.sarau.model.PlaylistDetail
+import app.sarau.model.QrMatrix
 import app.sarau.model.SearchResults
 import app.sarau.model.StarredItems
 import app.sarau.model.WeatherConfigResponse
@@ -111,6 +115,77 @@ class SarauApi(
 
     suspend fun getCurrentWeather(config: SarauConfig): WeatherCurrentResponse =
         getJson(config, "/api/weather/current")
+
+    suspend fun getStats(config: SarauConfig, range: String = "30d"): ListeningStats {
+        val tzOffsetMin = -java.util.TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 60_000
+        return getJson(config, "/api/stats?range=${enc(range)}&tz_offset_min=$tzOffsetMin")
+    }
+
+    suspend fun getPartyStatus(config: SarauConfig): PartyStatus =
+        getJson(config, "/api/party/status")
+
+    suspend fun startParty(config: SarauConfig): PartyStatus = withContext(Dispatchers.IO) {
+        val req = Request.Builder()
+            .url("${config.hubUrl}/api/party/start")
+            .withAuth(config)
+            .post("".toRequestBody("application/json".toMediaType()))
+            .build()
+        http.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) throw IllegalStateException("Hub retornou ${resp.code}")
+            json.decodeFromString(resp.body?.string().orEmpty())
+        }
+    }
+
+    suspend fun stopParty(config: SarauConfig): PartyStatus = withContext(Dispatchers.IO) {
+        val req = Request.Builder()
+            .url("${config.hubUrl}/api/party/stop")
+            .withAuth(config)
+            .post("".toRequestBody("application/json".toMediaType()))
+            .build()
+        http.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) throw IllegalStateException("Hub retornou ${resp.code}")
+            json.decodeFromString(resp.body?.string().orEmpty())
+        }
+    }
+
+    suspend fun getPartyQrMatrix(config: SarauConfig, url: String): QrMatrix =
+        getJson(config, "/api/party/qr?url=${enc(url)}")
+
+    suspend fun getListenBrainzStatus(config: SarauConfig): ListenBrainzStatus =
+        getJson(config, "/api/listenbrainz/config")
+
+    suspend fun saveListenBrainzConfig(
+        config: SarauConfig,
+        apiUrl: String,
+        token: String,
+    ): ListenBrainzStatus = withContext(Dispatchers.IO) {
+        val cleanUrl = apiUrl.trim().replace("\"", "")
+        val cleanTok = token.trim().replace("\"", "")
+        val body = """{"api_url":"$cleanUrl","token":"$cleanTok","enabled":true}"""
+            .toRequestBody("application/json".toMediaType())
+        val req = Request.Builder()
+            .url("${config.hubUrl}/api/listenbrainz/config")
+            .withAuth(config)
+            .put(body)
+            .build()
+        http.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) throw IllegalStateException("Falha ao validar token (${resp.code})")
+            json.decodeFromString(resp.body?.string().orEmpty())
+        }
+    }
+
+    suspend fun clearListenBrainzConfig(config: SarauConfig): ListenBrainzStatus =
+        withContext(Dispatchers.IO) {
+            val req = Request.Builder()
+                .url("${config.hubUrl}/api/listenbrainz/config")
+                .withAuth(config)
+                .delete()
+                .build()
+            http.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) throw IllegalStateException("Hub retornou ${resp.code}")
+                json.decodeFromString(resp.body?.string().orEmpty())
+            }
+        }
 
     suspend fun searchWeatherCities(
         config: SarauConfig,

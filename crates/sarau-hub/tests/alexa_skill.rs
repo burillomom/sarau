@@ -25,6 +25,7 @@ fn track(id: &str, title: &str) -> Track {
         bit_rate: Some(900),
         bit_depth: None,
         sampling_rate: None,
+        genre: None,
         starred: false,
     }
 }

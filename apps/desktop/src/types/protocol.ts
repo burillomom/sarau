@@ -39,6 +39,7 @@ export interface Track {
   bit_rate: number | null;
   bit_depth?: number | null;
   sampling_rate?: number | null;
+  genre?: string | null;
   starred: boolean;
 }
 
@@ -163,6 +164,13 @@ export interface Lyrics {
 
 export type RepeatMode = "off" | "all" | "one";
 export type PlaybackStatus = "stopped" | "playing" | "paused";
+export type SleepTimerMode = "after_ms" | "end_of_album";
+
+export interface SleepTimer {
+  mode: SleepTimerMode;
+  ends_at_ms?: number | null;
+  target_album_id?: string | null;
+}
 
 export interface SessionSnapshot {
   revision: number;
@@ -176,6 +184,116 @@ export interface SessionSnapshot {
   volume: number;
   shuffle: boolean;
   repeat: RepeatMode;
+  radio_enabled?: boolean;
+  sleep_timer?: SleepTimer | null;
+}
+
+export interface StatAlbum {
+  album_id: string | null;
+  album: string;
+  artist: string;
+  artist_id: string | null;
+  cover_art_id: string | null;
+  plays: number;
+  listened_ms: number;
+}
+
+export interface StatArtist {
+  artist_id: string | null;
+  artist: string;
+  cover_art_id: string | null;
+  plays: number;
+  listened_ms: number;
+}
+
+export interface StatTrack {
+  track_id: string;
+  title: string;
+  artist: string;
+  artist_id: string | null;
+  album: string;
+  album_id: string | null;
+  cover_art_id: string | null;
+  plays: number;
+  listened_ms: number;
+}
+
+export interface StatGenre {
+  genre: string;
+  plays: number;
+  listened_ms: number;
+}
+
+export interface HourBucket {
+  hour: number;
+  plays: number;
+}
+
+export interface StatDevice {
+  device_id: string;
+  device_name: string;
+  device_kind: string;
+  plays: number;
+  listened_ms: number;
+}
+
+export interface RecentPlay {
+  track_id: string;
+  title: string;
+  artist: string;
+  artist_id: string | null;
+  album: string;
+  album_id: string | null;
+  cover_art_id: string | null;
+  device_name: string;
+  played_at_ms: number;
+}
+
+export interface ListeningStats {
+  range: string;
+  total_plays: number;
+  total_listened_ms: number;
+  unique_tracks: number;
+  unique_albums: number;
+  unique_artists: number;
+  peak_hour: number | null;
+  top_albums: StatAlbum[];
+  top_artists: StatArtist[];
+  top_tracks: StatTrack[];
+  top_genres: StatGenre[];
+  by_hour: HourBucket[];
+  by_device: StatDevice[];
+  recent: RecentPlay[];
+}
+
+export interface PartyAddition {
+  guest_name: string;
+  track_id: string;
+  title: string;
+  artist: string;
+  cover_art_id: string | null;
+  added_at_ms: number;
+}
+
+export interface PartyStatus {
+  active: boolean;
+  code: string | null;
+  guest_path: string | null;
+  started_at_ms: number | null;
+  added_count: number;
+  recent_additions: PartyAddition[];
+}
+
+export interface QrMatrix {
+  size: number;
+  rows: string[];
+}
+
+export interface ListenBrainzStatus {
+  configured: boolean;
+  enabled: boolean;
+  api_url: string;
+  username: string | null;
 }
 
 export type ClientCommand =
@@ -200,7 +318,9 @@ export type ClientCommand =
   | { action: "remove_from_queue"; index: number }
   | { action: "move_queue_item"; from: number; to: number }
   | { action: "jump_to_index"; index: number }
-  | { action: "clear_queue" };
+  | { action: "clear_queue" }
+  | { action: "set_radio"; enabled: boolean }
+  | { action: "set_sleep_timer"; timer: SleepTimer | null };
 
 export type ClientMessage =
   | {

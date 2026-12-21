@@ -1,7 +1,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::domain::{
-    DeviceCapabilities, DeviceId, DeviceKind, RepeatMode, SessionSnapshot, Track, TrackId,
+    DeviceCapabilities, DeviceId, DeviceKind, RepeatMode, SessionSnapshot, SleepTimer, Track,
+    TrackId,
 };
 
 pub const PROTOCOL_VERSION: u32 = 1;
@@ -79,6 +80,12 @@ pub enum ClientCommand {
         index: usize,
     },
     ClearQueue,
+    SetRadio {
+        enabled: bool,
+    },
+    SetSleepTimer {
+        timer: Option<SleepTimer>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

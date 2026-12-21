@@ -17,6 +17,15 @@
     min-height: 100dvh;
   }
 
+  html.island-mode,
+  html.island-mode body,
+  html.island-mode #root {
+    background: transparent !important;
+    background-color: transparent !important;
+    overflow: hidden !important;
+    min-height: 100vh;
+  }
+
   button,
   a,
   input,

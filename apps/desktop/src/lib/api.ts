@@ -5,10 +5,14 @@ import type {
   ArtistDetail,
   HealthResponse,
   HomeShelf,
+  ListenBrainzStatus,
+  ListeningStats,
   Lyrics,
   MixPlaylist,
+  PartyStatus,
   Playlist,
   PlaylistDetail,
+  QrMatrix,
   SearchResults,
   StarredItems,
   WeatherConfigResponse,
@@ -121,6 +125,52 @@ export async function clearWeatherConfig(config: SarauConfig): Promise<void> {
 
 export function getCurrentWeather(config: SarauConfig): Promise<WeatherCurrentResponse> {
   return fetchJson<WeatherCurrentResponse>(config, "/api/weather/current");
+}
+
+export function getStats(
+  config: SarauConfig,
+  range: "7d" | "30d" | "year" | "all",
+): Promise<ListeningStats> {
+  const tzOffsetMin = new Date().getTimezoneOffset();
+  const params = new URLSearchParams({ range, tz_offset_min: String(tzOffsetMin) });
+  return fetchJson<ListeningStats>(config, `/api/stats?${params.toString()}`);
+}
+
+export function getListenBrainzConfig(config: SarauConfig): Promise<ListenBrainzStatus> {
+  return fetchJson<ListenBrainzStatus>(config, "/api/listenbrainz/config");
+}
+
+export function saveListenBrainzConfig(
+  config: SarauConfig,
+  payload: { token?: string; api_url?: string; enabled?: boolean },
+): Promise<ListenBrainzStatus> {
+  return fetchJson<ListenBrainzStatus>(config, "/api/listenbrainz/config", {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function clearListenBrainzConfig(config: SarauConfig): Promise<ListenBrainzStatus> {
+  return fetchJson<ListenBrainzStatus>(config, "/api/listenbrainz/config", {
+    method: "DELETE",
+  });
+}
+
+export function getPartyStatus(config: SarauConfig): Promise<PartyStatus> {
+  return fetchJson<PartyStatus>(config, "/api/party/status");
+}
+
+export function startParty(config: SarauConfig): Promise<PartyStatus> {
+  return fetchJson<PartyStatus>(config, "/api/party/start", { method: "POST" });
+}
+
+export function stopParty(config: SarauConfig): Promise<PartyStatus> {
+  return fetchJson<PartyStatus>(config, "/api/party/stop", { method: "POST" });
+}
+
+export function getPartyQrMatrix(config: SarauConfig, url: string): Promise<QrMatrix> {
+  const params = new URLSearchParams({ url });
+  return fetchJson<QrMatrix>(config, `/api/party/qr?${params.toString()}`);
 }
 
 export function getAlbums(

@@ -5,8 +5,8 @@ use rand::SeedableRng;
 use thiserror::Error;
 
 use crate::domain::{
-    DeviceId, DeviceInfo, PersistedSession, PlaybackStatus, RepeatMode, SessionSnapshot, Track,
-    TrackId,
+    DeviceId, DeviceInfo, PersistedSession, PlaybackStatus, RepeatMode, SessionSnapshot,
+    SleepTimer, SleepTimerMode, Track, TrackId,
 };
 use crate::protocol::{ClientCommand, DeviceDirective};
 
@@ -94,6 +94,12 @@ pub enum SessionCommand {
         index: usize,
     },
     ClearQueue,
+    SetRadio {
+        enabled: bool,
+    },
+    SetSleepTimer {
+        timer: Option<SleepTimer>,
+    },
     ReportProgress {
         device_id: DeviceId,
         track_id: TrackId,
@@ -138,6 +144,8 @@ impl From<ClientCommand> for SessionCommand {
             ClientCommand::MoveQueueItem { from, to } => Self::MoveQueueItem { from, to },
             ClientCommand::JumpToIndex { index } => Self::JumpToIndex { index },
             ClientCommand::ClearQueue => Self::ClearQueue,
+            ClientCommand::SetRadio { enabled } => Self::SetRadio { enabled },
+            ClientCommand::SetSleepTimer { timer } => Self::SetSleepTimer { timer },
         }
     }
 }
@@ -159,6 +167,8 @@ pub struct SessionEngine {
     volume: u8,
     shuffle: bool,
     repeat: RepeatMode,
+    radio_enabled: bool,
+    sleep_timer: Option<SleepTimer>,
     revision: u64,
 }
 
@@ -191,6 +201,8 @@ impl SessionEngine {
             volume: persisted.volume.min(100),
             shuffle: persisted.shuffle,
             repeat: persisted.repeat,
+            radio_enabled: persisted.radio_enabled,
+            sleep_timer: None,
             revision: 1,
         }
     }
@@ -222,6 +234,8 @@ impl SessionEngine {
             volume: self.volume,
             shuffle: self.shuffle,
             repeat: self.repeat,
+            radio_enabled: self.radio_enabled,
+            sleep_timer: self.sleep_timer.clone(),
         }
     }
 
@@ -234,7 +248,41 @@ impl SessionEngine {
             repeat: self.repeat,
             shuffle: self.shuffle,
             volume: self.volume,
+            radio_enabled: self.radio_enabled,
         }
+    }
+
+    pub fn check_sleep_timer(&mut self, now_ms: u64) -> SessionOutcome {
+        let expired = self.sleep_timer.as_ref().is_some_and(|t| {
+            t.mode == SleepTimerMode::AfterMs && t.ends_at_ms.is_some_and(|end| now_ms >= end)
+        });
+        if !expired {
+            return SessionOutcome::default();
+        }
+        self.sleep_timer = None;
+        if self.status == PlaybackStatus::Playing {
+            self.pause(now_ms)
+        } else {
+            self.bump_revision(now_ms);
+            SessionOutcome {
+                directives: Vec::new(),
+                broadcast_snapshot: true,
+            }
+        }
+    }
+
+    pub fn radio_seed_if_low(&self) -> Option<(Track, Vec<TrackId>)> {
+        if !self.radio_enabled || self.repeat != RepeatMode::Off || self.queue.is_empty() {
+            return None;
+        }
+        let curr = self.current_index?;
+        let remaining = self.queue.len().saturating_sub(curr + 1);
+        if remaining > 1 {
+            return None;
+        }
+        let seed = self.queue.last()?.clone();
+        let existing_ids = self.queue.iter().map(|t| t.id.clone()).collect();
+        Some((seed, existing_ids))
     }
 
     pub fn online_device_count(&self) -> usize {
@@ -296,6 +344,30 @@ impl SessionEngine {
             SessionCommand::MoveQueueItem { from, to } => self.move_queue_item(from, to, now_ms),
             SessionCommand::JumpToIndex { index } => self.jump_to_index(index, now_ms),
             SessionCommand::ClearQueue => Ok(self.clear_queue(now_ms)),
+            SessionCommand::SetRadio { enabled } => {
+                self.radio_enabled = enabled;
+                self.bump_revision(now_ms);
+                Ok(SessionOutcome {
+                    directives: Vec::new(),
+                    broadcast_snapshot: true,
+                })
+            }
+            SessionCommand::SetSleepTimer { timer } => {
+                let normalized = timer.map(|mut t| {
+                    if t.mode == SleepTimerMode::EndOfAlbum && t.target_album_id.is_none() {
+                        t.target_album_id = self
+                            .current_track()
+                            .and_then(|track| track.album_id.clone());
+                    }
+                    t
+                });
+                self.sleep_timer = normalized;
+                self.bump_revision(now_ms);
+                Ok(SessionOutcome {
+                    directives: Vec::new(),
+                    broadcast_snapshot: true,
+                })
+            }
             SessionCommand::ReportProgress {
                 device_id,
                 track_id,
@@ -603,6 +675,23 @@ impl SessionEngine {
 
         match next_idx {
             Some(idx) => {
+                if auto_advance {
+                    let end_of_album_hit = self.sleep_timer.as_ref().is_some_and(|t| {
+                        t.mode == SleepTimerMode::EndOfAlbum
+                            && t.target_album_id.is_some()
+                            && self.queue.get(idx).and_then(|tr| tr.album_id.as_deref())
+                                != t.target_album_id.as_deref()
+                    });
+                    if end_of_album_hit {
+                        self.sleep_timer = None;
+                        self.current_index = Some(idx);
+                        self.anchor_position_ms = 0;
+                        self.anchor_time_ms = now_ms;
+                        self.status = PlaybackStatus::Paused;
+                        self.bump_revision(now_ms);
+                        return self.activate_current_outcome(false);
+                    }
+                }
                 self.current_index = Some(idx);
                 self.anchor_position_ms = 0;
                 self.anchor_time_ms = now_ms;
@@ -616,6 +705,14 @@ impl SessionEngine {
                 self.activate_current_outcome(keep_playing)
             }
             None => {
+                if auto_advance
+                    && self
+                        .sleep_timer
+                        .as_ref()
+                        .is_some_and(|t| t.mode == SleepTimerMode::EndOfAlbum)
+                {
+                    self.sleep_timer = None;
+                }
                 self.status = PlaybackStatus::Stopped;
                 self.anchor_position_ms = 0;
                 self.anchor_time_ms = now_ms;
@@ -1071,6 +1168,7 @@ mod tests {
             bit_rate: Some(900),
             bit_depth: None,
             sampling_rate: None,
+            genre: Some("Rock".into()),
             starred: false,
         }
     }
@@ -1488,5 +1586,136 @@ mod tests {
         let snap = engine.snapshot(0);
         let ids: Vec<&str> = snap.queue.iter().map(|t| t.id.as_str()).collect();
         assert_eq!(ids, vec!["t1", "t_next", "t2"]);
+    }
+
+    #[test]
+    fn sleep_timer_after_ms_and_end_of_album() {
+        let mut engine = SessionEngine::new(None, 0);
+        engine
+            .apply(SessionCommand::RegisterDevice(make_device("pc", true)), 0)
+            .unwrap();
+
+        let mut t1 = make_track("t1", 60_000);
+        t1.album_id = Some("alb-a".into());
+        let mut t2 = make_track("t2", 60_000);
+        t2.album_id = Some("alb-a".into());
+        let mut t3 = make_track("t3", 60_000);
+        t3.album_id = Some("alb-b".into());
+
+        engine
+            .apply(
+                SessionCommand::SetQueueAndPlay {
+                    tracks: vec![t1, t2, t3],
+                    start_index: 0,
+                    target_device_id: None,
+                },
+                1000,
+            )
+            .unwrap();
+
+        // AfterMs expires and pauses playback.
+        engine
+            .apply(
+                SessionCommand::SetSleepTimer {
+                    timer: Some(SleepTimer {
+                        mode: SleepTimerMode::AfterMs,
+                        ends_at_ms: Some(10_000),
+                        target_album_id: None,
+                    }),
+                },
+                1000,
+            )
+            .unwrap();
+        assert!(!engine.check_sleep_timer(9_999).broadcast_snapshot);
+        assert_eq!(engine.snapshot(9_999).status, PlaybackStatus::Playing);
+        let fired = engine.check_sleep_timer(10_000);
+        assert!(fired.broadcast_snapshot);
+        assert_eq!(engine.snapshot(10_000).status, PlaybackStatus::Paused);
+        assert_eq!(engine.snapshot(10_000).sleep_timer, None);
+
+        // Resume and test EndOfAlbum boundary.
+        engine.apply(SessionCommand::Play, 11_000).unwrap();
+        engine
+            .apply(
+                SessionCommand::SetSleepTimer {
+                    timer: Some(SleepTimer {
+                        mode: SleepTimerMode::EndOfAlbum,
+                        ends_at_ms: None,
+                        target_album_id: None,
+                    }),
+                },
+                11_000,
+            )
+            .unwrap();
+        assert_eq!(
+            engine
+                .snapshot(11_000)
+                .sleep_timer
+                .unwrap()
+                .target_album_id
+                .as_deref(),
+            Some("alb-a")
+        );
+
+        // Same album continues playing.
+        engine
+            .apply(SessionCommand::Next { auto_advance: true }, 60_000)
+            .unwrap();
+        assert_eq!(engine.snapshot(60_000).current_index, Some(1));
+        assert_eq!(engine.snapshot(60_000).status, PlaybackStatus::Playing);
+
+        // Crossing to alb-b pauses and clears timer.
+        engine
+            .apply(SessionCommand::Next { auto_advance: true }, 120_000)
+            .unwrap();
+        let snap = engine.snapshot(120_000);
+        assert_eq!(snap.current_index, Some(2));
+        assert_eq!(snap.status, PlaybackStatus::Paused);
+        assert_eq!(snap.sleep_timer, None);
+    }
+
+    #[test]
+    fn radio_seed_and_legacy_persisted_session_compat() {
+        let legacy_json = r#"{
+            "queue": [],
+            "original_queue": [],
+            "current_index": null,
+            "position_ms": 0,
+            "repeat": "off",
+            "shuffle": false,
+            "volume": 75
+        }"#;
+        let parsed: PersistedSession = serde_json::from_str(legacy_json).unwrap();
+        assert!(!parsed.radio_enabled);
+
+        let mut engine = SessionEngine::new(Some(parsed), 0);
+        engine
+            .apply(SessionCommand::RegisterDevice(make_device("pc", true)), 0)
+            .unwrap();
+        engine
+            .apply(
+                SessionCommand::SetQueueAndPlay {
+                    tracks: vec![
+                        make_track("t1", 60_000),
+                        make_track("t2", 60_000),
+                        make_track("t3", 60_000),
+                    ],
+                    start_index: 0,
+                    target_device_id: None,
+                },
+                0,
+            )
+            .unwrap();
+        engine
+            .apply(SessionCommand::SetRadio { enabled: true }, 0)
+            .unwrap();
+        assert!(engine.radio_seed_if_low().is_none());
+
+        engine
+            .apply(SessionCommand::JumpToIndex { index: 1 }, 0)
+            .unwrap();
+        let (seed, existing) = engine.radio_seed_if_low().unwrap();
+        assert_eq!(seed.id, "t3");
+        assert_eq!(existing.len(), 3);
     }
 }

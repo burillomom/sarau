@@ -14,8 +14,8 @@ use futures_util::future::join_all;
 use futures_util::{SinkExt, StreamExt};
 use rand::seq::SliceRandom;
 use sarau_core::{
-    Album, AlbumDetail, AlbumListKind, Artist, ClientMessage, DeviceInfo, Genre, HomeShelf, Lyrics,
-    MixPlaylist, ServerMessage, SubsonicError, Track, PROTOCOL_VERSION,
+    Album, AlbumDetail, AlbumListKind, Artist, ClientCommand, ClientMessage, DeviceInfo, Genre,
+    HomeShelf, Lyrics, MixPlaylist, ServerMessage, SubsonicError, Track, PROTOCOL_VERSION,
 };
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
@@ -25,6 +25,9 @@ use tower_http::trace::TraceLayer;
 use tracing::{debug, info, warn};
 
 use crate::coordinator::now_ms;
+use crate::listenbrainz::ListenBrainzSaveRequest;
+use crate::party::{qr_matrix, qr_svg, render_guest_html};
+use crate::stats::parse_range;
 use crate::weather::{WeatherConfigResponse, WeatherCurrentResponse, WeatherLocation};
 use crate::AppState;
 
@@ -65,6 +68,23 @@ pub fn build_router(state: AppState) -> Router {
                 .delete(weather_clear_config),
         )
         .route("/api/weather/current", get(weather_current))
+        .route("/api/stats", get(stats_get))
+        .route(
+            "/api/listenbrainz/config",
+            get(listenbrainz_get_config)
+                .put(listenbrainz_save_config)
+                .delete(listenbrainz_clear_config),
+        )
+        .route("/api/party/status", get(party_status))
+        .route("/api/party/start", post(party_start))
+        .route("/api/party/stop", post(party_stop))
+        .route("/api/party/qr", get(party_qr))
+        .route("/party/{code}", get(party_guest_page))
+        .route("/api/party/{code}/state", get(party_guest_state))
+        .route("/api/party/{code}/search", get(party_guest_search))
+        .route("/api/party/{code}/album/{album_id}", get(party_guest_album))
+        .route("/api/party/{code}/queue", post(party_guest_queue))
+        .route("/api/party/{code}/cover/{cover_id}", get(party_guest_cover))
         .route("/api/media/stream/{track_id}", get(media_stream))
         .route("/api/media/cover/{cover_id}", get(media_cover))
         .route("/api/alexa/health", get(alexa_health))
@@ -284,10 +304,30 @@ async fn handle_socket(state: AppState, socket: WebSocket) {
         match frame {
             Ok(Message::Text(text)) => match serde_json::from_str::<ClientMessage>(&text) {
                 Ok(ClientMessage::Command { command }) => {
+                    if matches!(command, ClientCommand::Next { auto_advance: true }) {
+                        let snap = state.coordinator.snapshot();
+                        let on_last = snap
+                            .current_index
+                            .is_some_and(|idx| idx + 1 >= snap.queue.len());
+                        if on_last && state.coordinator.radio_seed_if_low().is_some() {
+                            maybe_refill_radio(&state).await;
+                        }
+                    }
+                    let should_check_radio = matches!(
+                        command,
+                        ClientCommand::Next { .. }
+                            | ClientCommand::SetRadio { enabled: true }
+                            | ClientCommand::JumpToIndex { .. }
+                    );
                     if let Err(err) = state.coordinator.apply_command(command) {
                         let _ = tx.send(ServerMessage::Error {
                             code: "command_rejected".into(),
                             message: err.to_string(),
+                        });
+                    } else if should_check_radio {
+                        let state_clone = state.clone();
+                        tokio::spawn(async move {
+                            maybe_refill_radio(&state_clone).await;
                         });
                     }
                 }
@@ -1299,10 +1339,415 @@ async fn library_scrobble(
         return resp;
     }
     let submission = body.map(|b| b.submission).unwrap_or(true);
+    let snap = state.coordinator.snapshot();
+    let track_opt = snap.queue.iter().find(|t| t.id == id).cloned();
+    let resolved_track = match track_opt {
+        Some(t) => Some(t),
+        None => state.subsonic.get_song(&id).await.ok(),
+    };
+
+    if let Some(track) = resolved_track {
+        if submission {
+            let active_dev = snap
+                .active_device_id
+                .as_deref()
+                .and_then(|aid| snap.devices.iter().find(|d| d.id == aid));
+            let now = now_ms();
+            let listened_ms = if track.duration_ms > 0 {
+                track.duration_ms
+            } else {
+                snap.position_ms
+            };
+            if let Err(err) = state
+                .store
+                .record_play(&track, listened_ms, active_dev, now)
+            {
+                warn!(error = %err, "failed to record play history on scrobble");
+            }
+            state.listenbrainz.spawn_single(track, now / 1000);
+        } else {
+            state.listenbrainz.spawn_playing_now(track);
+        }
+    }
+
     match state.subsonic.scrobble(&id, submission).await {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(err) => map_subsonic_error(err),
     }
+}
+
+async fn maybe_refill_radio(state: &AppState) {
+    let Some((seed, existing_ids)) = state.coordinator.radio_seed_if_low() else {
+        return;
+    };
+    let existing: HashSet<String> = existing_ids.into_iter().collect();
+
+    let mut candidates = state
+        .subsonic
+        .get_similar_songs2(&seed.id, 20)
+        .await
+        .unwrap_or_default();
+    if candidates.len() < 5 {
+        if let Some(genre) = seed.genre.as_deref().filter(|g| !g.trim().is_empty()) {
+            let extra = state
+                .subsonic
+                .get_random_songs_filtered(20, Some(genre), None, None)
+                .await
+                .unwrap_or_default();
+            candidates.extend(extra);
+        }
+    }
+    if candidates.len() < 5 {
+        if let Ok(extra) = state.subsonic.get_random_songs(20).await {
+            candidates.extend(extra);
+        }
+    }
+
+    let mut seen = existing;
+    let mut additions = Vec::new();
+    for track in candidates {
+        if seen.insert(track.id.clone()) {
+            additions.push(track);
+            if additions.len() >= 15 {
+                break;
+            }
+        }
+    }
+
+    if !additions.is_empty() {
+        let count = additions.len();
+        if state
+            .coordinator
+            .apply_command(ClientCommand::AddToQueue { tracks: additions })
+            .is_ok()
+        {
+            info!(seed = %seed.title, added = count, "infinite radio appended tracks");
+        }
+    }
+}
+
+#[derive(Debug, Deserialize, Default)]
+struct StatsQuery {
+    range: Option<String>,
+    tz_offset_min: Option<i32>,
+    token: Option<String>,
+}
+
+async fn stats_get(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<StatsQuery>,
+) -> Response {
+    if let Err(resp) = check_auth(&state, &headers, query.token.as_deref()) {
+        return resp;
+    }
+    let tz = query.tz_offset_min.unwrap_or(0).clamp(-840, 840);
+    let (label, since_ms) = parse_range(query.range.as_deref(), now_ms(), tz);
+    match state.store.query_stats(label, since_ms, tz) {
+        Ok(stats) => Json(stats).into_response(),
+        Err(err) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({ "error": err.to_string() })),
+        )
+            .into_response(),
+    }
+}
+
+async fn listenbrainz_get_config(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(auth): Query<AuthQuery>,
+) -> Response {
+    if let Err(resp) = check_auth(&state, &headers, auth.token.as_deref()) {
+        return resp;
+    }
+    Json(state.listenbrainz.status()).into_response()
+}
+
+async fn listenbrainz_save_config(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(auth): Query<AuthQuery>,
+    Json(req): Json<ListenBrainzSaveRequest>,
+) -> Response {
+    if let Err(resp) = check_auth(&state, &headers, auth.token.as_deref()) {
+        return resp;
+    }
+    match state.listenbrainz.save_config(req).await {
+        Ok(status) => Json(status).into_response(),
+        Err(err) => (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": err.to_string() })),
+        )
+            .into_response(),
+    }
+}
+
+async fn listenbrainz_clear_config(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(auth): Query<AuthQuery>,
+) -> Response {
+    if let Err(resp) = check_auth(&state, &headers, auth.token.as_deref()) {
+        return resp;
+    }
+    match state.listenbrainz.clear_config() {
+        Ok(()) => Json(state.listenbrainz.status()).into_response(),
+        Err(err) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({ "error": err.to_string() })),
+        )
+            .into_response(),
+    }
+}
+
+async fn party_status(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(auth): Query<AuthQuery>,
+) -> Response {
+    if let Err(resp) = check_auth(&state, &headers, auth.token.as_deref()) {
+        return resp;
+    }
+    Json(state.party.status()).into_response()
+}
+
+async fn party_start(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(auth): Query<AuthQuery>,
+) -> Response {
+    if let Err(resp) = check_auth(&state, &headers, auth.token.as_deref()) {
+        return resp;
+    }
+    Json(state.party.start()).into_response()
+}
+
+async fn party_stop(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(auth): Query<AuthQuery>,
+) -> Response {
+    if let Err(resp) = check_auth(&state, &headers, auth.token.as_deref()) {
+        return resp;
+    }
+    Json(state.party.stop()).into_response()
+}
+
+#[derive(Debug, Deserialize)]
+struct QrQuery {
+    url: String,
+    format: Option<String>,
+    token: Option<String>,
+}
+
+async fn party_qr(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<QrQuery>,
+) -> Response {
+    if let Err(resp) = check_auth(&state, &headers, query.token.as_deref()) {
+        return resp;
+    }
+    if query.format.as_deref() == Some("svg") {
+        match qr_svg(&query.url) {
+            Ok(svg) => ([(CONTENT_TYPE, "image/svg+xml; charset=utf-8")], svg).into_response(),
+            Err(err) => (
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({ "error": err.to_string() })),
+            )
+                .into_response(),
+        }
+    } else {
+        match qr_matrix(&query.url) {
+            Ok(matrix) => Json(matrix).into_response(),
+            Err(err) => (
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({ "error": err.to_string() })),
+            )
+                .into_response(),
+        }
+    }
+}
+
+fn verify_party_code(state: &AppState, code: &str) -> Result<(), Response> {
+    if state.party.is_valid_code(code) {
+        Ok(())
+    } else {
+        Err((
+            StatusCode::NOT_FOUND,
+            Json(serde_json::json!({ "error": "party session not active" })),
+        )
+            .into_response())
+    }
+}
+
+async fn party_guest_page(State(state): State<AppState>, Path(code): Path<String>) -> Response {
+    if !state.party.is_valid_code(&code) {
+        return (
+            StatusCode::NOT_FOUND,
+            [(CONTENT_TYPE, "text/html; charset=utf-8")],
+            "<!doctype html><html><body style='background:#0b0b0e;color:#f4f4f6;font-family:sans-serif;text-align:center;padding:60px 20px'><h2>Festa encerrada</h2><p style='color:#9898a6'>Peça ao anfitrião para iniciar um novo Modo Festa no Sarau.</p></body></html>",
+        )
+            .into_response();
+    }
+    (
+        [(CONTENT_TYPE, "text/html; charset=utf-8")],
+        render_guest_html(&code.to_ascii_uppercase()),
+    )
+        .into_response()
+}
+
+async fn party_guest_state(State(state): State<AppState>, Path(code): Path<String>) -> Response {
+    if let Err(resp) = verify_party_code(&state, &code) {
+        return resp;
+    }
+    let snap = state.coordinator.snapshot();
+    let current_track = snap.current_index.and_then(|i| snap.queue.get(i)).cloned();
+    let upcoming: Vec<Track> = match snap.current_index {
+        Some(idx) if idx + 1 < snap.queue.len() => {
+            snap.queue.iter().skip(idx + 1).take(12).cloned().collect()
+        }
+        _ => Vec::new(),
+    };
+    let status = serde_json::to_value(snap.status)
+        .ok()
+        .and_then(|v| v.as_str().map(str::to_owned))
+        .unwrap_or_else(|| "stopped".into());
+    Json(serde_json::json!({
+        "status": status,
+        "current_track": current_track,
+        "upcoming": upcoming,
+    }))
+    .into_response()
+}
+
+#[derive(Debug, Deserialize)]
+struct PartySearchQuery {
+    q: String,
+}
+
+async fn party_guest_search(
+    State(state): State<AppState>,
+    Path(code): Path<String>,
+    Query(query): Query<PartySearchQuery>,
+) -> Response {
+    if let Err(resp) = verify_party_code(&state, &code) {
+        return resp;
+    }
+    let q = query.q.trim();
+    if q.len() < 2 {
+        return Json(serde_json::json!({ "tracks": [], "albums": [] })).into_response();
+    }
+    match state.subsonic.search(q).await {
+        Ok(res) => Json(serde_json::json!({
+            "tracks": res.tracks,
+            "albums": res.albums,
+        }))
+        .into_response(),
+        Err(err) => map_subsonic_error(err),
+    }
+}
+
+async fn party_guest_album(
+    State(state): State<AppState>,
+    Path((code, album_id)): Path<(String, String)>,
+) -> Response {
+    if let Err(resp) = verify_party_code(&state, &code) {
+        return resp;
+    }
+    match state.subsonic.get_album(&album_id).await {
+        Ok(detail) => Json(detail).into_response(),
+        Err(err) => map_subsonic_error(err),
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct PartyQueueRequest {
+    track_id: String,
+    #[serde(default)]
+    guest_name: String,
+}
+
+async fn party_guest_queue(
+    State(state): State<AppState>,
+    Path(code): Path<String>,
+    headers: HeaderMap,
+    Json(req): Json<PartyQueueRequest>,
+) -> Response {
+    if let Err(resp) = verify_party_code(&state, &code) {
+        return resp;
+    }
+    let rate_key = headers
+        .get("x-forwarded-for")
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.split(',').next().unwrap_or(s).trim().to_owned())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| {
+            if req.guest_name.trim().is_empty() {
+                "anon".into()
+            } else {
+                req.guest_name.trim().to_lowercase()
+            }
+        });
+
+    if !state.party.check_rate_limit(&rate_key, now_ms()) {
+        return (
+            StatusCode::TOO_MANY_REQUESTS,
+            Json(serde_json::json!({ "error": "rate limit exceeded" })),
+        )
+            .into_response();
+    }
+
+    let track = match state.subsonic.get_song(&req.track_id).await {
+        Ok(t) => t,
+        Err(err) => return map_subsonic_error(err),
+    };
+
+    if let Err(err) = state.coordinator.apply_command(ClientCommand::AddToQueue {
+        tracks: vec![track.clone()],
+    }) {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": err.to_string() })),
+        )
+            .into_response();
+    }
+
+    state.party.record_addition(&req.guest_name, &track);
+    Json(serde_json::json!({ "ok": true, "track": track })).into_response()
+}
+
+async fn party_guest_cover(
+    State(state): State<AppState>,
+    Path((code, cover_id)): Path<(String, String)>,
+    Query(query): Query<CoverQuery>,
+) -> Response {
+    if let Err(resp) = verify_party_code(&state, &code) {
+        return resp;
+    }
+    let size = query.size.map(|s| s.clamp(64, 600));
+    let upstream = match state.subsonic.cover_art_request(&cover_id, size).await {
+        Ok(resp) => resp,
+        Err(err) => return map_subsonic_error(err),
+    };
+    let status =
+        StatusCode::from_u16(upstream.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
+    let mut resp_headers = HeaderMap::new();
+    if let Some(ct) = upstream.headers().get(CONTENT_TYPE) {
+        resp_headers.insert(CONTENT_TYPE, ct.clone());
+    }
+    if let Some(cl) = upstream.headers().get(CONTENT_LENGTH) {
+        resp_headers.insert(CONTENT_LENGTH, cl.clone());
+    }
+    if status.is_success() {
+        resp_headers.insert(
+            CACHE_CONTROL,
+            HeaderValue::from_static("public, max-age=86400"),
+        );
+    }
+    let body = Body::from_stream(upstream.bytes_stream());
+    (status, resp_headers, body).into_response()
 }
 
 async fn media_stream(
@@ -1848,6 +2293,7 @@ mod tests {
             bit_rate: None,
             bit_depth: None,
             sampling_rate: None,
+            genre: None,
             starred: false,
         }
     }

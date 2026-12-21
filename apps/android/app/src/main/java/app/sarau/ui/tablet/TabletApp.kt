@@ -80,6 +80,12 @@ import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Style
+import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.Celebration
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -140,7 +146,11 @@ import app.sarau.playback.SarauAppContainer
 import app.sarau.ui.components.AudioVisualizerCanvas
 import app.sarau.ui.components.MomentAmbientCorner
 import app.sarau.ui.components.MomentHeroCard
+import app.sarau.ui.components.PartyDialog
 import app.sarau.ui.components.SarauBrandLockup
+import app.sarau.ui.components.SleepTimerDialog
+import app.sarau.ui.components.StatsScreen
+import app.sarau.ui.components.formatSleepTimerBadge
 import app.sarau.ui.components.SarauBrandMark
 import app.sarau.ui.components.VisualizerStyle
 import app.sarau.ui.components.rememberLiveClock
@@ -224,6 +234,7 @@ fun TabletApp(container: SarauAppContainer) {
     var showDevices by remember { mutableStateOf(false) }
     var showQueue by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
+    var showParty by remember { mutableStateOf(false) }
 
     BackHandler(enabled = !showNowPlaying && backStack.size > 1, onBack = popScreen)
 
@@ -345,6 +356,46 @@ fun TabletApp(container: SarauAppContainer) {
 
                 Spacer(Modifier.weight(1f))
 
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .bounceClickable(pressedScale = 0.95f) { pushScreen(PhoneScreen.Stats) }
+                        .padding(horizontal = if (wideSidebar) 14.dp else 0.dp, vertical = 10.dp),
+                    horizontalArrangement = if (wideSidebar) Arrangement.Start else Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        Icons.Rounded.BarChart,
+                        contentDescription = "Resumo",
+                        tint = if (screen == PhoneScreen.Stats) colors.accentStrong else colors.inkMuted,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    if (wideSidebar) {
+                        Spacer(Modifier.width(12.dp))
+                        Text("Resumo", color = if (screen == PhoneScreen.Stats) colors.accentStrong else colors.inkMuted, fontSize = 13.sp, maxLines = 1)
+                    }
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .bounceClickable(pressedScale = 0.95f) { showParty = true }
+                        .padding(horizontal = if (wideSidebar) 14.dp else 0.dp, vertical = 10.dp),
+                    horizontalArrangement = if (wideSidebar) Arrangement.Start else Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        Icons.Rounded.Celebration,
+                        contentDescription = "Modo Festa",
+                        tint = colors.accent,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    if (wideSidebar) {
+                        Spacer(Modifier.width(12.dp))
+                        Text("Modo Festa", color = colors.inkMuted, fontSize = 13.sp, maxLines = 1)
+                    }
+                }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -489,6 +540,12 @@ fun TabletApp(container: SarauAppContainer) {
                             config = config,
                             genreName = currentScreen.name,
                             onOpenAlbum = { pushScreen(PhoneScreen.AlbumView(it)) },
+                        )
+                        PhoneScreen.Stats -> StatsScreen(
+                            container = container,
+                            onOpenAlbum = { pushScreen(PhoneScreen.AlbumView(it)) },
+                            onOpenArtist = { pushScreen(PhoneScreen.ArtistView(it)) },
+                            onBack = popScreen,
                         )
                     }
                 }
@@ -704,6 +761,9 @@ fun TabletApp(container: SarauAppContainer) {
 
         if (showSettings) {
             SettingsSheet(container = container, config = config, onDismiss = { showSettings = false })
+        }
+        if (showParty) {
+            PartyDialog(container = container, onDismiss = { showParty = false })
         }
     }
 }
@@ -1220,11 +1280,22 @@ private fun TabletAlbumDetailView(
     var loading by remember(id) { mutableStateOf(true) }
     var targetGlow by remember(id) { mutableStateOf(colors.accent) }
 
+    val offlineIdx by container.offlineStore.index.collectAsState()
+    val dlProgressMap by container.offlineStore.downloadingAlbums.collectAsState()
+    val isOffline = offlineIdx.albums.containsKey(id)
+    val dlProgress = dlProgressMap[id]
+
     LaunchedEffect(id) {
         loading = true
         runCatching { container.api.getAlbumDetail(config, id) }.onSuccess {
             detail = it
             starred = it.album.starred
+        }.onFailure {
+            val offline = container.offlineStore.downloadedAlbums().firstOrNull { it.album.id == id }
+            if (offline != null) {
+                detail = offline
+                starred = offline.album.starred
+            }
         }
         loading = false
     }
@@ -1335,6 +1406,26 @@ private fun TabletAlbumDetailView(
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(if (starred) Icons.Default.Favorite else Icons.Default.FavoriteBorder, contentDescription = stringResource(R.string.action_favorite_album), tint = if (starred) colors.accent else colors.inkMuted)
+                }
+                Box(
+                    modifier = Modifier
+                        .size(46.dp)
+                        .clip(CircleShape)
+                        .background(if (isOffline) colors.ok.copy(alpha = 0.16f) else colors.surfaceElevated.copy(alpha = 0.78f))
+                        .border(1.dp, if (isOffline) colors.ok.copy(alpha = 0.50f) else colors.border.copy(alpha = 0.45f), CircleShape)
+                        .bounceClickable(pressedScale = 0.90f) {
+                            when {
+                                isOffline -> container.offlineStore.removeAlbum(d.album.id)
+                                dlProgress == null -> container.offlineStore.downloadAlbum(config, d)
+                            }
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    when {
+                        dlProgress != null -> CircularProgressIndicator(progress = { dlProgress }, strokeWidth = 2.5.dp, color = colors.accentStrong, modifier = Modifier.size(22.dp))
+                        isOffline -> Icon(Icons.Rounded.CheckCircle, contentDescription = "Remover offline", tint = colors.ok, modifier = Modifier.size(20.dp))
+                        else -> Icon(Icons.Rounded.Download, contentDescription = "Baixar offline", tint = colors.inkMuted, modifier = Modifier.size(20.dp))
+                    }
                 }
             }
         }
@@ -1755,12 +1846,43 @@ private fun TabletNowPlayingFullscreen(
                             Icon(if (repeat == RepeatMode.ONE) Icons.Default.RepeatOne else Icons.Default.Repeat, contentDescription = null, tint = if (repeat != RepeatMode.OFF) colors.accent else colors.inkMuted)
                         }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    var showSleepDialog by remember { mutableStateOf(false) }
+                    var nowClockMs by remember { mutableStateOf(System.currentTimeMillis()) }
+                    val currentSnap by container.snapshot.collectAsState()
+                    val sleepTimer = currentSnap?.sleepTimer
+                    val radioOn = currentSnap?.radioEnabled == true
+                    LaunchedEffect(sleepTimer) {
+                        if (sleepTimer?.endsAtMs != null) {
+                            while (true) {
+                                nowClockMs = System.currentTimeMillis()
+                                kotlinx.coroutines.delay(1000)
+                            }
+                        }
+                    }
+                    val sleepBadge = formatSleepTimerBadge(sleepTimer, nowClockMs)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         TextButton(onClick = onOpenDevices) {
                             Icon(Icons.Default.Cast, contentDescription = null, tint = colors.accent, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
                             Text(activeDeviceName, color = colors.inkMuted)
                         }
+                        IconButton(onClick = { container.toggleRadio() }) {
+                            Icon(Icons.Rounded.Radio, contentDescription = "Rádio infinita", tint = if (radioOn) colors.accentStrong else colors.inkMuted, modifier = Modifier.size(19.dp))
+                        }
+                        TextButton(onClick = { showSleepDialog = true }) {
+                            Icon(Icons.Rounded.Bedtime, contentDescription = "Sleep Timer", tint = if (sleepTimer != null) colors.accentStrong else colors.inkMuted, modifier = Modifier.size(18.dp))
+                            if (sleepBadge != null) {
+                                Spacer(Modifier.width(4.dp))
+                                Text(sleepBadge, color = colors.accentStrong, fontSize = 11.sp)
+                            }
+                        }
+                    }
+                    if (showSleepDialog) {
+                        SleepTimerDialog(
+                            current = sleepTimer,
+                            onSelect = { container.setSleepTimer(it) },
+                            onDismiss = { showSleepDialog = false },
+                        )
                     }
                 }
 

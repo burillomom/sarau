@@ -17,6 +17,7 @@ futures-util.workspace = true
 hex.workspace = true
 hmac.workspace = true
 http.workspace = true
+qrcode.workspace = true
 rand.workspace = true
 reqwest.workspace = true
 rusqlite.workspace = true

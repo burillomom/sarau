@@ -8,8 +8,10 @@ import {
   ListMusic,
   Maximize2,
   MonitorSpeaker,
+  PartyPopper,
   Pause,
   Play,
+  Radio,
   Repeat,
   Repeat1,
   Shuffle,
@@ -26,6 +28,7 @@ import { formatDuration } from "../lib/format";
 import { useSarauStore } from "../store/useSarauStore";
 import { Artwork } from "./Artwork";
 import { ScrubSlider } from "./ScrubSlider";
+import { SleepTimerButton } from "./SleepTimerPopover";
 
 function ActiveDeviceIcon({ kind }: { kind: DeviceKind | undefined }) {
   switch (kind) {
@@ -55,6 +58,8 @@ export function PlayerBar() {
   const setQueueOpen = useSarauStore((s) => s.setQueueOpen);
   const setDevicePickerOpen = useSarauStore((s) => s.setDevicePickerOpen);
   const setNowPlayingOpen = useSarauStore((s) => s.setNowPlayingOpen);
+  const setPartyOpen = useSarauStore((s) => s.setPartyOpen);
+  const partyStatus = useSarauStore((s) => s.partyStatus);
   const togglePlayPause = useSarauStore((s) => s.togglePlayPause);
   const nextTrack = useSarauStore((s) => s.nextTrack);
   const previousTrack = useSarauStore((s) => s.previousTrack);
@@ -62,6 +67,7 @@ export function PlayerBar() {
   const setVolume = useSarauStore((s) => s.setVolume);
   const cycleRepeat = useSarauStore((s) => s.cycleRepeat);
   const toggleShuffle = useSarauStore((s) => s.toggleShuffle);
+  const toggleRadio = useSarauStore((s) => s.toggleRadio);
   const handoffTo = useSarauStore((s) => s.handoffTo);
   const toggleStar = useSarauStore((s) => s.toggleStar);
   const navigate = useSarauStore((s) => s.navigate);
@@ -307,7 +313,37 @@ export function PlayerBar() {
         </div>
 
         {/* Right controls */}
-        <div className="hidden items-center justify-end gap-2 md:flex">
+        <div className="hidden items-center justify-end gap-1.5 md:flex">
+          <button
+            type="button"
+            onClick={toggleRadio}
+            aria-label="Rádio infinita"
+            title={snapshot?.radio_enabled ? "Rádio infinita ativa" : "Ativar rádio infinita"}
+            className={`btn-press rounded-lg p-2 ${
+              snapshot?.radio_enabled
+                ? "bg-accent-soft text-accent-strong"
+                : "text-ink-muted hover:bg-surface-hover hover:text-ink"
+            }`}
+          >
+            <Radio className="h-4 w-4" />
+          </button>
+
+          <SleepTimerButton />
+
+          <button
+            type="button"
+            onClick={() => setPartyOpen(true)}
+            aria-label="Modo Festa"
+            title="Modo Festa (QR Code)"
+            className={`btn-press rounded-lg p-2 ${
+              partyStatus?.active
+                ? "bg-accent-soft text-accent-strong"
+                : "text-ink-muted hover:bg-surface-hover hover:text-ink"
+            }`}
+          >
+            <PartyPopper className="h-4 w-4" />
+          </button>
+
           <button
             type="button"
             onClick={() => setQueueOpen(!queueOpen)}

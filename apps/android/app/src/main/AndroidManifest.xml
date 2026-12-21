@@ -73,5 +73,21 @@
             android:name=".playback.SarauArtworkProvider"
             android:authorities="${applicationId}.artwork"
             android:exported="true" />
+
+        <receiver
+            android:name=".widget.SarauWidgetProvider"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="app.sarau.widget.TOGGLE" />
+                <action android:name="app.sarau.widget.NEXT" />
+                <action android:name="app.sarau.widget.PREV" />
+                <action android:name="app.sarau.widget.SWITCH_DEVICE" />
+                <action android:name="app.sarau.widget.REFRESH" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/sarau_widget_info" />
+        </receiver>
     </application>
 </manifest>

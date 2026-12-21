@@ -1,10 +1,12 @@
 import { LayoutGroup, motion } from "motion/react";
 import {
+  BarChart3,
   Disc3,
   Heart,
   Home,
   ListMusic,
   Mic2,
+  PartyPopper,
   Search,
   Settings,
   Wifi,
@@ -21,6 +23,7 @@ const NAV_ITEMS: Array<{ id: AppView["name"]; label: string; icon: typeof Home }
   { id: "artists", label: "Artistas", icon: Mic2 },
   { id: "playlists", label: "Playlists", icon: ListMusic },
   { id: "favorites", label: "Favoritos", icon: Heart },
+  { id: "stats", label: "Resumo", icon: BarChart3 },
 ];
 
 export function Sidebar() {
@@ -30,6 +33,8 @@ export function Sidebar() {
   const connection = useSarauStore((s) => s.connection);
   const navigate = useSarauStore((s) => s.navigate);
   const setSetupOpen = useSarauStore((s) => s.setSetupOpen);
+  const setPartyOpen = useSarauStore((s) => s.setPartyOpen);
+  const partyStatus = useSarauStore((s) => s.partyStatus);
 
   const navLabels: Record<string, string> = {
     home: t.navHome,
@@ -38,6 +43,7 @@ export function Sidebar() {
     artists: t.navArtists,
     playlists: t.navPlaylists,
     favorites: t.navFavorites,
+    stats: "Resumo",
   };
 
   const isNavActive = (id: AppView["name"]) => {
@@ -132,7 +138,25 @@ export function Sidebar() {
         </div>
       </div>
 
-      <div className="mt-auto border-t border-border-subtle p-3">
+      <div className="mt-auto flex flex-col gap-1 border-t border-border-subtle p-3">
+        <button
+          type="button"
+          onClick={() => setPartyOpen(true)}
+          className={`btn-press flex w-full items-center justify-between rounded-lg px-3 py-2 text-sm font-medium ${
+            partyStatus?.active
+              ? "bg-accent-soft text-accent-strong"
+              : "text-ink-muted hover:bg-surface-hover hover:text-ink"
+          }`}
+        >
+          <span className="flex items-center gap-2.5">
+            <PartyPopper className="h-4 w-4 shrink-0 text-accent" />
+            <span className="truncate">Modo Festa</span>
+          </span>
+          {partyStatus?.active && (
+            <span className="h-2 w-2 rounded-full bg-ok" aria-label="Ativo" />
+          )}
+        </button>
+
         <button
           type="button"
           onClick={() => setSetupOpen(true)}

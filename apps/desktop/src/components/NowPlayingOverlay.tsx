@@ -5,8 +5,10 @@ import {
   Disc3,
   FileText,
   MonitorSpeaker,
+  PartyPopper,
   Pause,
   Play,
+  Radio,
   Repeat,
   Repeat1,
   Shuffle,
@@ -23,6 +25,7 @@ import { useSarauStore } from "../store/useSarauStore";
 import { Artwork } from "./Artwork";
 import { AudioVisualizerCanvas, type VisualizerStyle } from "./AudioVisualizerCanvas";
 import { ScrubSlider } from "./ScrubSlider";
+import { SleepTimerButton } from "./SleepTimerPopover";
 
 export function NowPlayingOverlay() {
   const t = useStrings();
@@ -38,6 +41,9 @@ export function NowPlayingOverlay() {
   const seekTo = useSarauStore((s) => s.seekTo);
   const cycleRepeat = useSarauStore((s) => s.cycleRepeat);
   const toggleShuffle = useSarauStore((s) => s.toggleShuffle);
+  const toggleRadio = useSarauStore((s) => s.toggleRadio);
+  const setPartyOpen = useSarauStore((s) => s.setPartyOpen);
+  const partyStatus = useSarauStore((s) => s.partyStatus);
   const setDevicePickerOpen = useSarauStore((s) => s.setDevicePickerOpen);
   const navigate = useSarauStore((s) => s.navigate);
 
@@ -578,6 +584,36 @@ export function NowPlayingOverlay() {
                 ) : (
                   <Repeat className="h-5 w-5" />
                 )}
+              </button>
+            </div>
+
+            <div className="flex items-center justify-center gap-3">
+              <button
+                type="button"
+                onClick={toggleRadio}
+                aria-label="Rádio infinita"
+                className={`btn-press flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium ${
+                  snapshot?.radio_enabled
+                    ? "bg-accent-soft text-accent-strong"
+                    : "text-ink-muted hover:bg-surface-hover hover:text-ink"
+                }`}
+              >
+                <Radio className="h-3.5 w-3.5" />
+                <span>Rádio infinita</span>
+              </button>
+              <SleepTimerButton />
+              <button
+                type="button"
+                onClick={() => setPartyOpen(true)}
+                aria-label="Modo Festa"
+                className={`btn-press flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium ${
+                  partyStatus?.active
+                    ? "bg-accent-soft text-accent-strong"
+                    : "text-ink-muted hover:bg-surface-hover hover:text-ink"
+                }`}
+              >
+                <PartyPopper className="h-3.5 w-3.5" />
+                <span>Festa</span>
               </button>
             </div>
           </div>

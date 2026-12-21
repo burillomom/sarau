@@ -18,6 +18,9 @@ export const ACCENT_TINTS: Array<{ id: AccentTint; label: string; swatchClass: s
   { id: "dynamic", label: "Capa", swatchClass: "swatch-dynamic" },
 ];
 
+export type IslandPosition = "off" | "top-center" | "top-left" | "top-right";
+export type IslandVisibility = "playing" | "always";
+
 export interface SarauConfig {
   hubUrl: string;
   deviceId: string;
@@ -27,6 +30,8 @@ export interface SarauConfig {
   tint: AccentTint;
   locale: AppLocale;
   showMomentCard: boolean;
+  islandPosition: IslandPosition;
+  islandVisibility: IslandVisibility;
 }
 
 export function applyTint(tint: AccentTint): void {
@@ -93,6 +98,8 @@ export function loadConfig(): SarauConfig {
     tint: "brass",
     locale: "auto",
     showMomentCard: true,
+    islandPosition: "top-center",
+    islandVisibility: "playing",
   };
 
   try {
@@ -104,9 +111,19 @@ export function loadConfig(): SarauConfig {
     const parsed = JSON.parse(raw) as Partial<SarauConfig>;
     const validTints: AccentTint[] = ["brass", "emerald", "terracotta", "indigo", "berry", "dynamic"];
     const validLocales: AppLocale[] = ["auto", "en", "pt-BR", "es"];
+    const validIslandPos: IslandPosition[] = ["off", "top-center", "top-left", "top-right"];
+    const validIslandVis: IslandVisibility[] = ["playing", "always"];
     const tint = parsed.tint && validTints.includes(parsed.tint) ? parsed.tint : defaults.tint;
     const locale =
       parsed.locale && validLocales.includes(parsed.locale) ? parsed.locale : defaults.locale;
+    const islandPosition =
+      parsed.islandPosition && validIslandPos.includes(parsed.islandPosition)
+        ? parsed.islandPosition
+        : defaults.islandPosition;
+    const islandVisibility =
+      parsed.islandVisibility && validIslandVis.includes(parsed.islandVisibility)
+        ? parsed.islandVisibility
+        : defaults.islandVisibility;
     return {
       hubUrl: parsed.hubUrl ? normalizeHubUrl(parsed.hubUrl) : defaults.hubUrl,
       deviceId: parsed.deviceId || defaults.deviceId,
@@ -119,6 +136,8 @@ export function loadConfig(): SarauConfig {
         typeof parsed.showMomentCard === "boolean"
           ? parsed.showMomentCard
           : defaults.showMomentCard,
+      islandPosition,
+      islandVisibility,
     };
   } catch {
     return defaults;

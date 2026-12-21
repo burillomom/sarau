@@ -62,6 +62,8 @@ pub struct Track {
     pub bit_depth: Option<u32>,
     #[serde(default)]
     pub sampling_rate: Option<u32>,
+    #[serde(default)]
+    pub genre: Option<String>,
     pub starred: bool,
 }
 
@@ -191,6 +193,22 @@ pub enum PlaybackStatus {
     Paused,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SleepTimerMode {
+    AfterMs,
+    EndOfAlbum,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SleepTimer {
+    pub mode: SleepTimerMode,
+    #[serde(default)]
+    pub ends_at_ms: Option<u64>,
+    #[serde(default)]
+    pub target_album_id: Option<AlbumId>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PersistedSession {
     pub queue: Vec<Track>,
@@ -200,6 +218,8 @@ pub struct PersistedSession {
     pub repeat: RepeatMode,
     pub shuffle: bool,
     pub volume: u8,
+    #[serde(default)]
+    pub radio_enabled: bool,
 }
 
 impl Default for PersistedSession {
@@ -212,6 +232,7 @@ impl Default for PersistedSession {
             repeat: RepeatMode::Off,
             shuffle: false,
             volume: 80,
+            radio_enabled: false,
         }
     }
 }
@@ -229,4 +250,8 @@ pub struct SessionSnapshot {
     pub volume: u8,
     pub shuffle: bool,
     pub repeat: RepeatMode,
+    #[serde(default)]
+    pub radio_enabled: bool,
+    #[serde(default)]
+    pub sleep_timer: Option<SleepTimer>,
 }

@@ -28,6 +28,8 @@ data class SarauConfig(
     val authToken: String,
     val tint: AccentTint,
     val showMomentCard: Boolean = true,
+    val autoCacheEnabled: Boolean = true,
+    val maxCacheGb: Int = 2,
 )
 
 class SarauConfigStore(context: Context) {
@@ -64,6 +66,8 @@ class SarauConfigStore(context: Context) {
             authToken = prefs.getString(KEY_AUTH_TOKEN, "") ?: "",
             tint = AccentTint.fromId(prefs.getString(KEY_TINT, AccentTint.DYNAMIC.id)),
             showMomentCard = prefs.getBoolean(KEY_SHOW_MOMENT, true),
+            autoCacheEnabled = prefs.getBoolean(KEY_AUTO_CACHE, true),
+            maxCacheGb = prefs.getInt(KEY_MAX_CACHE_GB, 2).coerceIn(1, 20),
         )
     }
 
@@ -80,6 +84,8 @@ class SarauConfigStore(context: Context) {
             .putString(KEY_AUTH_TOKEN, clean.authToken)
             .putString(KEY_TINT, clean.tint.id)
             .putBoolean(KEY_SHOW_MOMENT, clean.showMomentCard)
+            .putBoolean(KEY_AUTO_CACHE, clean.autoCacheEnabled)
+            .putInt(KEY_MAX_CACHE_GB, clean.maxCacheGb.coerceIn(1, 20))
             .apply()
         return clean
     }
@@ -92,5 +98,7 @@ class SarauConfigStore(context: Context) {
         private const val KEY_AUTH_TOKEN = "auth_token"
         private const val KEY_TINT = "tint"
         private const val KEY_SHOW_MOMENT = "show_moment_card"
+        private const val KEY_AUTO_CACHE = "auto_cache_enabled"
+        private const val KEY_MAX_CACHE_GB = "max_cache_gb"
     }
 }

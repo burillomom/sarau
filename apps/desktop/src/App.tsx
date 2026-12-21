@@ -1,11 +1,12 @@
 import { useEffect } from "react";
 import { AnimatePresence, LayoutGroup, MotionConfig, motion } from "motion/react";
-import { AlertCircle, Disc3, Heart, Home, MonitorSpeaker, Search, Settings, X } from "lucide-react";
+import { AlertCircle, BarChart3, Disc3, Heart, Home, MonitorSpeaker, PartyPopper, Search, Settings, X } from "lucide-react";
 import { useSarauStore } from "./store/useSarauStore";
 import { useStrings } from "./lib/i18n";
 import { BrandMark, BrandWordmark } from "./components/BrandMark";
 import { DevicePicker } from "./components/DevicePicker";
 import { NowPlayingOverlay } from "./components/NowPlayingOverlay";
+import { PartyModal } from "./components/PartyModal";
 import { PlayerBar } from "./components/PlayerBar";
 import { QueueDrawer } from "./components/QueueDrawer";
 import { SetupModal } from "./components/SetupModal";
@@ -19,6 +20,7 @@ import { HomeView } from "./views/HomeView";
 import { PlaylistDetailView } from "./views/PlaylistDetailView";
 import { PlaylistsView } from "./views/PlaylistsView";
 import { SearchView } from "./views/SearchView";
+import { StatsView } from "./views/StatsView";
 
 export function App() {
   const t = useStrings();
@@ -34,6 +36,7 @@ export function App() {
   const setDevicePickerOpen = useSarauStore((s) => s.setDevicePickerOpen);
   const setNowPlayingOpen = useSarauStore((s) => s.setNowPlayingOpen);
   const setSetupOpen = useSarauStore((s) => s.setSetupOpen);
+  const setPartyOpen = useSarauStore((s) => s.setPartyOpen);
   const devicePickerOpen = useSarauStore((s) => s.devicePickerOpen);
   const errorToast = useSarauStore((s) => s.errorToast);
   const dismissToast = useSarauStore((s) => s.dismissToast);
@@ -116,6 +119,8 @@ export function App() {
         return <PlaylistDetailView id={view.id} />;
       case "favorites":
         return <FavoritesView />;
+      case "stats":
+        return <StatsView />;
       case "search":
         return <SearchView initialQuery={view.query} />;
     }
@@ -135,6 +140,22 @@ export function App() {
                 <BrandWordmark height={16} />
               </div>
               <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => navigate({ name: "stats" })}
+                  aria-label="Resumo"
+                  className="btn-press rounded-lg p-2 text-ink-muted hover:bg-surface-hover hover:text-ink"
+                >
+                  <BarChart3 className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPartyOpen(true)}
+                  aria-label="Modo Festa"
+                  className="btn-press rounded-lg p-2 text-ink-muted hover:bg-surface-hover hover:text-ink"
+                >
+                  <PartyPopper className="h-4 w-4" />
+                </button>
                 <button
                   type="button"
                   onClick={() => setDevicePickerOpen(!devicePickerOpen)}
@@ -213,6 +234,7 @@ export function App() {
         <QueueDrawer />
         <DevicePicker />
         <NowPlayingOverlay />
+        <PartyModal />
         <SetupModal />
 
         <AnimatePresence>

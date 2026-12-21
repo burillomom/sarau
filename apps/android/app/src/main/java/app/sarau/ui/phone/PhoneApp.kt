@@ -99,6 +99,13 @@ import androidx.compose.material.icons.filled.Speaker
 import androidx.compose.material.icons.filled.Style
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material.icons.filled.ViewModule
+import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.Celebration
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -169,6 +176,7 @@ import app.sarau.model.DeviceInfo
 import app.sarau.model.DeviceKind
 import app.sarau.model.Genre
 import app.sarau.model.HomeShelf
+import app.sarau.model.ListenBrainzStatus
 import app.sarau.model.Lyrics
 import app.sarau.model.PlaybackStatus
 import app.sarau.model.PlaylistDetail
@@ -179,7 +187,11 @@ import app.sarau.model.Track
 import app.sarau.model.WeatherLocation
 import app.sarau.playback.SarauAppContainer
 import app.sarau.ui.components.MomentHeroCard
+import app.sarau.ui.components.PartyDialog
 import app.sarau.ui.components.SarauBrandLockup
+import app.sarau.ui.components.SleepTimerDialog
+import app.sarau.ui.components.StatsScreen
+import app.sarau.ui.components.formatSleepTimerBadge
 import app.sarau.ui.components.rememberLiveClock
 import app.sarau.ui.theme.DynamicTintExtractor
 import app.sarau.ui.theme.LocalSarauColors
@@ -201,6 +213,7 @@ sealed class PhoneScreen {
     data object Artists : PhoneScreen()
     data object Genres : PhoneScreen()
     data object Search : PhoneScreen()
+    data object Stats : PhoneScreen()
     data class AlbumView(val id: String) : PhoneScreen()
     data class ArtistView(val id: String) : PhoneScreen()
     data class GenreView(val name: String) : PhoneScreen()
@@ -355,6 +368,7 @@ fun PhoneApp(container: SarauAppContainer) {
     var showDevices by remember { mutableStateOf(false) }
     var showQueue by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
+    var showParty by remember { mutableStateOf(false) }
 
     BackHandler(enabled = !showNowPlaying && backStack.size > 1, onBack = popScreen)
 
@@ -462,6 +476,14 @@ fun PhoneApp(container: SarauAppContainer) {
                     topInset = topHeaderPadding,
                     onOpenAlbum = { pushScreen(PhoneScreen.AlbumView(it)) },
                 )
+                PhoneScreen.Stats -> Box(modifier = Modifier.padding(top = topHeaderPadding)) {
+                    StatsScreen(
+                        container = container,
+                        onOpenAlbum = { pushScreen(PhoneScreen.AlbumView(it)) },
+                        onOpenArtist = { pushScreen(PhoneScreen.ArtistView(it)) },
+                        onBack = { popScreen() },
+                    )
+                }
             }
         }
 
@@ -520,7 +542,23 @@ fun PhoneApp(container: SarauAppContainer) {
                 }
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                TopHeaderGlassButton(onClick = { pushScreen(PhoneScreen.Stats) }) {
+                    Icon(
+                        Icons.Rounded.BarChart,
+                        contentDescription = "Resumo",
+                        tint = colors.ink,
+                        modifier = Modifier.size(19.dp),
+                    )
+                }
+                TopHeaderGlassButton(onClick = { showParty = true }) {
+                    Icon(
+                        Icons.Rounded.Celebration,
+                        contentDescription = "Modo Festa",
+                        tint = colors.ink,
+                        modifier = Modifier.size(19.dp),
+                    )
+                }
                 TopHeaderGlassButton(
                     highlighted = isPlayingElsewhere,
                     onClick = { showDevices = true },
@@ -922,6 +960,13 @@ fun PhoneApp(container: SarauAppContainer) {
             container = container,
             config = config,
             onDismiss = { showSettings = false },
+        )
+    }
+
+    if (showParty) {
+        PartyDialog(
+            container = container,
+            onDismiss = { showParty = false },
         )
     }
 }
@@ -2322,8 +2367,20 @@ private fun AlbumDetailScreen(
                 detail = it
                 starred = it.album.starred
             }
+            .onFailure {
+                val offline = container.offlineStore.downloadedAlbums().firstOrNull { it.album.id == id }
+                if (offline != null) {
+                    detail = offline
+                    starred = offline.album.starred
+                }
+            }
         loading = false
     }
+
+    val offlineIdx by container.offlineStore.index.collectAsState()
+    val dlProgressMap by container.offlineStore.downloadingAlbums.collectAsState()
+    val isOffline = offlineIdx.albums.containsKey(id)
+    val dlProgress = dlProgressMap[id]
 
     LaunchedEffect(detail?.album?.coverArtId) {
         val coverId = detail?.album?.coverArtId ?: return@LaunchedEffect
@@ -2533,6 +2590,49 @@ private fun AlbumDetailScreen(
                                 inactiveTint = colors.inkMuted,
                                 modifier = Modifier.size(22.dp),
                             )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(46.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (isOffline) colors.ok.copy(alpha = 0.16f)
+                                    else colors.surfaceElevated.copy(alpha = 0.78f),
+                                )
+                                .border(
+                                    1.dp,
+                                    if (isOffline) colors.ok.copy(alpha = 0.50f)
+                                    else colors.border.copy(alpha = 0.45f),
+                                    CircleShape,
+                                )
+                                .bounceClickable(pressedScale = 0.90f, haptic = true) {
+                                    when {
+                                        isOffline -> container.offlineStore.removeAlbum(d.album.id)
+                                        dlProgress == null -> container.offlineStore.downloadAlbum(config, d)
+                                    }
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            when {
+                                dlProgress != null -> CircularProgressIndicator(
+                                    progress = { dlProgress },
+                                    strokeWidth = 2.5.dp,
+                                    color = colors.accentStrong,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                                isOffline -> Icon(
+                                    Icons.Rounded.CheckCircle,
+                                    contentDescription = "Remover offline",
+                                    tint = colors.ok,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                                else -> Icon(
+                                    Icons.Rounded.Download,
+                                    contentDescription = "Baixar offline",
+                                    tint = colors.inkMuted,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
                         }
                     }
                     Spacer(Modifier.height(6.dp))
@@ -3395,6 +3495,20 @@ private fun NowPlayingFullScreen(
                 }
 
                 Spacer(Modifier.height(8.dp))
+                var showSleepDialog by remember { mutableStateOf(false) }
+                var nowClockMs by remember { mutableStateOf(System.currentTimeMillis()) }
+                val currentSnap by container.snapshot.collectAsState()
+                val sleepTimer = currentSnap?.sleepTimer
+                val radioOn = currentSnap?.radioEnabled == true
+                LaunchedEffect(sleepTimer) {
+                    if (sleepTimer?.endsAtMs != null) {
+                        while (true) {
+                            nowClockMs = System.currentTimeMillis()
+                            kotlinx.coroutines.delay(1000)
+                        }
+                    }
+                }
+                val sleepBadge = formatSleepTimerBadge(sleepTimer, nowClockMs)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -3407,19 +3521,46 @@ private fun NowPlayingFullScreen(
                             tint = colors.accent,
                             modifier = Modifier.size(16.dp),
                         )
-                        Spacer(Modifier.width(6.dp))
-                        Text(activeDeviceName, color = colors.inkMuted, maxLines = 1)
+                        Spacer(Modifier.width(5.dp))
+                        Text(activeDeviceName, color = colors.inkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp)
                     }
-                    TextButton(onClick = onOpenQueue) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.QueueMusic,
-                            contentDescription = null,
-                            tint = colors.inkMuted,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(stringResource(R.string.action_queue), color = colors.inkMuted)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = { container.toggleRadio() }) {
+                            Icon(
+                                Icons.Rounded.Radio,
+                                contentDescription = "Rádio infinita",
+                                tint = if (radioOn) colors.accentStrong else colors.inkMuted,
+                                modifier = Modifier.size(19.dp),
+                            )
+                        }
+                        TextButton(onClick = { showSleepDialog = true }) {
+                            Icon(
+                                Icons.Rounded.Bedtime,
+                                contentDescription = "Sleep Timer",
+                                tint = if (sleepTimer != null) colors.accentStrong else colors.inkMuted,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            if (sleepBadge != null) {
+                                Spacer(Modifier.width(3.dp))
+                                Text(sleepBadge, color = colors.accentStrong, fontSize = 11.sp)
+                            }
+                        }
+                        IconButton(onClick = onOpenQueue) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.QueueMusic,
+                                contentDescription = stringResource(R.string.action_queue),
+                                tint = colors.inkMuted,
+                                modifier = Modifier.size(19.dp),
+                            )
+                        }
                     }
+                }
+                if (showSleepDialog) {
+                    SleepTimerDialog(
+                        current = sleepTimer,
+                        onSelect = { container.setSleepTimer(it) },
+                        onDismiss = { showSleepDialog = false },
+                    )
                 }
                 Spacer(Modifier.height(36.dp))
             }
@@ -3493,10 +3634,21 @@ internal fun SettingsSheet(container: SarauAppContainer, config: SarauConfig, on
     var alexaStatus by remember { mutableStateOf<AlexaRemoteStatusResponse?>(null) }
     var alexaBusy by remember { mutableStateOf(false) }
     var alexaError by remember { mutableStateOf<String?>(null) }
+    var lbStatus by remember { mutableStateOf<ListenBrainzStatus?>(null) }
+    var lbToken by remember { mutableStateOf("") }
+    var lbApiUrl by remember { mutableStateOf("https://api.listenbrainz.org") }
+    var lbBusy by remember { mutableStateOf(false) }
+    var lbMsg by remember { mutableStateOf<String?>(null) }
+    val offlineIdx by container.offlineStore.index.collectAsState()
 
     LaunchedEffect(config.hubUrl, config.authToken) {
         runCatching { container.api.getAlexaRemoteStatus(config) }
             .onSuccess { alexaStatus = it }
+        runCatching { container.api.getListenBrainzStatus(config) }
+            .onSuccess {
+                lbStatus = it
+                lbApiUrl = it.apiUrl
+            }
     }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val fieldColors = OutlinedTextFieldDefaults.colors(
@@ -3737,6 +3889,115 @@ internal fun SettingsSheet(container: SarauAppContainer, config: SarauConfig, on
                 Icon(Icons.Default.Speaker, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(8.dp))
                 Text(if (alexaBusy) "Abrindo Amazon..." else if (status?.remoteConnected == true) "Reconectar Amazon" else "Entrar com Amazon")
+            }
+
+            // Offline Cache & Auto-cache
+            Spacer(Modifier.height(6.dp))
+            Text("Cache Offline (Lossless)", color = colors.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            val totalMb = (container.offlineStore.totalBytes() / (1024L * 1024L))
+            val autoMb = (container.offlineStore.totalAutoCacheBytes() / (1024L * 1024L))
+            Text(
+                "${offlineIdx.albums.size} álbum(ns) baixados · ${totalMb} MB no dispositivo (${autoMb} MB auto-cache)",
+                color = colors.inkMuted,
+                fontSize = 12.sp,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        container.setAutoCacheSettings(!config.autoCacheEnabled, config.maxCacheGb)
+                    },
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(if (config.autoCacheEnabled) "Auto-cache: ON" else "Auto-cache: OFF", fontSize = 12.sp)
+                }
+                OutlinedButton(
+                    onClick = {
+                        val nextGb = when (config.maxCacheGb) {
+                            1 -> 2; 2 -> 5; 5 -> 10; else -> 1
+                        }
+                        container.setAutoCacheSettings(config.autoCacheEnabled, nextGb)
+                    },
+                ) {
+                    Text("Máx ${config.maxCacheGb} GB", fontSize = 12.sp)
+                }
+                IconButton(onClick = { container.offlineStore.clearAutoCache() }) {
+                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "Limpar auto-cache", tint = colors.inkMuted)
+                }
+            }
+
+            // ListenBrainz
+            Spacer(Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("ListenBrainz / Maloja", color = colors.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                if (lbStatus?.configured == true) {
+                    Text(
+                        lbStatus?.username?.let { "@$it" } ?: "Ativo",
+                        color = colors.ok,
+                        fontSize = 12.sp,
+                    )
+                }
+            }
+            OutlinedTextField(
+                value = lbApiUrl,
+                onValueChange = { lbApiUrl = it },
+                label = { Text("API URL") },
+                singleLine = true,
+                colors = fieldColors,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+                value = lbToken,
+                onValueChange = { lbToken = it },
+                label = { Text("User Token") },
+                singleLine = true,
+                colors = fieldColors,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            lbMsg?.let { Text(it, color = colors.inkMuted, fontSize = 12.sp) }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    enabled = !lbBusy && lbToken.isNotBlank(),
+                    onClick = {
+                        scope.launch {
+                            lbBusy = true
+                            lbMsg = null
+                            runCatching { container.api.saveListenBrainzConfig(config, lbApiUrl, lbToken) }
+                                .onSuccess {
+                                    lbStatus = it
+                                    lbToken = ""
+                                    lbMsg = it.username?.let { u -> "Conectado como @$u" } ?: "Salvo!"
+                                }
+                                .onFailure { lbMsg = it.message }
+                            lbBusy = false
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(if (lbBusy) "Validando..." else "Salvar")
+                }
+                if (lbStatus?.configured == true) {
+                    OutlinedButton(
+                        enabled = !lbBusy,
+                        onClick = {
+                            scope.launch {
+                                lbBusy = true
+                                runCatching { container.api.clearListenBrainzConfig(config) }
+                                    .onSuccess { lbStatus = it; lbMsg = "Desconectado." }
+                                lbBusy = false
+                            }
+                        },
+                    ) {
+                        Text("Desconectar")
+                    }
+                }
             }
             Spacer(Modifier.height(20.dp))
         }

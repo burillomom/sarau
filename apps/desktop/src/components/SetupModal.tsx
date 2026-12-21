@@ -12,20 +12,23 @@ import {
 } from "lucide-react";
 import {
   checkHealth,
+  clearListenBrainzConfig,
   clearWeatherConfig,
   connectAlexaRemote,
   disconnectAlexaRemote,
   getAlexaAuthStatus,
   getAlexaRemoteStatus,
+  getListenBrainzConfig,
   openExternalUrl,
+  saveListenBrainzConfig,
   saveWeatherConfig,
   searchWeatherCities,
   startAlexaAuth,
   syncAlexaRemote,
   type AlexaRemoteStatus,
 } from "../lib/api";
-import type { WeatherLocation } from "../types/protocol";
-import { ACCENT_TINTS } from "../lib/config";
+import type { ListenBrainzStatus, WeatherLocation } from "../types/protocol";
+import { ACCENT_TINTS, isTauriEnvironment, type IslandPosition, type IslandVisibility } from "../lib/config";
 import { LOCALE_OPTIONS, resolveLocale, tintLabel, useStrings } from "../lib/i18n";
 import { useSarauStore } from "../store/useSarauStore";
 
@@ -48,6 +51,12 @@ export function SetupModal() {
   const [cityQuery, setCityQuery] = useState("");
   const [cityResults, setCityResults] = useState<WeatherLocation[]>([]);
   const [weatherBusy, setWeatherBusy] = useState(false);
+  const [lbStatus, setLbStatus] = useState<ListenBrainzStatus | null>(null);
+  const [lbApiUrl, setLbApiUrl] = useState("https://api.listenbrainz.org");
+  const [lbToken, setLbToken] = useState("");
+  const [lbBusy, setLbBusy] = useState(false);
+  const [lbMsg, setLbMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const isTauri = isTauriEnvironment();
 
   // Direct Alexa Remote state
   const [alexaStatus, setAlexaStatus] = useState<AlexaRemoteStatus | null>(null);
@@ -69,6 +78,13 @@ export function SetupModal() {
       setAlexaMessage(null);
       setAuthSessionId(null);
       setAuthLoginUrl(null);
+      setLbMsg(null);
+      getListenBrainzConfig(config)
+        .then((s) => {
+          setLbStatus(s);
+          if (s.api_url) setLbApiUrl(s.api_url);
+        })
+        .catch(() => setLbStatus(null));
     }
   }, [open, config.hubUrl, config.deviceName, config.authToken]);
 
@@ -514,6 +530,145 @@ export function SetupModal() {
                         </button>
                       ))}
                     </div>
+                  )}
+                </div>
+
+                {isTauri && (
+                  <div className="flex flex-col gap-2 rounded-lg border border-border/70 bg-surface/60 p-3 text-sm">
+                    <span className="font-medium text-ink">Ilha flutuante (Desktop)</span>
+                    <div className="grid grid-cols-2 gap-2 text-xs">
+                      <label className="flex flex-col gap-1">
+                        <span className="text-ink-muted">Posição</span>
+                        <select
+                          value={config.islandPosition}
+                          onChange={(e) =>
+                            updateConfig({
+                              ...config,
+                              islandPosition: e.target.value as IslandPosition,
+                            })
+                          }
+                          className="rounded-lg border border-border bg-surface px-2.5 py-1.5 text-xs text-ink"
+                        >
+                          <option value="top-center">Topo · Centro</option>
+                          <option value="top-left">Topo · Esquerda</option>
+                          <option value="top-right">Topo · Direita</option>
+                          <option value="off">Desativada</option>
+                        </select>
+                      </label>
+                      <label className="flex flex-col gap-1">
+                        <span className="text-ink-muted">Visibilidade</span>
+                        <select
+                          value={config.islandVisibility}
+                          onChange={(e) =>
+                            updateConfig({
+                              ...config,
+                              islandVisibility: e.target.value as IslandVisibility,
+                            })
+                          }
+                          className="rounded-lg border border-border bg-surface px-2.5 py-1.5 text-xs text-ink"
+                        >
+                          <option value="playing">Quando há faixa</option>
+                          <option value="always">Sempre visível</option>
+                        </select>
+                      </label>
+                    </div>
+                  </div>
+                )}
+
+                <div className="flex flex-col gap-2 rounded-lg border border-border/70 bg-surface/60 p-3 text-sm">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-medium text-ink">ListenBrainz / Maloja</span>
+                    {lbStatus?.configured && (
+                      <span className="rounded-full bg-ok-soft px-2 py-0.5 text-[10px] font-medium text-ok">
+                        {lbStatus.username ? `@${lbStatus.username}` : "Ativo"}
+                      </span>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-1 gap-2">
+                    <input
+                      type="url"
+                      value={lbApiUrl}
+                      onChange={(e) => setLbApiUrl(e.target.value)}
+                      placeholder="https://api.listenbrainz.org"
+                      className="rounded-lg border border-border bg-surface px-3 py-1.5 text-xs text-ink placeholder:text-ink-subtle"
+                    />
+                    <input
+                      type="password"
+                      value={lbToken}
+                      onChange={(e) => setLbToken(e.target.value)}
+                      placeholder={
+                        lbStatus?.configured
+                          ? "Novo token (opcional para manter o atual)"
+                          : "User Token do ListenBrainz"
+                      }
+                      className="rounded-lg border border-border bg-surface px-3 py-1.5 text-xs text-ink placeholder:text-ink-subtle"
+                    />
+                  </div>
+                  <div className="flex items-center justify-end gap-2">
+                    {lbStatus?.configured && (
+                      <button
+                        type="button"
+                        disabled={lbBusy}
+                        onClick={async () => {
+                          setLbBusy(true);
+                          setLbMsg(null);
+                          try {
+                            const s = await clearListenBrainzConfig(config);
+                            setLbStatus(s);
+                            setLbToken("");
+                            setLbMsg({ ok: true, text: "ListenBrainz desconectado." });
+                          } catch (err) {
+                            setLbMsg({
+                              ok: false,
+                              text: err instanceof Error ? err.message : "Erro ao desconectar.",
+                            });
+                          } finally {
+                            setLbBusy(false);
+                          }
+                        }}
+                        className="btn-press rounded-lg bg-danger-soft px-3 py-1.5 text-xs font-medium text-danger"
+                      >
+                        Desconectar
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={lbBusy || (!lbToken.trim() && !lbStatus?.configured)}
+                      onClick={async () => {
+                        setLbBusy(true);
+                        setLbMsg(null);
+                        try {
+                          const s = await saveListenBrainzConfig(config, {
+                            api_url: lbApiUrl,
+                            token: lbToken.trim() || undefined,
+                            enabled: true,
+                          });
+                          setLbStatus(s);
+                          setLbToken("");
+                          setLbMsg({
+                            ok: true,
+                            text: s.username
+                              ? `Conectado como @${s.username}!`
+                              : "ListenBrainz salvo!",
+                          });
+                        } catch (err) {
+                          setLbMsg({
+                            ok: false,
+                            text: err instanceof Error ? err.message : "Falha ao validar token.",
+                          });
+                        } finally {
+                          setLbBusy(false);
+                        }
+                      }}
+                      className="btn-press rounded-lg border border-border bg-surface-elevated px-3 py-1.5 text-xs font-medium text-ink hover:bg-surface-hover disabled:opacity-50"
+                    >
+                      {lbBusy ? "Validando..." : "Salvar scrobbler"}
+                    </button>
+                  </div>
+                  {lbMsg && (
+                    <p className={`text-[11px] ${lbMsg.ok ? "text-ok" : "text-danger"}`}>
+                      {lbMsg.text}
+                    </p>
                   )}
                 </div>
 

@@ -107,11 +107,21 @@ import app.sarau.model.Lyrics
 import app.sarau.model.PlaybackStatus
 import app.sarau.model.Track
 import app.sarau.playback.SarauAppContainer
+import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.Celebration
+import androidx.compose.material.icons.rounded.QrCode2
+import androidx.compose.material.icons.rounded.Radio
 import app.sarau.ui.components.AudioVisualizerCanvas
 import app.sarau.ui.components.MomentAmbientCorner
 import app.sarau.ui.components.MomentHeroCard
+import app.sarau.ui.components.PartyDialog
 import app.sarau.ui.components.SarauBrandLockup
+import app.sarau.ui.components.SleepTimerDialog
+import app.sarau.ui.components.StatsScreen
+import app.sarau.ui.components.TvPartyQrCornerOverlay
 import app.sarau.ui.components.VisualizerStyle
+import app.sarau.ui.components.formatSleepTimerBadge
 import app.sarau.ui.components.rememberLiveClock
 import app.sarau.ui.phone.EqualizerBars
 import app.sarau.ui.phone.SarauMotion
@@ -134,6 +144,7 @@ private enum class TvSection(val labelRes: Int, val icon: ImageVector) {
     ARTISTS(R.string.nav_artists, Icons.Default.Person),
     GENRES(R.string.nav_genres, Icons.Default.Style),
     NOW_PLAYING(R.string.nav_now_playing, Icons.Default.GraphicEq),
+    STATS(R.string.nav_stats, Icons.Rounded.BarChart),
     DEVICES(R.string.action_devices, Icons.Default.Cast),
     SETTINGS(R.string.nav_settings, Icons.Default.Settings),
 }
@@ -348,6 +359,11 @@ fun TvApp(container: SarauAppContainer) {
                         onToggleFullscreen = { fullscreenVisualizer = !fullscreenVisualizer },
                     )
                     TvSection.DEVICES -> TvDevicesSection(container, config)
+                    TvSection.STATS -> StatsScreen(
+                        container = container,
+                        onOpenAlbum = { section = TvSection.ALBUMS },
+                        onOpenArtist = { section = TvSection.ARTISTS },
+                    )
                     TvSection.SETTINGS -> TvSettingsSection(container, config)
                 }
             }
@@ -1548,6 +1564,18 @@ private fun TvNowPlayingStage(
                 secondaryColor = colors.accentStrong,
                 modifier = Modifier.fillMaxSize(),
             )
+            val tvParty by container.partyStatus.collectAsState()
+            var showPartyQrOverlay by remember { mutableStateOf(true) }
+            LaunchedEffect(Unit) { container.refreshPartyStatus() }
+            if (showPartyQrOverlay && tvParty?.active == true) {
+                TvPartyQrCornerOverlay(
+                    container = container,
+                    partyStatus = tvParty!!,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 36.dp, bottom = 28.dp),
+                )
+            }
 
             Column(
                 modifier = Modifier
@@ -1670,6 +1698,11 @@ private fun TvNowPlayingStage(
                                 Icon(Icons.Default.GraphicEq, contentDescription = null, tint = colors.accentStrong, modifier = Modifier.size(18.dp))
                                 Text(stringResource(visStyle.labelRes), color = colors.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                             }
+                            if (tvParty?.active == true) {
+                                TvControlButton(Icons.Rounded.QrCode2, "QR Festa") {
+                                    showPartyQrOverlay = !showPartyQrOverlay
+                                }
+                            }
                             TvControlButton(Icons.Default.FullscreenExit, stringResource(R.string.action_exit_fullscreen)) { onToggleFullscreen() }
                         }
                     }
@@ -1735,6 +1768,24 @@ private fun TvNowPlayingStage(
                     ) { container.togglePlayPause() }
                     TvControlButton(Icons.Default.SkipNext, stringResource(R.string.action_next)) { container.nextTrack() }
                     TvControlButton(Icons.Default.Fullscreen, stringResource(R.string.action_fullscreen)) { onToggleFullscreen() }
+                    TvControlButton(Icons.Rounded.Radio, "Rádio") { container.toggleRadio() }
+                    var tvShowParty by remember { mutableStateOf(false) }
+                    var tvShowSleep by remember { mutableStateOf(false) }
+                    TvControlButton(Icons.Rounded.Bedtime, "Timer") { tvShowSleep = true }
+                    TvControlButton(Icons.Rounded.QrCode2, "Festa") { tvShowParty = true }
+                    if (tvShowSleep) {
+                        SleepTimerDialog(
+                            current = snapshot?.sleepTimer,
+                            onSelect = { container.setSleepTimer(it) },
+                            onDismiss = { tvShowSleep = false },
+                        )
+                    }
+                    if (tvShowParty) {
+                        PartyDialog(
+                            container = container,
+                            onDismiss = { tvShowParty = false },
+                        )
+                    }
                 }
             }
 
