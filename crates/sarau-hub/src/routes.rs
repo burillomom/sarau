@@ -24,6 +24,7 @@ use tower_http::services::{ServeDir, ServeFile};
 use tower_http::trace::TraceLayer;
 use tracing::{debug, info, warn};
 
+use crate::artist_meta::{fetch_artist_discography, format_album_audio_label};
 use crate::coordinator::now_ms;
 use crate::listenbrainz::ListenBrainzSaveRequest;
 use crate::party::{qr_matrix, qr_svg, render_guest_html};
@@ -49,6 +50,10 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/library/albums/{id}", get(library_album_detail))
         .route("/api/library/artists", get(library_artists))
         .route("/api/library/artists/{id}", get(library_artist_detail))
+        .route(
+            "/api/library/artists/{id}/discography",
+            get(library_artist_discography),
+        )
         .route("/api/library/genres", get(library_genres))
         .route("/api/library/playlists", get(library_playlists))
         .route("/api/library/playlists/{id}", get(library_playlist_detail))
@@ -404,6 +409,16 @@ async fn library_home(
     let top_artists = rank_top_artists(&frequent, &recent, 12);
     frequent.truncate(14);
     let top_genres = genres.into_iter().take(6).collect();
+
+    let mut recent = recent;
+    let mut newest = newest;
+    let mut random = random;
+    enrich_album_slices_audio_format(
+        &state,
+        &mut [&mut recent, &mut newest, &mut frequent, &mut random],
+        24,
+    )
+    .await;
 
     Json(HomeShelf {
         recent,
@@ -1124,8 +1139,62 @@ async fn library_albums(
         .get_album_list_filtered(kind, size, offset, from_year, to_year, genre)
         .await
     {
-        Ok(albums) => Json(albums).into_response(),
+        Ok(mut albums) => {
+            enrich_album_slices_audio_format(&state, &mut [&mut albums], 24).await;
+            Json(albums).into_response()
+        }
         Err(err) => map_subsonic_error(err),
+    }
+}
+
+async fn enrich_album_slices_audio_format(
+    state: &AppState,
+    slices: &mut [&mut [Album]],
+    max_fetch: usize,
+) {
+    let mut ids = Vec::new();
+    let mut seen = HashSet::new();
+    for slice in slices.iter() {
+        for alb in slice.iter() {
+            if seen.insert(alb.id.clone()) {
+                ids.push(alb.id.clone());
+            }
+        }
+    }
+    if ids.is_empty() {
+        return;
+    }
+
+    let mut formats = state.store.get_album_formats(&ids);
+    let missing: Vec<String> = ids
+        .into_iter()
+        .filter(|id| !formats.contains_key(id))
+        .take(max_fetch)
+        .collect();
+
+    if !missing.is_empty() {
+        let fetched = join_all(missing.into_iter().map(|id| {
+            let sub = state.subsonic.clone();
+            async move { (id.clone(), sub.get_album(&id).await.ok()) }
+        }))
+        .await;
+        let now = now_ms();
+        for (id, detail_opt) in fetched {
+            if let Some(detail) = detail_opt {
+                if let Some(label) = format_album_audio_label(&detail.tracks) {
+                    state.store.save_album_format(&id, &label, now);
+                    formats.insert(id, label);
+                }
+            }
+        }
+    }
+
+    for slice in slices.iter_mut() {
+        for alb in slice.iter_mut() {
+            if let Some(fmt) = formats.get(&alb.id) {
+                alb.audio_format = Some(fmt.clone());
+            }
+        }
     }
 }
 
@@ -1153,7 +1222,13 @@ async fn library_album_detail(
         return resp;
     }
     match state.subsonic.get_album(&id).await {
-        Ok(detail) => Json(detail).into_response(),
+        Ok(mut detail) => {
+            if let Some(label) = format_album_audio_label(&detail.tracks) {
+                state.store.save_album_format(&id, &label, now_ms());
+                detail.album.audio_format = Some(label);
+            }
+            Json(detail).into_response()
+        }
         Err(err) => map_subsonic_error(err),
     }
 }
@@ -1181,10 +1256,138 @@ async fn library_artist_detail(
     if let Err(resp) = check_auth(&state, &headers, auth.token.as_deref()) {
         return resp;
     }
-    match state.subsonic.get_artist(&id).await {
-        Ok(detail) => Json(detail).into_response(),
-        Err(err) => map_subsonic_error(err),
+    let (detail_res, info_res) = tokio::join!(
+        state.subsonic.get_artist(&id),
+        state.subsonic.get_artist_info2(&id),
+    );
+    let mut detail = match detail_res {
+        Ok(d) => d,
+        Err(err) => return map_subsonic_error(err),
+    };
+
+    if let Ok(info) = info_res {
+        detail.biography = info.biography;
+        detail.musicbrainz_id = info.musicbrainz_id;
+        detail.similar_artists = info.similar_artists;
     }
+
+    let mut top_tracks = state
+        .subsonic
+        .get_top_songs(&detail.artist.name, 10)
+        .await
+        .unwrap_or_default();
+
+    // Sort discography newest-first by default.
+    detail.albums.sort_by(|a, b| {
+        b.year
+            .unwrap_or(0)
+            .cmp(&a.year.unwrap_or(0))
+            .then_with(|| a.name.cmp(&b.name))
+    });
+
+    // Enrich album audio formats (FLAC, FLAC 24-bit, MP3...) and synthesize top tracks if Navidrome has none.
+    let ids: Vec<String> = detail.albums.iter().map(|a| a.id.clone()).collect();
+    let mut formats = state.store.get_album_formats(&ids);
+    let need_tracks = top_tracks.is_empty() && !detail.albums.is_empty();
+    let uncached: Vec<String> = if need_tracks {
+        ids.iter().take(12).cloned().collect()
+    } else {
+        ids.iter()
+            .filter(|aid| !formats.contains_key(*aid))
+            .take(16)
+            .cloned()
+            .collect()
+    };
+
+    let mut pool = Vec::new();
+    if !uncached.is_empty() {
+        let fetched = join_all(uncached.into_iter().map(|aid| {
+            let sub = state.subsonic.clone();
+            async move { (aid.clone(), sub.get_album(&aid).await.ok()) }
+        }))
+        .await;
+        let now = now_ms();
+        for (aid, alb_detail_opt) in fetched {
+            if let Some(alb_detail) = alb_detail_opt {
+                if let Some(label) = format_album_audio_label(&alb_detail.tracks) {
+                    state.store.save_album_format(&aid, &label, now);
+                    formats.insert(aid, label);
+                }
+                if need_tracks {
+                    pool.extend(alb_detail.tracks);
+                }
+            }
+        }
+    }
+
+    for alb in &mut detail.albums {
+        if let Some(fmt) = formats.get(&alb.id) {
+            alb.audio_format = Some(fmt.clone());
+        }
+    }
+
+    if need_tracks && !pool.is_empty() {
+        let local_counts = state.store.top_track_counts_for_artist(&detail.artist.name);
+        pool.sort_by(|a, b| {
+            let pa = local_counts.get(&a.id).copied().unwrap_or(0);
+            let pb = local_counts.get(&b.id).copied().unwrap_or(0);
+            pb.cmp(&pa)
+                .then_with(|| b.starred.cmp(&a.starred))
+                .then_with(|| {
+                    a.track_number
+                        .unwrap_or(99)
+                        .cmp(&b.track_number.unwrap_or(99))
+                })
+        });
+        pool.truncate(10);
+        top_tracks = pool;
+    }
+
+    detail.top_tracks = top_tracks;
+    Json(detail).into_response()
+}
+
+#[derive(Debug, Deserialize, Default)]
+struct DiscographyQuery {
+    lang: Option<String>,
+    token: Option<String>,
+}
+
+async fn library_artist_discography(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Query(query): Query<DiscographyQuery>,
+) -> Response {
+    if let Err(resp) = check_auth(&state, &headers, query.token.as_deref()) {
+        return resp;
+    }
+    let (detail_res, info_res) = tokio::join!(
+        state.subsonic.get_artist(&id),
+        state.subsonic.get_artist_info2(&id),
+    );
+    let detail = match detail_res {
+        Ok(d) => d,
+        Err(err) => return map_subsonic_error(err),
+    };
+    let info = info_res.unwrap_or_default();
+    let needs_bio = info
+        .biography
+        .as_deref()
+        .is_none_or(|b| b.trim().len() < 40);
+    let lang = query.lang.as_deref().unwrap_or("pt");
+
+    let check = fetch_artist_discography(
+        &state.store,
+        &detail.artist.id,
+        &detail.artist.name,
+        info.musicbrainz_id.as_deref(),
+        &detail.albums,
+        needs_bio,
+        lang,
+    )
+    .await;
+    Json(check).into_response()
 }
 
 async fn library_playlists(
@@ -2271,6 +2474,8 @@ mod tests {
             cover_art_id: cover.map(str::to_owned),
             genre: Some("Rock".to_owned()),
             genres: Vec::new(),
+            audio_format: None,
+            musicbrainz_id: None,
             starred: false,
         }
     }

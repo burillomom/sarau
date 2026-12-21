@@ -7,8 +7,8 @@ use thiserror::Error;
 use url::Url;
 
 use crate::domain::{
-    Album, AlbumDetail, Artist, ArtistDetail, Genre, Lyrics, LyricsLine, Playlist, PlaylistDetail,
-    SearchResults, StarredItems, Track,
+    Album, AlbumDetail, Artist, ArtistDetail, ArtistInfo, Genre, Lyrics, LyricsLine, Playlist,
+    PlaylistDetail, SearchResults, StarredItems, Track,
 };
 
 const SUBSONIC_API_VERSION: &str = "1.16.1";
@@ -161,6 +161,8 @@ impl OpenSubsonicClient {
             cover_art_id: raw.cover_art,
             genre: raw.genre,
             genres,
+            audio_format: None,
+            musicbrainz_id: raw.music_brainz_id,
             starred: raw.starred.is_some(),
         };
         Ok(AlbumDetail { album, tracks })
@@ -192,7 +194,38 @@ impl OpenSubsonicClient {
             cover_art_id: raw.cover_art,
             starred: raw.starred.is_some(),
         };
-        Ok(ArtistDetail { artist, albums })
+        Ok(ArtistDetail {
+            artist,
+            albums,
+            top_tracks: Vec::new(),
+            biography: None,
+            musicbrainz_id: None,
+            similar_artists: Vec::new(),
+        })
+    }
+
+    pub async fn get_artist_info2(&self, id: &str) -> Result<ArtistInfo, SubsonicError> {
+        let resp: ArtistInfo2Envelope = self
+            .get_json("getArtistInfo2", &[("id", id), ("count", "12")])
+            .await?;
+        let Some(raw) = resp.artist_info2 else {
+            return Ok(ArtistInfo::default());
+        };
+        let biography = raw
+            .biography
+            .as_deref()
+            .map(clean_biography_html)
+            .filter(|s| !s.is_empty());
+        let musicbrainz_id = raw
+            .music_brainz_id
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty());
+        let similar_artists = raw.similar_artist.into_iter().map(Into::into).collect();
+        Ok(ArtistInfo {
+            biography,
+            musicbrainz_id,
+            similar_artists,
+        })
     }
 
     pub async fn get_playlists(&self) -> Result<Vec<Playlist>, SubsonicError> {
@@ -591,6 +624,7 @@ struct RawAlbum {
     genre: Option<String>,
     #[serde(default)]
     genres: Vec<RawNamedGenre>,
+    music_brainz_id: Option<String>,
     starred: Option<String>,
 }
 
@@ -614,6 +648,8 @@ impl From<RawAlbum> for Album {
             cover_art_id: raw.cover_art,
             genre: raw.genre,
             genres,
+            audio_format: None,
+            musicbrainz_id: raw.music_brainz_id,
             starred: raw.starred.is_some(),
         }
     }
@@ -635,6 +671,7 @@ struct RawAlbumWithSongs {
     genre: Option<String>,
     #[serde(default)]
     genres: Vec<RawNamedGenre>,
+    music_brainz_id: Option<String>,
     starred: Option<String>,
     #[serde(default)]
     song: Vec<RawSong>,
@@ -708,6 +745,58 @@ struct RawArtistsRoot {
 struct RawArtistIndex {
     #[serde(default)]
     artist: Vec<RawArtist>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ArtistInfo2Envelope {
+    #[serde(rename = "artistInfo2")]
+    artist_info2: Option<RawArtistInfo2>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawArtistInfo2 {
+    biography: Option<String>,
+    music_brainz_id: Option<String>,
+    #[serde(default)]
+    similar_artist: Vec<RawArtist>,
+}
+
+pub fn clean_biography_html(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut in_tag = false;
+    for ch in raw.chars() {
+        match ch {
+            '<' => in_tag = true,
+            '>' => in_tag = false,
+            _ if !in_tag => out.push(ch),
+            _ => {}
+        }
+    }
+    let decoded = out
+        .replace("&amp;", "&")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&nbsp;", " ");
+    let trimmed = decoded.trim();
+    for marker in [
+        "Read more on Last.fm",
+        "Leia mais em Last.fm",
+        "Leer más en Last.fm",
+        "User-contributed text is available under",
+    ] {
+        if let Some(pos) = trimmed.find(marker) {
+            return trimmed[..pos]
+                .trim()
+                .trim_end_matches('.')
+                .trim()
+                .to_owned()
+                + ".";
+        }
+    }
+    trimmed.to_owned()
 }
 
 #[derive(Debug, Deserialize)]

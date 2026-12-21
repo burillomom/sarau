@@ -6,6 +6,7 @@ import app.sarau.model.AlexaAuthStartResponse
 import app.sarau.model.AlexaRemoteStatusResponse
 import app.sarau.model.Artist
 import app.sarau.model.ArtistDetail
+import app.sarau.model.ArtistDiscographyCheck
 import app.sarau.model.Genre
 import app.sarau.model.HealthResponse
 import app.sarau.model.HomeShelf
@@ -247,6 +248,13 @@ class SarauApi(
 
     suspend fun getArtistDetail(config: SarauConfig, id: String): ArtistDetail =
         getJson(config, "/api/library/artists/${enc(id)}")
+
+    suspend fun getArtistDiscography(
+        config: SarauConfig,
+        id: String,
+        lang: String = "pt",
+    ): ArtistDiscographyCheck =
+        getJson(config, "/api/library/artists/${enc(id)}/discography?lang=${enc(lang)}")
 
     suspend fun getPlaylists(config: SarauConfig): List<Playlist> =
         getJson(config, "/api/library/playlists")

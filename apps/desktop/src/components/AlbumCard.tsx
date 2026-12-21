@@ -6,9 +6,23 @@ import { Artwork } from "./Artwork";
 
 interface AlbumCardProps {
   album: Album;
+  hideArtist?: boolean;
 }
 
-export function AlbumCard({ album }: AlbumCardProps) {
+export function isLosslessFormat(label: string | null | undefined): boolean {
+  if (!label) return false;
+  const up = label.toUpperCase();
+  return (
+    up.includes("FLAC") ||
+    up.includes("ALAC") ||
+    up.includes("WAV") ||
+    up.includes("AIFF") ||
+    up.includes("DSD") ||
+    up.includes("APE")
+  );
+}
+
+export function AlbumCard({ album, hideArtist = false }: AlbumCardProps) {
   const navigate = useSarauStore((s) => s.navigate);
   const config = useSarauStore((s) => s.config);
   const playTracks = useSarauStore((s) => s.playTracks);
@@ -24,6 +38,8 @@ export function AlbumCard({ album }: AlbumCardProps) {
       navigate({ name: "album", id: album.id });
     }
   };
+
+  const lossless = isLosslessFormat(album.audio_format);
 
   return (
     <div className="group flex min-w-0 flex-col gap-2.5">
@@ -45,6 +61,17 @@ export function AlbumCard({ album }: AlbumCardProps) {
           size={400}
           className="artwork-zoom h-full w-full"
         />
+        {album.audio_format && (
+          <span
+            className={`pointer-events-none absolute top-2 left-2 rounded-md border px-1.5 py-0.5 font-mono text-[10px] font-semibold tracking-wide backdrop-blur-md ${
+              lossless
+                ? "border-accent/45 bg-bg/75 text-accent-strong"
+                : "border-white/15 bg-bg/72 text-ink-muted"
+            }`}
+          >
+            {album.audio_format}
+          </span>
+        )}
         <button
           type="button"
           onClick={handleQuickPlay}
@@ -63,9 +90,12 @@ export function AlbumCard({ album }: AlbumCardProps) {
         <span className="w-full truncate text-sm font-medium text-ink group-hover:text-accent-strong">
           {album.name}
         </span>
-        <span className="w-full truncate text-xs text-ink-muted">
-          {album.artist}
-          {album.year ? ` (${album.year})` : ""}
+        <span className="w-full truncate text-xs text-ink-muted tabular-nums">
+          {hideArtist
+            ? album.year
+              ? `${album.year}`
+              : "Álbum"
+            : `${album.artist}${album.year ? ` · ${album.year}` : ""}`}
         </span>
       </button>
     </div>

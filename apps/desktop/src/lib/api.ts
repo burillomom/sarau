@@ -3,6 +3,7 @@ import type {
   AlbumDetail,
   Artist,
   ArtistDetail,
+  ArtistDiscographyCheck,
   HealthResponse,
   HomeShelf,
   ListenBrainzStatus,
@@ -195,6 +196,17 @@ export function getArtists(config: SarauConfig): Promise<Artist[]> {
 
 export function getArtistDetail(config: SarauConfig, id: string): Promise<ArtistDetail> {
   return fetchJson<ArtistDetail>(config, `/api/library/artists/${encodeURIComponent(id)}`);
+}
+
+export function getArtistDiscography(
+  config: SarauConfig,
+  id: string,
+  lang = "pt",
+): Promise<ArtistDiscographyCheck> {
+  return fetchJson<ArtistDiscographyCheck>(
+    config,
+    `/api/library/artists/${encodeURIComponent(id)}/discography?lang=${encodeURIComponent(lang)}`,
+  );
 }
 
 export function getPlaylists(config: SarauConfig): Promise<Playlist[]> {

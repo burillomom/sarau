@@ -63,7 +63,17 @@ impl SessionStore {
             );
             CREATE INDEX IF NOT EXISTS idx_play_history_played_at ON play_history(played_at_ms);
             CREATE INDEX IF NOT EXISTS idx_play_history_artist ON play_history(artist);
-            CREATE INDEX IF NOT EXISTS idx_play_history_album_id ON play_history(album_id);",
+            CREATE INDEX IF NOT EXISTS idx_play_history_album_id ON play_history(album_id);
+            CREATE TABLE IF NOT EXISTS album_audio_meta (
+                album_id TEXT PRIMARY KEY,
+                format_label TEXT NOT NULL,
+                updated_at_ms INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS artist_meta_cache (
+                artist_id TEXT PRIMARY KEY,
+                payload TEXT NOT NULL,
+                updated_at_ms INTEGER NOT NULL
+            );",
         )?;
         Ok(Self {
             conn: Arc::new(Mutex::new(conn)),
@@ -130,6 +140,104 @@ impl SessionStore {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         conn.execute("DELETE FROM kv_settings WHERE key = ?1", params![key])?;
         Ok(())
+    }
+
+    pub fn get_album_formats(&self, album_ids: &[String]) -> HashMap<String, String> {
+        let mut out = HashMap::new();
+        if album_ids.is_empty() {
+            return out;
+        }
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let Ok(mut stmt) =
+            conn.prepare("SELECT format_label FROM album_audio_meta WHERE album_id = ?1")
+        else {
+            return out;
+        };
+        for id in album_ids {
+            if let Ok(Some(label)) = stmt
+                .query_row(params![id], |r| r.get::<_, String>(0))
+                .optional()
+            {
+                out.insert(id.clone(), label);
+            }
+        }
+        out
+    }
+
+    pub fn save_album_format(&self, album_id: &str, format_label: &str, updated_at_ms: u64) {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let _ = conn.execute(
+            "INSERT INTO album_audio_meta (album_id, format_label, updated_at_ms)
+             VALUES (?1, ?2, ?3)
+             ON CONFLICT(album_id) DO UPDATE SET
+               format_label = excluded.format_label,
+               updated_at_ms = excluded.updated_at_ms",
+            params![album_id, format_label, updated_at_ms as i64],
+        );
+    }
+
+    pub fn get_artist_discography_cache(
+        &self,
+        artist_id: &str,
+        now_ms: u64,
+        max_age_ms: u64,
+    ) -> Option<String> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let row: Option<(String, i64)> = conn
+            .query_row(
+                "SELECT payload, updated_at_ms FROM artist_meta_cache WHERE artist_id = ?1",
+                params![artist_id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()
+            .ok()
+            .flatten();
+        row.and_then(|(payload, updated_at)| {
+            let age = now_ms.saturating_sub(updated_at.max(0) as u64);
+            if age <= max_age_ms {
+                Some(payload)
+            } else {
+                None
+            }
+        })
+    }
+
+    pub fn save_artist_discography_cache(
+        &self,
+        artist_id: &str,
+        payload: &str,
+        updated_at_ms: u64,
+    ) {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let _ = conn.execute(
+            "INSERT INTO artist_meta_cache (artist_id, payload, updated_at_ms)
+             VALUES (?1, ?2, ?3)
+             ON CONFLICT(artist_id) DO UPDATE SET
+               payload = excluded.payload,
+               updated_at_ms = excluded.updated_at_ms",
+            params![artist_id, payload, updated_at_ms as i64],
+        );
+    }
+
+    pub fn top_track_counts_for_artist(&self, artist_name: &str) -> HashMap<String, u64> {
+        let mut out = HashMap::new();
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let Ok(mut stmt) = conn.prepare(
+            "SELECT track_id, COUNT(*) as plays
+             FROM play_history
+             WHERE LOWER(artist) = LOWER(?1)
+             GROUP BY track_id",
+        ) else {
+            return out;
+        };
+        if let Ok(rows) = stmt.query_map(params![artist_name], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?.max(0) as u64))
+        }) {
+            for row in rows.flatten() {
+                out.insert(row.0, row.1);
+            }
+        }
+        out
     }
 
     pub fn record_play(

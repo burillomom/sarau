@@ -68,6 +68,8 @@ data class Album(
     @SerialName("cover_art_id") val coverArtId: String? = null,
     val genre: String? = null,
     val genres: List<String> = emptyList(),
+    @SerialName("audio_format") val audioFormat: String? = null,
+    @SerialName("musicbrainz_id") val musicbrainzId: String? = null,
     val starred: Boolean = false,
 )
 
@@ -90,6 +92,28 @@ data class Artist(
 data class ArtistDetail(
     val artist: Artist,
     val albums: List<Album> = emptyList(),
+    @SerialName("top_tracks") val topTracks: List<Track> = emptyList(),
+    val biography: String? = null,
+    @SerialName("musicbrainz_id") val musicbrainzId: String? = null,
+    @SerialName("similar_artists") val similarArtists: List<Artist> = emptyList(),
+)
+
+@Serializable
+data class MissingAlbum(
+    val mbid: String,
+    val title: String,
+    val year: Int? = null,
+    @SerialName("release_date") val releaseDate: String? = null,
+    @SerialName("cover_url") val coverUrl: String,
+)
+
+@Serializable
+data class ArtistDiscographyCheck(
+    @SerialName("musicbrainz_id") val musicbrainzId: String? = null,
+    val biography: String? = null,
+    @SerialName("total_studio_albums") val totalStudioAlbums: Int = 0,
+    @SerialName("owned_studio_albums") val ownedStudioAlbums: Int = 0,
+    @SerialName("missing_albums") val missingAlbums: List<MissingAlbum> = emptyList(),
 )
 
 @Serializable

@@ -82,6 +82,10 @@ pub struct Album {
     pub genre: Option<String>,
     #[serde(default)]
     pub genres: Vec<String>,
+    #[serde(default)]
+    pub audio_format: Option<String>,
+    #[serde(default)]
+    pub musicbrainz_id: Option<String>,
     pub starred: bool,
 }
 
@@ -100,10 +104,50 @@ pub struct Artist {
     pub starred: bool,
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArtistInfo {
+    #[serde(default)]
+    pub biography: Option<String>,
+    #[serde(default)]
+    pub musicbrainz_id: Option<String>,
+    #[serde(default)]
+    pub similar_artists: Vec<Artist>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ArtistDetail {
     pub artist: Artist,
     pub albums: Vec<Album>,
+    #[serde(default)]
+    pub top_tracks: Vec<Track>,
+    #[serde(default)]
+    pub biography: Option<String>,
+    #[serde(default)]
+    pub musicbrainz_id: Option<String>,
+    #[serde(default)]
+    pub similar_artists: Vec<Artist>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MissingAlbum {
+    pub mbid: String,
+    pub title: String,
+    #[serde(default)]
+    pub year: Option<u32>,
+    #[serde(default)]
+    pub release_date: Option<String>,
+    pub cover_url: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArtistDiscographyCheck {
+    #[serde(default)]
+    pub musicbrainz_id: Option<String>,
+    #[serde(default)]
+    pub biography: Option<String>,
+    pub total_studio_albums: usize,
+    pub owned_studio_albums: usize,
+    pub missing_albums: Vec<MissingAlbum>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

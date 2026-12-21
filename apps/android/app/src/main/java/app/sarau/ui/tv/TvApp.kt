@@ -112,6 +112,7 @@ import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Celebration
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Radio
+import app.sarau.ui.components.AudioFormatBadge
 import app.sarau.ui.components.AudioVisualizerCanvas
 import app.sarau.ui.components.MomentAmbientCorner
 import app.sarau.ui.components.MomentHeroCard
@@ -477,16 +478,28 @@ private fun TvAlbumCard(
             .clickable(onClick = onClick)
             .padding(8.dp),
     ) {
-        AsyncImage(
-            model = rememberTvCover(container.api.coverUrl(config, album.coverArtId, 420)),
-            contentDescription = album.name,
-            contentScale = ContentScale.Crop,
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f)
                 .clip(RoundedCornerShape(10.dp))
                 .background(colors.surfaceElevated),
-        )
+        ) {
+            AsyncImage(
+                model = rememberTvCover(container.api.coverUrl(config, album.coverArtId, 420)),
+                contentDescription = album.name,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+            album.audioFormat?.let { fmt ->
+                AudioFormatBadge(
+                    format = fmt,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(6.dp),
+                )
+            }
+        }
         Spacer(Modifier.height(7.dp))
         Text(
             album.name,
@@ -931,9 +944,37 @@ private fun TvArtistsSection(container: SarauAppContainer, config: SarauConfig, 
             return
         }
         Column(modifier = Modifier.fillMaxSize()) {
-            Column(modifier = Modifier.padding(start = 30.dp, end = 30.dp, top = 26.dp, bottom = 10.dp)) {
-                Text(detail.artist.name, color = colors.ink, fontSize = 28.sp, fontWeight = FontWeight.SemiBold)
-                Text("${detail.albums.size} álbuns", color = colors.inkMuted, fontSize = 14.sp)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 30.dp, end = 30.dp, top = 26.dp, bottom = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(20.dp),
+            ) {
+                AsyncImage(
+                    model = rememberTvCover(container.api.coverUrl(config, detail.artist.coverArtId, 320)),
+                    contentDescription = detail.artist.name,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(104.dp)
+                        .clip(CircleShape)
+                        .background(colors.surfaceElevated),
+                )
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(detail.artist.name, color = colors.ink, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                    val yrs = detail.albums.mapNotNull { it.year?.takeIf { y -> y > 0 } }
+                    val eraTxt = if (yrs.isEmpty()) "" else if (yrs.min() == yrs.max()) " · ${yrs.min()}" else " · ${yrs.min()}–${yrs.max()}"
+                    Text("${detail.albums.size} álbuns$eraTxt", color = colors.inkMuted, fontSize = 14.sp)
+                    detail.biography?.takeIf { it.isNotBlank() }?.let { bio ->
+                        Text(bio, color = colors.inkSubtle, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                if (detail.topTracks.isNotEmpty()) {
+                    TvControlButton(Icons.Default.PlayArrow, "Populares", primary = true) {
+                        container.playTracks(detail.topTracks, 0)
+                        onStarted()
+                    }
+                }
             }
             TvCatalogGrid(albums = detail.albums, container = container, config = config) {
                 selectedAlbumId = it.id

@@ -145,6 +145,10 @@ import app.sarau.model.Track
 import app.sarau.playback.SarauAppContainer
 import app.sarau.ui.components.AudioVisualizerCanvas
 import app.sarau.ui.components.MomentAmbientCorner
+import app.sarau.ui.components.ArtistBioCard
+import app.sarau.ui.components.ArtistMissingDiscographyRow
+import app.sarau.ui.components.ArtistSimilarRow
+import app.sarau.ui.components.ArtistTopTracksSection
 import app.sarau.ui.components.MomentHeroCard
 import app.sarau.ui.components.PartyDialog
 import app.sarau.ui.components.SarauBrandLockup
@@ -534,6 +538,7 @@ fun TabletApp(container: SarauAppContainer) {
                             config = config,
                             id = currentScreen.id,
                             onOpenAlbum = { pushScreen(PhoneScreen.AlbumView(it)) },
+                            onOpenArtist = { pushScreen(PhoneScreen.ArtistView(it)) },
                         )
                         is PhoneScreen.GenreView -> TabletGenreDetailView(
                             container = container,
@@ -1471,14 +1476,25 @@ private fun TabletArtistDetailView(
     config: SarauConfig,
     id: String,
     onOpenAlbum: (String) -> Unit,
+    onOpenArtist: (String) -> Unit,
 ) {
     val colors = LocalSarauColors.current
     val scope = rememberCoroutineScope()
     var detail by remember(id) { mutableStateOf<ArtistDetail?>(null) }
+    var discography by remember(id) { mutableStateOf<app.sarau.model.ArtistDiscographyCheck?>(null) }
     var mixing by remember(id) { mutableStateOf(false) }
 
-    LaunchedEffect(id) { runCatching { container.api.getArtistDetail(config, id) }.onSuccess { detail = it } }
+    LaunchedEffect(id) {
+        discography = null
+        runCatching { container.api.getArtistDetail(config, id) }.onSuccess { detail = it }
+        val lang = java.util.Locale.getDefault().language.ifBlank { "pt" }
+        runCatching { container.api.getArtistDiscography(config, id, lang) }
+            .onSuccess { discography = it }
+    }
     val d = detail ?: return LoadingBox()
+    val bio = d.biography?.takeIf { it.isNotBlank() } ?: discography?.biography?.takeIf { it.isNotBlank() }
+    val years = d.albums.mapNotNull { it.year?.takeIf { y -> y > 0 } }
+    val era = if (years.isEmpty()) null else if (years.min() == years.max()) "${years.min()}" else "${years.min()}–${years.max()}"
 
     LazyColumn(
         contentPadding = PaddingValues(top = 70.dp, bottom = 128.dp),
@@ -1495,37 +1511,72 @@ private fun TabletArtistDetailView(
                     model = rememberCoverRequest(container.api.coverUrl(config, d.artist.coverArtId, 480)),
                     contentDescription = d.artist.name,
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier.size(148.dp).clip(CircleShape).background(colors.surfaceElevated),
+                    modifier = Modifier.size(152.dp).clip(CircleShape).background(colors.surfaceElevated),
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(d.artist.name, color = colors.ink, fontSize = 30.sp, fontWeight = FontWeight.SemiBold)
-                    Text("${d.albums.size} álbuns", color = colors.inkMuted, fontSize = 14.sp)
-                    Button(
-                        enabled = !mixing,
-                        onClick = {
-                            mixing = true
-                            scope.launch {
-                                runCatching { container.api.getMix(config, kind = "artist", id = d.artist.id, size = 40) }
-                                    .onSuccess {
-                                        if (it.tracks.isNotEmpty()) {
-                                            container.sendCommand(ClientCommand.SetShuffle(false))
-                                            container.playTracks(it.tracks, 0)
-                                        }
-                                    }
-                                mixing = false
+                    Text(d.artist.name, color = colors.ink, fontSize = 32.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        buildString {
+                            append("${d.albums.size} álbuns")
+                            era?.let { append(" · $it") }
+                            discography?.takeIf { it.totalStudioAlbums > 0 }?.let {
+                                append(" · ${it.ownedStudioAlbums}/${it.totalStudioAlbums} de estúdio")
                             }
                         },
-                        shape = CircleShape,
-                        colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.accentInk),
-                    ) {
-                        Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(17.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(stringResource(R.string.action_mix))
+                        color = colors.inkMuted,
+                        fontSize = 14.sp,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (d.topTracks.isNotEmpty()) {
+                            Button(
+                                onClick = { container.playTracks(d.topTracks, 0) },
+                                shape = CircleShape,
+                                colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.accentInk),
+                            ) {
+                                Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(5.dp))
+                                Text("Populares")
+                            }
+                        }
+                        Button(
+                            enabled = !mixing,
+                            onClick = {
+                                mixing = true
+                                scope.launch {
+                                    runCatching { container.api.getMix(config, kind = "artist", id = d.artist.id, size = 40) }
+                                        .onSuccess {
+                                            if (it.tracks.isNotEmpty()) {
+                                                container.sendCommand(ClientCommand.SetShuffle(false))
+                                                container.playTracks(it.tracks, 0)
+                                            }
+                                        }
+                                    mixing = false
+                                }
+                            },
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(containerColor = colors.surfaceElevated, contentColor = colors.ink),
+                        ) {
+                            Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = colors.accent, modifier = Modifier.size(17.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(stringResource(R.string.action_mix))
+                        }
                     }
                 }
             }
         }
+        if (bio != null) {
+            item { ArtistBioCard(biography = bio, modifier = Modifier.padding(horizontal = 24.dp)) }
+        }
+        if (d.topTracks.isNotEmpty()) {
+            item { ArtistTopTracksSection(d.topTracks, container, config, modifier = Modifier.padding(horizontal = 24.dp)) }
+        }
         item { AlbumCarousel("Discografia", d.albums, container, config, onOpenAlbum, edgeToEdge = true) }
+        discography?.takeIf { it.missingAlbums.isNotEmpty() }?.let { disc ->
+            item { ArtistMissingDiscographyRow(disc.missingAlbums, disc.ownedStudioAlbums, disc.totalStudioAlbums, edgeToEdge = true) }
+        }
+        if (d.similarArtists.isNotEmpty()) {
+            item { ArtistSimilarRow(d.similarArtists, container, config, onOpenArtist, edgeToEdge = true) }
+        }
     }
 }
 

@@ -11,6 +11,7 @@ export function ArtistsView() {
   const navigate = useSarauStore((s) => s.navigate);
   const [artists, setArtists] = useState<Artist[]>([]);
   const [filter, setFilter] = useState("");
+  const [sort, setSort] = useState<"name" | "albums">("name");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -36,9 +37,14 @@ export function ArtistsView() {
     };
   }, [config]);
 
-  const filtered = filter.trim()
+  const filtered = (filter.trim()
     ? artists.filter((a) => a.name.toLowerCase().includes(filter.trim().toLowerCase()))
-    : artists;
+    : [...artists]
+  ).sort((a, b) =>
+    sort === "albums"
+      ? b.album_count - a.album_count || a.name.localeCompare(b.name)
+      : a.name.localeCompare(b.name),
+  );
 
   return (
     <div className="flex flex-col gap-6">
@@ -50,13 +56,34 @@ export function ArtistsView() {
           </p>
         </div>
 
-        <input
-          type="search"
-          value={filter}
-          onChange={(e) => setFilter(e.target.value)}
-          placeholder="Filtrar artistas..."
-          className="w-full rounded-lg border border-border bg-surface px-3.5 py-2 text-sm text-ink placeholder:text-ink-subtle sm:w-64"
-        />
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex items-center gap-1 rounded-full border border-border bg-surface p-1">
+            {(
+              [
+                ["name", "A–Z"],
+                ["albums", "Mais álbuns"],
+              ] as const
+            ).map(([mode, label]) => (
+              <button
+                key={mode}
+                type="button"
+                onClick={() => setSort(mode)}
+                className={`btn-press rounded-full px-3 py-1 text-xs font-medium ${
+                  sort === mode ? "bg-accent text-accent-ink" : "text-ink-muted hover:text-ink"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <input
+            type="search"
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+            placeholder="Filtrar artistas..."
+            className="w-full rounded-lg border border-border bg-surface px-3.5 py-2 text-sm text-ink placeholder:text-ink-subtle sm:w-56"
+          />
+        </div>
       </header>
 
       {loading ? (

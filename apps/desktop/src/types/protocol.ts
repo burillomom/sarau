@@ -55,6 +55,8 @@ export interface Album {
   cover_art_id: string | null;
   genre: string | null;
   genres?: string[];
+  audio_format?: string | null;
+  musicbrainz_id?: string | null;
   starred: boolean;
 }
 
@@ -74,6 +76,26 @@ export interface Artist {
 export interface ArtistDetail {
   artist: Artist;
   albums: Album[];
+  top_tracks?: Track[];
+  biography?: string | null;
+  musicbrainz_id?: string | null;
+  similar_artists?: Artist[];
+}
+
+export interface MissingAlbum {
+  mbid: string;
+  title: string;
+  year?: number | null;
+  release_date?: string | null;
+  cover_url: string;
+}
+
+export interface ArtistDiscographyCheck {
+  musicbrainz_id?: string | null;
+  biography?: string | null;
+  total_studio_albums: number;
+  owned_studio_albums: number;
+  missing_albums: MissingAlbum[];
 }
 
 export interface Playlist {

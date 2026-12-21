@@ -2,6 +2,7 @@ pub mod alexa;
 pub mod alexa_auth;
 pub mod alexa_remote;
 pub mod alexa_stream;
+pub mod artist_meta;
 pub mod config;
 pub mod coordinator;
 pub mod listenbrainz;
