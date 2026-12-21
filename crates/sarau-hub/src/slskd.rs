@@ -3,6 +3,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
+use base64::Engine as _;
 use rand::distributions::Alphanumeric;
 use rand::Rng;
 use reqwest::Client;
@@ -292,7 +294,7 @@ impl SlskdManager {
         };
 
         let expected_tracks = match job.mbid.as_deref() {
-            Some(mbid) if !mbid.starts_with("itunes-") => fetch_expected_track_count(mbid).await,
+            Some(mbid) if !mbid.trim().is_empty() => fetch_expected_track_count(mbid).await,
             _ => None,
         };
 
@@ -302,11 +304,21 @@ impl SlskdManager {
 
         let clean_artist = strip_parens(&job.artist);
         let clean_album = strip_parens(&job.album);
+        let match_artist = if clean_artist.is_empty() {
+            job.artist.as_str()
+        } else {
+            clean_artist.as_str()
+        };
+        let match_album = if clean_album.is_empty() {
+            job.album.as_str()
+        } else {
+            clean_album.as_str()
+        };
         let queries = {
-            let q1 = format!("{clean_artist} {clean_album}").trim().to_owned();
+            let q1 = format!("{match_artist} {match_album}").trim().to_owned();
             let mut list = vec![q1.clone()];
-            if clean_album.len() >= 4 && clean_album.to_lowercase() != q1.to_lowercase() {
-                list.push(clean_album.clone());
+            if match_album.len() >= 4 && match_album.to_lowercase() != q1.to_lowercase() {
+                list.push(match_album.to_owned());
             }
             list
         };
@@ -327,8 +339,12 @@ impl SlskdManager {
 
             match self.search_slskd(&cfg, q, &cancel).await {
                 Ok(responses) => {
-                    candidates =
-                        rank_album_candidates(&responses, &job.artist, &job.album, expected_tracks);
+                    candidates = rank_album_candidates(
+                        &responses,
+                        match_artist,
+                        match_album,
+                        expected_tracks,
+                    );
                     if !candidates.is_empty() {
                         break;
                     }
@@ -359,6 +375,7 @@ impl SlskdManager {
         });
 
         let mut succeeded = false;
+        let mut downloaded_tracks = 0u32;
         let mut last_reason = String::new();
 
         for (idx, cand) in candidates.iter().enumerate() {
@@ -399,6 +416,7 @@ impl SlskdManager {
             {
                 MonitorOutcome::Succeeded => {
                     succeeded = true;
+                    downloaded_tracks = track_count;
                     break;
                 }
                 MonitorOutcome::Cancelled => {
@@ -445,6 +463,7 @@ impl SlskdManager {
         let wait_start = Instant::now();
         let target_album = normalize_album_title(&job.album);
         let target_artist = normalize_album_title(&job.artist);
+        let min_navidrome_tracks = downloaded_tracks.saturating_sub(1).max(1);
         let mut found_album_id: Option<String> = None;
 
         while wait_start.elapsed() < NAVIDROME_WAIT_TIMEOUT {
@@ -454,7 +473,8 @@ impl SlskdManager {
             tokio::time::sleep(Duration::from_secs(15)).await;
             if let Ok(res) = self.subsonic.search(&job.album).await {
                 if let Some(alb) = res.albums.into_iter().find(|a| {
-                    normalize_album_title(&a.name) == target_album
+                    a.song_count >= min_navidrome_tracks
+                        && normalize_album_title(&a.name) == target_album
                         && (target_artist.is_empty()
                             || normalize_album_title(&a.artist).contains(&target_artist)
                             || target_artist.contains(&normalize_album_title(&a.artist)))
@@ -728,43 +748,140 @@ impl SlskdManager {
 
     async fn cleanup_candidate_transfers(&self, cfg: &SlskdConfig, cand: &RankedCandidate) {
         let url = format!("{}/api/v0/transfers/downloads", cfg.base_url);
-        let Ok(resp) = self
+        if let Ok(resp) = self
             .http
             .get(&url)
             .header("X-API-Key", &cfg.api_key)
             .send()
             .await
-        else {
-            return;
-        };
-        let Ok(users) = resp.json::<Vec<SlskdUserTransfers>>().await else {
-            return;
-        };
-        let expected_names: std::collections::HashSet<&str> =
-            cand.files.iter().map(|f| f.filename.as_str()).collect();
-        let encoded_user: String =
-            url::form_urlencoded::byte_serialize(cand.username.as_bytes()).collect();
+        {
+            if let Ok(users) = resp.json::<Vec<SlskdUserTransfers>>().await {
+                let expected_names: std::collections::HashSet<&str> =
+                    cand.files.iter().map(|f| f.filename.as_str()).collect();
+                let encoded_user: String =
+                    url::form_urlencoded::byte_serialize(cand.username.as_bytes()).collect();
 
-        for user in users {
-            if user.username != cand.username {
-                continue;
-            }
-            for dir in user.directories {
-                for file in dir.files {
-                    if !expected_names.contains(file.filename.as_str()) {
+                for user in users {
+                    if user.username != cand.username {
                         continue;
                     }
-                    let del_url = format!(
-                        "{}/api/v0/transfers/downloads/{encoded_user}/{}?remove=true",
-                        cfg.base_url, file.id
-                    );
-                    let _ = self
-                        .http
-                        .delete(&del_url)
-                        .header("X-API-Key", &cfg.api_key)
-                        .send()
-                        .await;
+                    for dir in user.directories {
+                        for file in dir.files {
+                            if !expected_names.contains(file.filename.as_str()) {
+                                continue;
+                            }
+                            let del_url = format!(
+                                "{}/api/v0/transfers/downloads/{encoded_user}/{}?remove=true",
+                                cfg.base_url, file.id
+                            );
+                            let _ = self
+                                .http
+                                .delete(&del_url)
+                                .header("X-API-Key", &cfg.api_key)
+                                .send()
+                                .await;
+                        }
+                    }
                 }
+            }
+        }
+
+        // Also delete partial files left on disk so watch_beets never imports an incomplete album.
+        let Some(leaf) = remote_leaf_dir(&cand.directory) else {
+            return;
+        };
+        let target_basenames: std::collections::HashSet<String> = cand
+            .files
+            .iter()
+            .filter_map(|f| remote_basename(&f.filename).map(|b| b.to_ascii_lowercase()))
+            .collect();
+        if target_basenames.is_empty() {
+            return;
+        }
+        let encoded_leaf = encode_slskd_file_path(leaf);
+
+        for root in ["downloads", "incomplete"] {
+            let dir_url = format!(
+                "{}/api/v0/files/{root}/directories/{encoded_leaf}",
+                cfg.base_url
+            );
+            let resp = match self
+                .http
+                .get(&dir_url)
+                .header("X-API-Key", &cfg.api_key)
+                .send()
+                .await
+            {
+                Ok(r) if r.status().is_success() => r,
+                _ => continue,
+            };
+            let Ok(listing) = resp.json::<SlskdFileDir>().await else {
+                continue;
+            };
+
+            let mut remaining_audio = 0usize;
+            let mut blocked = false;
+            for entry in &listing.files {
+                let is_target = target_basenames.contains(&entry.name.to_ascii_lowercase());
+                let is_audio = is_any_audio_ext(&file_extension(&entry.name));
+                if !is_target {
+                    if is_audio {
+                        remaining_audio += 1;
+                    }
+                    continue;
+                }
+                if blocked {
+                    if is_audio {
+                        remaining_audio += 1;
+                    }
+                    continue;
+                }
+                let rel = format!("{leaf}/{}", entry.name);
+                let encoded_rel = encode_slskd_file_path(&rel);
+                let file_url = format!("{}/api/v0/files/{root}/files/{encoded_rel}", cfg.base_url);
+                match self
+                    .http
+                    .delete(&file_url)
+                    .header("X-API-Key", &cfg.api_key)
+                    .send()
+                    .await
+                {
+                    Ok(r) if r.status().is_success() || r.status().as_u16() == 404 => {
+                        debug!(root = %root, file = %rel, "deleted partial slskd file");
+                    }
+                    Ok(r) if matches!(r.status().as_u16(), 403 | 405) => {
+                        warn!(
+                            root = %root,
+                            status = %r.status(),
+                            "slskd rejected partial file deletion; enable SLSKD_REMOTE_FILE_MANAGEMENT=true"
+                        );
+                        blocked = true;
+                        if is_audio {
+                            remaining_audio += 1;
+                        }
+                    }
+                    Ok(r) => {
+                        debug!(root = %root, file = %rel, status = %r.status(), "failed to delete partial slskd file");
+                        if is_audio {
+                            remaining_audio += 1;
+                        }
+                    }
+                    Err(err) => {
+                        debug!(root = %root, file = %rel, error = %err, "failed to delete partial slskd file");
+                        if is_audio {
+                            remaining_audio += 1;
+                        }
+                    }
+                }
+            }
+
+            if !blocked && remaining_audio == 0 {
+                let _ = self
+                    .http
+                    .delete(&dir_url)
+                    .header("X-API-Key", &cfg.api_key)
+                    .send()
+                    .await;
             }
         }
     }
@@ -875,11 +992,45 @@ struct SlskdTransferFile {
     state: String,
 }
 
+#[derive(Debug, Deserialize)]
+struct SlskdFileDir {
+    #[serde(default)]
+    files: Vec<SlskdFileEntry>,
+}
+
+#[derive(Debug, Deserialize)]
+struct SlskdFileEntry {
+    name: String,
+}
+
 fn parent_directory(filename: &str) -> &str {
     match filename.rfind(['\\', '/']) {
         Some(pos) => &filename[..pos],
         None => "",
     }
+}
+
+fn remote_leaf_dir(directory: &str) -> Option<&str> {
+    directory
+        .split(['\\', '/'])
+        .map(str::trim)
+        .rfind(|s| !s.is_empty())
+}
+
+fn remote_basename(filename: &str) -> Option<&str> {
+    filename
+        .split(['\\', '/'])
+        .map(str::trim)
+        .rfind(|s| !s.is_empty())
+}
+
+fn encode_slskd_file_path(rel_path: &str) -> String {
+    let b64 = BASE64_STANDARD.encode(rel_path.as_bytes());
+    url::form_urlencoded::byte_serialize(b64.as_bytes()).collect()
+}
+
+fn is_any_audio_ext(ext: &str) -> bool {
+    matches!(ext, "flac" | "mp3" | "m4a" | "ogg" | "opus" | "wav")
 }
 
 fn file_extension(filename: &str) -> String {
@@ -1001,9 +1152,9 @@ pub fn rank_album_candidates(
     });
 
     let min_tracks = match expected {
-        Some(exp) if exp >= 3 => (exp * 2).div_ceil(3).max(2),
+        Some(exp) if exp >= 4 => exp.saturating_sub(1),
         Some(exp) => exp.max(1),
-        None => 2,
+        None => 3,
     };
 
     let mut ranked = Vec::new();
@@ -1146,6 +1297,21 @@ mod tests {
                     None,
                 ),
             },
+            // Missing 3 tracks (10 out of 13) -> excluded under strict threshold
+            SlskdSearchResponse {
+                username: "missing_three_peer".into(),
+                has_free_upload_slot: true,
+                queue_length: 0,
+                upload_speed: 9_000_000,
+                files: make_files(
+                    "Music\\Incubus\\Morning View",
+                    10,
+                    "flac",
+                    Some(16),
+                    Some(44100),
+                    None,
+                ),
+            },
             // MP3 320 fallback -> Tier 2
             SlskdSearchResponse {
                 username: "mp3_peer".into(),
@@ -1202,5 +1368,44 @@ mod tests {
         assert_eq!(ranked[1].tier, QualityTier::Flac1644);
         assert_eq!(ranked[2].username, "mp3_peer");
         assert_eq!(ranked[2].tier, QualityTier::Mp3320);
+    }
+
+    #[test]
+    fn strip_parens_matches_remastered_album_titles() {
+        let clean = strip_parens("Transa (2012 Remaster)");
+        assert_eq!(clean, "Transa");
+        let responses = vec![SlskdSearchResponse {
+            username: "mpb_peer".into(),
+            has_free_upload_slot: true,
+            queue_length: 0,
+            upload_speed: 5_000_000,
+            files: make_files(
+                "Music\\Caetano Veloso\\Transa (1972)",
+                7,
+                "flac",
+                Some(16),
+                Some(44100),
+                None,
+            ),
+        }];
+        let ranked = rank_album_candidates(&responses, "Caetano Veloso", &clean, Some(7));
+        assert_eq!(ranked.len(), 1);
+        assert_eq!(ranked[0].username, "mpb_peer");
+    }
+
+    #[test]
+    fn parses_remote_paths_and_encodes_base64_urls() {
+        assert_eq!(
+            remote_leaf_dir("shared\\Music\\2014-cavalo\\"),
+            Some("2014-cavalo")
+        );
+        assert_eq!(
+            remote_basename("/home/peer/Cavalo/01 - Nada.flac"),
+            Some("01 - Nada.flac")
+        );
+        assert_eq!(
+            encode_slskd_file_path("Cavalo (2014)"),
+            "Q2F2YWxvICgyMDE0KQ%3D%3D"
+        );
     }
 }

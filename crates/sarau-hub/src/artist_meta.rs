@@ -1088,6 +1088,27 @@ async fn search_external_albums_musicbrainz(trimmed: &str, limit: usize) -> Vec<
 }
 
 pub async fn fetch_expected_track_count(rg_mbid: &str) -> Option<u32> {
+    if let Some(itunes_id) = rg_mbid.strip_prefix("itunes-") {
+        if !itunes_id.is_empty() && itunes_id.bytes().all(|b| b.is_ascii_digit()) {
+            let resp = shared_http()
+                .get("https://itunes.apple.com/lookup")
+                .query(&[("id", itunes_id)])
+                .timeout(Duration::from_secs(5))
+                .send()
+                .await
+                .ok()?;
+            if resp.status().is_success() {
+                if let Ok(parsed) = resp.json::<ItunesSearchResp>().await {
+                    return parsed
+                        .results
+                        .into_iter()
+                        .find_map(|r| (r.track_count > 0).then_some(r.track_count));
+                }
+            }
+            return None;
+        }
+    }
+
     let resp = mb_get_json::<MbReleaseMediaResp>(
         "https://musicbrainz.org/ws/2/release",
         &[
