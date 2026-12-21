@@ -83,6 +83,7 @@ pub fn build_app_state(
         store.clone(),
         subsonic.clone(),
     ));
+    slskd.resume_processing_jobs();
 
     Ok(AppState {
         coordinator,

@@ -118,6 +118,36 @@ impl SlskdManager {
         self.config.is_some()
     }
 
+    /// Re-attaches Navidrome polling watchers for jobs that persisted in `Processing`
+    /// across a Hub restart, so they don't remain stuck indefinitely.
+    pub fn resume_processing_jobs(self: &Arc<Self>) {
+        if tokio::runtime::Handle::try_current().is_err() {
+            return;
+        }
+        let pending: Vec<(String, DownloadJob, Arc<AtomicBool>)> = {
+            let guard = self.jobs.lock().expect("slskd jobs mutex poisoned");
+            guard
+                .iter()
+                .filter(|(_, m)| m.job.status == DownloadJobStatus::Processing)
+                .map(|(id, m)| (id.clone(), m.job.clone(), m.control.cancel.clone()))
+                .collect()
+        };
+        for (id, job, cancel) in pending {
+            let mgr = Arc::clone(self);
+            let downloaded_tracks = job.completed_tracks.max(job.total_tracks).max(1);
+            info!(
+                job_id = %id,
+                artist = %job.artist,
+                album = %job.album,
+                "resuming processing download watcher after restart"
+            );
+            tokio::spawn(async move {
+                mgr.wait_for_navidrome(id, job, downloaded_tracks, cancel)
+                    .await;
+            });
+        }
+    }
+
     pub fn state(&self) -> DownloadsState {
         let guard = self.jobs.lock().expect("slskd jobs mutex poisoned");
         let mut list: Vec<DownloadJob> = guard.values().map(|m| m.job.clone()).collect();
@@ -488,6 +518,17 @@ impl SlskdManager {
                 "Download concluído · Beets organizando tags e Navidrome escaneando...".into();
         });
 
+        self.wait_for_navidrome(id, job, downloaded_tracks, cancel)
+            .await;
+    }
+
+    async fn wait_for_navidrome(
+        &self,
+        id: String,
+        job: DownloadJob,
+        downloaded_tracks: u32,
+        cancel: Arc<AtomicBool>,
+    ) {
         let mut wait_start = Instant::now();
         let target_album = normalize_album_title(&job.album);
         let target_artist = normalize_album_title(&job.artist);
@@ -518,7 +559,6 @@ impl SlskdManager {
                             .into();
                 });
             }
-            tokio::time::sleep(Duration::from_secs(15)).await;
             if let Ok(res) = self.subsonic.search(&job.album).await {
                 if let Some(alb) = res.albums.into_iter().find(|a| {
                     a.song_count >= min_navidrome_tracks
@@ -531,6 +571,7 @@ impl SlskdManager {
                     break;
                 }
             }
+            tokio::time::sleep(Duration::from_secs(15)).await;
         }
 
         self.update_job(&id, |j| {
@@ -1829,5 +1870,42 @@ mod tests {
             encode_slskd_file_path("Cavalo (2014)"),
             "Q2F2YWxvICgyMDE0KQ%3D%3D"
         );
+    }
+
+    #[test]
+    fn preserves_processing_jobs_and_fails_interrupted_downloads_on_startup() {
+        let store = SessionStore::in_memory().unwrap();
+        let make_job = |id: &str, status: DownloadJobStatus| DownloadJob {
+            id: id.into(),
+            artist: "Test Artist".into(),
+            album: "Test Album".into(),
+            year: Some(2020),
+            mbid: None,
+            cover_url: None,
+            status,
+            status_detail: "ok".into(),
+            quality_label: Some("FLAC 16/44".into()),
+            current_peer: None,
+            attempt: 1,
+            total_candidates: 1,
+            completed_tracks: 10,
+            total_tracks: 10,
+            percent: 100,
+            navidrome_album_id: None,
+            error: None,
+            created_at_ms: 1,
+            updated_at_ms: 1,
+        };
+        store.save_download_job(&make_job("job-proc", DownloadJobStatus::Processing));
+        store.save_download_job(&make_job("job-dl", DownloadJobStatus::Downloading));
+        store.save_download_job(&make_job("job-search", DownloadJobStatus::Searching));
+
+        let subsonic = OpenSubsonicClient::new("http://127.0.0.1:4533", "u", "p").unwrap();
+        let mgr = SlskdManager::new(None, None, store, subsonic);
+        let jobs = mgr.state().jobs;
+        let status_of = |id: &str| jobs.iter().find(|j| j.id == id).map(|j| j.status);
+        assert_eq!(status_of("job-proc"), Some(DownloadJobStatus::Processing));
+        assert_eq!(status_of("job-dl"), Some(DownloadJobStatus::Failed));
+        assert_eq!(status_of("job-search"), Some(DownloadJobStatus::Failed));
     }
 }
