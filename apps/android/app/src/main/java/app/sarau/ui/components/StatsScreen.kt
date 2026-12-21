@@ -38,14 +38,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -55,7 +53,6 @@ import app.sarau.playback.SarauAppContainer
 import app.sarau.ui.theme.LocalSarauColors
 import app.sarau.ui.theme.SarauColors
 import coil.compose.AsyncImage
-import kotlinx.coroutines.launch
 import java.util.Calendar
 
 private fun formatHoursMins(ms: Long): String {
@@ -74,8 +71,6 @@ fun StatsScreen(
 ) {
     val colors = LocalSarauColors.current
     val cfg = container.config.value
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val defaultMonth = remember {
         val cal = Calendar.getInstance()
         "%04d-%02d".format(cal.get(Calendar.YEAR), cal.get(Calendar.MONTH) + 1)
@@ -84,7 +79,7 @@ fun StatsScreen(
     var months by remember { mutableStateOf(listOf(defaultMonth)) }
     var selectedMonth by remember { mutableStateOf(defaultMonth) }
     var stats by remember { mutableStateOf<ListeningStats?>(null) }
-    var sharing by remember { mutableStateOf(false) }
+    var shareSheetOpen by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(cfg.hubUrl) {
@@ -207,42 +202,23 @@ fun StatsScreen(
         if (stats != null && stats!!.totalPlays > 0L) {
             item {
                 Button(
-                    onClick = {
-                        val snap = stats ?: return@Button
-                        sharing = true
-                        scope.launch {
-                            runCatching {
-                                shareMonthlyWrappedCard(
-                                    context = context,
-                                    api = container.api,
-                                    config = cfg,
-                                    stats = snap,
-                                    periodLabel = periodLabel,
-                                    fileSuffix = if (range == "month") selectedMonth else range,
-                                )
-                            }.onFailure { error = it.message }
-                            sharing = false
-                        }
-                    },
-                    enabled = !sharing,
+                    onClick = { shareSheetOpen = true },
                     shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = colors.accent,
                         contentColor = colors.accentInk,
-                        disabledContainerColor = colors.surfaceElevated,
-                        disabledContentColor = colors.inkSubtle,
                     ),
                 ) {
                     Icon(
                         Icons.Rounded.Share,
                         contentDescription = null,
-                        tint = if (sharing) colors.inkSubtle else colors.accentInk,
+                        tint = colors.accentInk,
                         modifier = Modifier.size(18.dp),
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        text = if (sharing) "Gerando card..." else "Compartilhar Card ($periodLabel)",
-                        color = if (sharing) colors.inkSubtle else colors.accentInk,
+                        text = "Compartilhar Card ($periodLabel)",
+                        color = colors.accentInk,
                         fontWeight = FontWeight.SemiBold,
                     )
                 }
@@ -501,6 +477,18 @@ fun StatsScreen(
         }
 
         item { Spacer(Modifier.height(100.dp)) }
+    }
+
+    val snapForShare = stats
+    if (shareSheetOpen && snapForShare != null) {
+        WrappedShareSheet(
+            api = container.api,
+            config = cfg,
+            stats = snapForShare,
+            periodLabel = periodLabel,
+            fileSuffix = if (range == "month") selectedMonth else range,
+            onDismiss = { shareSheetOpen = false },
+        )
     }
 }
 

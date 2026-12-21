@@ -128,11 +128,11 @@ internal data class VisibleStoryTrack(
     val isFeatured: Boolean,
 )
 
-private const val STORY_W = 1080f
-private const val STORY_H = 1920f
+internal const val STORY_W = 1080f
+internal const val STORY_H = 1920f
 
-private const val FALLBACK_ACCENT = 0xFFE6A856.toInt()
-private val FALLBACK_SWATCHES = listOf(
+internal const val FALLBACK_ACCENT = 0xFFE6A856.toInt()
+internal val FALLBACK_SWATCHES = listOf(
     0xFFE6A856.toInt(),
     0xFF845240.toInt(),
     0xFF3E4C60.toInt(),
@@ -212,16 +212,16 @@ internal fun formatStoryQuality(tracks: List<Track>, albumFormat: String? = null
     }
 }
 
-private fun luminance(color: Int): Double =
+internal fun luminance(color: Int): Double =
     0.299 * Color.red(color) + 0.587 * Color.green(color) + 0.114 * Color.blue(color)
 
-private fun withAlpha(color: Int, alpha: Float): Int =
+internal fun withAlpha(color: Int, alpha: Float): Int =
     Color.argb((alpha.coerceIn(0f, 1f) * 255f).roundToInt(), Color.red(color), Color.green(color), Color.blue(color))
 
-private fun contrastInk(bgColor: Int): Int =
+internal fun contrastInk(bgColor: Int): Int =
     if (luminance(bgColor) > 138.0) Color.rgb(16, 14, 14) else Color.rgb(250, 246, 240)
 
-private fun darkenForLight(color: Int, maxLum: Double = 134.0): Int {
+internal fun darkenForLight(color: Int, maxLum: Double = 134.0): Int {
     val lum = luminance(color)
     if (lum <= maxLum || lum <= 0.0) return color
     val s = maxLum / lum
@@ -303,7 +303,7 @@ fun extractStoryPalette(bitmap: Bitmap?): StoryPalette {
     }.getOrDefault(StoryPalette(FALLBACK_ACCENT, FALLBACK_SWATCHES))
 }
 
-private fun fastBlurBitmap(src: Bitmap, outW: Int = 135, outH: Int = 240, radius: Int = 9): Bitmap {
+internal fun fastBlurBitmap(src: Bitmap, outW: Int = 135, outH: Int = 240, radius: Int = 9): Bitmap {
     // Center-crop source to 9:16 before downscaling for natural bokeh aspect ratio.
     val targetRatio = outW.toFloat() / outH.toFloat()
     val srcRatio = src.width.toFloat() / src.height.toFloat()
@@ -375,14 +375,14 @@ private val wordmarkSquarePathAndroid: Path? by lazy {
     runCatching { PathParser.createPathFromPathData(SARAU_WORDMARK_SQUARE_PATH) }.getOrNull()
 }
 
-private val fontDisplayBold: Typeface by lazy { Typeface.create("sans-serif", Typeface.BOLD) }
-private val fontBodyReg: Typeface by lazy { Typeface.create("sans-serif", Typeface.NORMAL) }
-private val fontBodyMed: Typeface by lazy { Typeface.create("sans-serif-medium", Typeface.NORMAL) }
-private val fontBodyBold: Typeface by lazy { Typeface.create("sans-serif", Typeface.BOLD) }
-private val fontMono: Typeface by lazy { Typeface.create(Typeface.MONOSPACE, Typeface.NORMAL) }
-private val fontMonoBold: Typeface by lazy { Typeface.create(Typeface.MONOSPACE, Typeface.BOLD) }
+internal val fontDisplayBold: Typeface by lazy { Typeface.create("sans-serif", Typeface.BOLD) }
+internal val fontBodyReg: Typeface by lazy { Typeface.create("sans-serif", Typeface.NORMAL) }
+internal val fontBodyMed: Typeface by lazy { Typeface.create("sans-serif-medium", Typeface.NORMAL) }
+internal val fontBodyBold: Typeface by lazy { Typeface.create("sans-serif", Typeface.BOLD) }
+internal val fontMono: Typeface by lazy { Typeface.create(Typeface.MONOSPACE, Typeface.NORMAL) }
+internal val fontMonoBold: Typeface by lazy { Typeface.create(Typeface.MONOSPACE, Typeface.BOLD) }
 
-private fun ellipsize(text: String, paint: Paint, maxWidth: Float): String {
+internal fun ellipsize(text: String, paint: Paint, maxWidth: Float): String {
     if (paint.measureText(text) <= maxWidth) return text
     var s = text
     while (s.length > 1 && paint.measureText("$s…") > maxWidth) {
@@ -391,7 +391,7 @@ private fun ellipsize(text: String, paint: Paint, maxWidth: Float): String {
     return "$s…"
 }
 
-private fun wrapLines(text: String, paint: Paint, maxWidth: Float, maxLines: Int): List<String> {
+internal fun wrapLines(text: String, paint: Paint, maxWidth: Float, maxLines: Int): List<String> {
     val words = text.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
     if (words.isEmpty()) return listOf("")
     val lines = mutableListOf<String>()
@@ -422,7 +422,7 @@ private fun wrapLines(text: String, paint: Paint, maxWidth: Float, maxLines: Int
     return lines.take(maxLines)
 }
 
-private fun drawSarauWordmarkCanvas(
+internal fun drawSarauWordmarkCanvas(
     canvas: Canvas,
     x: Float,
     yTop: Float,
@@ -468,7 +468,7 @@ private fun drawSarauWordmarkCanvas(
     }
 }
 
-private fun drawRadialGlow(
+internal fun drawRadialGlow(
     canvas: Canvas,
     cx: Float,
     cy: Float,
@@ -493,7 +493,7 @@ private fun drawRadialGlow(
     canvas.drawRect(0f, 0f, STORY_W, STORY_H, p)
 }
 
-private fun drawCoverWithShadow(
+internal fun drawCoverWithShadow(
     canvas: Canvas,
     cover: Bitmap?,
     x: Float,
@@ -597,12 +597,12 @@ private fun findFeaturedTrack(detail: AlbumDetail, featuredId: String?): Track? 
     if (featuredId == null) null else detail.tracks.firstOrNull { it.id == featuredId }
 
 // Top-aligned text helper matching Canvas textBaseline = "top".
-private fun drawTextTop(canvas: Canvas, text: String, x: Float, yTop: Float, paint: Paint) {
+internal fun drawTextTop(canvas: Canvas, text: String, x: Float, yTop: Float, paint: Paint) {
     val fm = paint.fontMetrics
     canvas.drawText(text, x, yTop - fm.ascent, paint)
 }
 
-private fun drawTextMidY(canvas: Canvas, text: String, x: Float, yMid: Float, paint: Paint) {
+internal fun drawTextMidY(canvas: Canvas, text: String, x: Float, yMid: Float, paint: Paint) {
     val fm = paint.fontMetrics
     canvas.drawText(text, x, yMid - (fm.ascent + fm.descent) / 2f, paint)
 }

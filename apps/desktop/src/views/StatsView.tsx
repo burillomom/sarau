@@ -3,24 +3,17 @@ import { LayoutGroup, motion } from "motion/react";
 import {
   BarChart3,
   Clock,
-  Copy,
   Disc3,
-  Download,
   Headphones,
   Mic2,
   Share2,
-  X,
 } from "lucide-react";
 import { getStats, getStatsMonths } from "../lib/api";
-import {
-  copyWrappedPng,
-  downloadWrappedPng,
-  formatMonthLabel,
-  renderWrappedCardCanvas,
-} from "../lib/wrappedCard";
+import { formatMonthLabel } from "../lib/wrappedCard";
 import type { ListeningStats } from "../types/protocol";
 import { useSarauStore } from "../store/useSarauStore";
 import { Artwork } from "../components/Artwork";
+import { WrappedShareModal } from "../components/WrappedShareModal";
 
 type StatsRange = "7d" | "30d" | "month" | "year" | "all";
 
@@ -57,10 +50,6 @@ export function StatsView() {
   const [error, setError] = useState<string | null>(null);
 
   const [cardOpen, setCardOpen] = useState(false);
-  const [cardGenerating, setCardGenerating] = useState(false);
-  const [cardCanvas, setCardCanvas] = useState<HTMLCanvasElement | null>(null);
-  const [cardPreviewUrl, setCardPreviewUrl] = useState<string | null>(null);
-  const [cardStatus, setCardStatus] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -110,37 +99,9 @@ export function StatsView() {
       ? formatMonthLabel(selectedMonth)
       : RANGES.find((r) => r.id === range)?.label ?? "30 dias";
 
-  const handleOpenCard = async () => {
+  const handleOpenCard = () => {
     if (!stats || stats.total_plays === 0) return;
     setCardOpen(true);
-    setCardGenerating(true);
-    setCardStatus(null);
-    try {
-      const canvas = await renderWrappedCardCanvas(config, stats, activePeriodLabel);
-      setCardCanvas(canvas);
-      setCardPreviewUrl(canvas.toDataURL("image/png"));
-    } catch (err) {
-      setCardStatus(err instanceof Error ? err.message : "Erro ao gerar card.");
-    } finally {
-      setCardGenerating(false);
-    }
-  };
-
-  const handleDownloadCard = async () => {
-    if (!cardCanvas) return;
-    const suffix = range === "month" ? selectedMonth : range;
-    await downloadWrappedPng(cardCanvas, `sarau-wrapped-${suffix}.png`);
-    setCardStatus("PNG salvo!");
-  };
-
-  const handleCopyCard = async () => {
-    if (!cardCanvas) return;
-    try {
-      const ok = await copyWrappedPng(cardCanvas);
-      setCardStatus(ok ? "Copiado para a área de transferência!" : "Use Baixar PNG neste navegador.");
-    } catch {
-      setCardStatus("Não foi possível copiar — use Baixar PNG.");
-    }
   };
 
   const maxHour = Math.max(1, ...(stats?.by_hour.map((b) => b.plays) ?? [1]));
@@ -441,70 +402,14 @@ export function StatsView() {
         )
       )}
 
-      {cardOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
-          onClick={() => setCardOpen(false)}
-        >
-          <div
-            className="flex max-h-[92vh] w-full max-w-md flex-col gap-4 rounded-2xl border border-border bg-surface p-5 shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between">
-              <div>
-                <h2 className="text-base font-semibold text-ink">Sarau Wrapped</h2>
-                <p className="text-xs text-ink-muted">{activePeriodLabel} · 1080×1600 PNG</p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setCardOpen(false)}
-                aria-label="Fechar"
-                className="btn-press rounded-full p-1.5 text-ink-muted hover:bg-surface-hover hover:text-ink"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div className="flex min-h-64 flex-1 items-center justify-center overflow-hidden rounded-xl border border-border-subtle bg-bg">
-              {cardGenerating ? (
-                <div className="text-xs text-ink-muted">Renderizando card...</div>
-              ) : cardPreviewUrl ? (
-                <img
-                  src={cardPreviewUrl}
-                  alt={`Sarau Wrapped ${activePeriodLabel}`}
-                  className="max-h-[60vh] w-auto object-contain"
-                />
-              ) : (
-                <div className="text-xs text-danger">{cardStatus ?? "Falha ao renderizar."}</div>
-              )}
-            </div>
-
-            {cardStatus && cardPreviewUrl && (
-              <p className="text-center text-xs font-medium text-accent">{cardStatus}</p>
-            )}
-
-            <div className="flex items-center gap-2.5">
-              <button
-                type="button"
-                onClick={handleDownloadCard}
-                disabled={!cardCanvas || cardGenerating}
-                className="btn-press inline-flex flex-1 items-center justify-center gap-2 rounded-full bg-accent px-4 py-2 text-xs font-semibold text-accent-ink hover:bg-accent-strong disabled:opacity-40"
-              >
-                <Download className="h-3.5 w-3.5" />
-                <span>Baixar PNG</span>
-              </button>
-              <button
-                type="button"
-                onClick={handleCopyCard}
-                disabled={!cardCanvas || cardGenerating}
-                className="btn-press inline-flex flex-1 items-center justify-center gap-2 rounded-full border border-border bg-surface-elevated px-4 py-2 text-xs font-medium text-ink hover:bg-surface-hover disabled:opacity-40"
-              >
-                <Copy className="h-3.5 w-3.5" />
-                <span>Copiar imagem</span>
-              </button>
-            </div>
-          </div>
-        </div>
+      {stats && (
+        <WrappedShareModal
+          open={cardOpen}
+          onClose={() => setCardOpen(false)}
+          stats={stats}
+          periodLabel={activePeriodLabel}
+          fileSuffix={range === "month" ? selectedMonth : range}
+        />
       )}
     </div>
   );
