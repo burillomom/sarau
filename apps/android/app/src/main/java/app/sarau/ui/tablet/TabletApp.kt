@@ -161,7 +161,6 @@ import app.sarau.ui.components.ArtistBioCard
 import app.sarau.ui.components.ArtistMissingDiscographyRow
 import app.sarau.ui.components.ArtistSimilarRow
 import app.sarau.ui.components.ArtistTopTracksSection
-import app.sarau.ui.components.MomentHeroCard
 import app.sarau.ui.components.PartyDialog
 import app.sarau.ui.components.SarauBrandLockup
 import app.sarau.ui.components.SleepTimerDialog
@@ -887,8 +886,6 @@ private fun TabletHomeView(
 ) {
     val colors = LocalSarauColors.current
     val scope = rememberCoroutineScope()
-    val weather by container.weather.collectAsState()
-    val clock = rememberLiveClock()
     var shelf by remember { mutableStateOf<HomeShelf?>(null) }
     var randomAlbums by remember { mutableStateOf<List<Album>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
@@ -960,17 +957,6 @@ private fun TabletHomeView(
                 verticalArrangement = Arrangement.spacedBy(28.dp),
                 modifier = Modifier.statusBarsPadding(),
             ) {
-                if (config.showMomentCard) {
-                    item {
-                        MomentHeroCard(
-                            clock = clock,
-                            weather = weather,
-                            onConfigureCity = onOpenSettings,
-                            wide = true,
-                            modifier = Modifier.padding(horizontal = 24.dp),
-                        )
-                    }
-                }
                 if (s.recent.isNotEmpty()) {
                     item { AlbumCarousel(stringResource(R.string.section_recently_played), s.recent, container, config, onOpenAlbum, edgeToEdge = true) }
                 }

@@ -66,15 +66,15 @@ fun SarauTheme(
         label = "sarauAccentStrong",
     )
 
-    val bgTintAmount = if (tint == AccentTint.DYNAMIC) 0.06f else 0.04f
-    val surfaceTintAmount = if (tint == AccentTint.DYNAMIC) 0.08f else 0.055f
+    val bgTintAmount = if (tint == AccentTint.DYNAMIC) 0.03f else 0.02f
+    val surfaceTintAmount = if (tint == AccentTint.DYNAMIC) 0.04f else 0.03f
 
     val palette = SarauColors(
         bg = lerp(Color(0xFF0E0E11), accent, bgTintAmount),
         surface = lerp(Color(0xFF16161A), accent, surfaceTintAmount),
-        surfaceElevated = lerp(Color(0xFF1F1F25), accent, surfaceTintAmount + 0.015f),
-        surfaceActive = lerp(Color(0xFF292931), accent, 0.09f),
-        border = lerp(Color(0xFF31313B), accent, 0.11f),
+        surfaceElevated = lerp(Color(0xFF1F1F25), accent, surfaceTintAmount + 0.01f),
+        surfaceActive = lerp(Color(0xFF292931), accent, 0.05f),
+        border = lerp(Color(0xFF31313B), accent, 0.03f),
         ink = lerp(Color(0xFFF3F3F6), accent, 0.03f),
         inkMuted = lerp(Color(0xFFA6A6B2), accent, 0.06f),
         inkSubtle = lerp(Color(0xFF757582), accent, 0.07f),

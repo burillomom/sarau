@@ -14,7 +14,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -51,9 +50,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -244,14 +241,13 @@ internal fun SlidingFloatingDock(
         }
     }
 
-    val dockShape = RoundedCornerShape(28.dp)
+    val dockShape = RoundedCornerShape(26.dp)
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .shadow(14.dp, dockShape)
+            .shadow(12.dp, dockShape)
             .clip(dockShape)
             .background(colors.surfaceElevated.copy(alpha = 0.96f))
-            .border(1.dp, colors.border.copy(alpha = 0.65f), dockShape)
             .pointerInput(items.size) {
                 detectHorizontalDragGestures(
                     onDragStart = { offset ->
@@ -310,40 +306,18 @@ internal fun SlidingFloatingDock(
                         (abs(pillPos.velocity) * 0.016f).coerceIn(0f, 0.28f)
                     }
                     val centerX = (pillPos.value + 0.5f) * slotWidth
-                    val insetH = 2.dp.toPx()
+                    val insetH = 0.dp.toPx()
                     val pillWidth = ((slotWidth - insetH * 2f) * (1f + stretch)).coerceAtMost(size.width)
                     val pillHeight = size.height * (1f - stretch * 0.12f)
                     val left = (centerX - pillWidth / 2f).coerceIn(0f, (size.width - pillWidth).coerceAtLeast(0f))
                     val top = (size.height - pillHeight) / 2f
-                    val corner = CornerRadius(22.dp.toPx(), 22.dp.toPx())
+                    val corner = CornerRadius(20.dp.toPx(), 20.dp.toPx())
 
                     drawRoundRect(
-                        brush = Brush.verticalGradient(
-                            colorStops = arrayOf(
-                                0f to colors.accent.copy(alpha = 0.28f * pillAlpha),
-                                1f to colors.accent.copy(alpha = 0.14f * pillAlpha),
-                            ),
-                            startY = top,
-                            endY = top + pillHeight,
-                        ),
+                        color = colors.accent.copy(alpha = 0.16f * pillAlpha),
                         topLeft = Offset(left, top),
                         size = Size(pillWidth, pillHeight),
                         cornerRadius = corner,
-                    )
-                    drawRoundRect(
-                        color = colors.accentStrong.copy(alpha = 0.36f * pillAlpha),
-                        topLeft = Offset(left, top),
-                        size = Size(pillWidth, pillHeight),
-                        cornerRadius = corner,
-                        style = Stroke(width = 1.dp.toPx()),
-                    )
-                    val barW = 22.dp.toPx().coerceAtMost(pillWidth * 0.5f)
-                    val barH = 2.5.dp.toPx()
-                    drawRoundRect(
-                        color = colors.accentStrong.copy(alpha = 0.90f * pillAlpha),
-                        topLeft = Offset(left + (pillWidth - barW) / 2f, top + 3.dp.toPx()),
-                        size = Size(barW, barH),
-                        cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx()),
                     )
                 },
             horizontalArrangement = Arrangement.SpaceEvenly,
@@ -359,7 +333,7 @@ internal fun SlidingFloatingDock(
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .clip(RoundedCornerShape(22.dp))
+                        .clip(RoundedCornerShape(20.dp))
                         .bounceClickable(pressedScale = 0.92f, haptic = true) { onSelect(idx) }
                         .padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -505,30 +479,10 @@ fun Modifier.slidingVerticalRailBackground(
         val corner = CornerRadius(pillCornerDp.toPx(), pillCornerDp.toPx())
 
         drawRoundRect(
-            brush = Brush.horizontalGradient(
-                colorStops = arrayOf(
-                    0f to accentColor.copy(alpha = 0.26f * pillAlpha),
-                    1f to accentColor.copy(alpha = 0.12f * pillAlpha),
-                ),
-            ),
+            color = accentColor.copy(alpha = 0.16f * pillAlpha),
             topLeft = Offset(0f, top),
             size = Size(size.width, slotHeight),
             cornerRadius = corner,
-        )
-        drawRoundRect(
-            color = accentStrong.copy(alpha = 0.34f * pillAlpha),
-            topLeft = Offset(0f, top),
-            size = Size(size.width, slotHeight),
-            cornerRadius = corner,
-            style = Stroke(width = 1.dp.toPx()),
-        )
-        val barW = barWidthDp.toPx()
-        val barH = (slotHeight * 0.50f).coerceAtLeast(14.dp.toPx())
-        drawRoundRect(
-            color = accentStrong.copy(alpha = 0.95f * pillAlpha),
-            topLeft = Offset(2.dp.toPx(), top + (slotHeight - barH) / 2f),
-            size = Size(barW, barH),
-            cornerRadius = CornerRadius(barW / 2f, barW / 2f),
         )
     }
 }

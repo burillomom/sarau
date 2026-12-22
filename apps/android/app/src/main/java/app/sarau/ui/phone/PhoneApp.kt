@@ -207,13 +207,11 @@ import app.sarau.ui.components.AudioFormatBadge
 import app.sarau.ui.components.DownloadsScreen
 import app.sarau.ui.components.ExternalAlbumsSection
 import app.sarau.ui.components.LyricsHitsSection
-import app.sarau.ui.components.MomentHeroCard
 import app.sarau.ui.components.PartyDialog
 import app.sarau.ui.components.SarauBrandLockup
 import app.sarau.ui.components.SleepTimerDialog
 import app.sarau.ui.components.StatsScreen
 import app.sarau.ui.components.formatSleepTimerBadge
-import app.sarau.ui.components.rememberLiveClock
 import app.sarau.ui.theme.DynamicTintExtractor
 import app.sarau.ui.theme.LocalSarauColors
 import app.sarau.ui.theme.accentForTint
@@ -588,12 +586,7 @@ fun PhoneApp(container: SarauAppContainer) {
             } else {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(colors.surfaceElevated.copy(alpha = 0.68f))
-                        .border(1.dp, colors.border.copy(alpha = 0.36f), CircleShape)
-                        .padding(start = 10.dp, end = 12.dp, top = 7.dp, bottom = 7.dp),
+                    modifier = Modifier.padding(start = 4.dp),
                 ) {
                     SarauBrandLockup(
                         iconSize = 22.dp,
@@ -602,12 +595,6 @@ fun PhoneApp(container: SarauAppContainer) {
                         inkColor = colors.ink,
                         accentColor = colors.accent,
                         tileColor = colors.surface,
-                    )
-                    Box(
-                        modifier = Modifier
-                            .size(7.dp)
-                            .clip(CircleShape)
-                            .background(if (connection == ConnectionState.CONNECTED) colors.ok else colors.inkSubtle),
                     )
                 }
             }
@@ -709,8 +696,7 @@ fun PhoneApp(container: SarauAppContainer) {
                             }
                             .shadow(10.dp, miniShape)
                             .clip(miniShape)
-                            .background(lerp(colors.surfaceElevated, colors.accent, 0.12f))
-                            .border(1.dp, colors.accent.copy(alpha = 0.25f), miniShape)
+                            .background(colors.surfaceElevated)
                             .pointerInput(track.id) {
                                 var lastX = 0f
                                 detectHorizontalDragGestures(
@@ -1086,13 +1072,8 @@ internal fun TopHeaderGlassButton(
             .size(40.dp)
             .clip(CircleShape)
             .background(
-                if (highlighted) lerp(colors.surfaceElevated, colors.accent, 0.24f).copy(alpha = 0.85f)
-                else colors.surfaceElevated.copy(alpha = 0.72f),
-            )
-            .border(
-                1.dp,
-                if (highlighted) colors.accent.copy(alpha = 0.55f) else colors.border.copy(alpha = 0.40f),
-                CircleShape,
+                if (highlighted) colors.accent.copy(alpha = 0.20f)
+                else colors.surfaceElevated.copy(alpha = 0.78f),
             )
             .bounceClickable(pressedScale = 0.90f, onClick = onClick),
         contentAlignment = Alignment.Center,
@@ -1131,7 +1112,6 @@ internal fun MixHeroCard(
             .height(108.dp)
             .clip(shape)
             .background(Brush.linearGradient(listOf(startColor, endColor)))
-            .border(1.dp, colors.accent.copy(alpha = 0.28f), shape)
             .bounceClickable(pressedScale = 0.95f) { if (!busy) onClick() },
     ) {
         val coverUrl = container.api.coverUrl(config, spec.coverArtId, 280)
@@ -1266,16 +1246,14 @@ internal fun TopArtistsCarousel(
                             modifier = Modifier
                                 .size(118.dp)
                                 .clip(CircleShape)
-                                .background(colors.surfaceElevated)
-                                .border(1.dp, colors.border.copy(alpha = 0.35f), CircleShape),
+                                .background(colors.surfaceElevated),
                         )
                     } else {
                         Box(
                             modifier = Modifier
                                 .size(118.dp)
                                 .clip(CircleShape)
-                                .background(lerp(colors.surfaceElevated, colors.accent, 0.16f))
-                                .border(1.dp, colors.border.copy(alpha = 0.35f), CircleShape),
+                                .background(lerp(colors.surfaceElevated, colors.accent, 0.16f)),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
@@ -1314,8 +1292,6 @@ private fun HomeTab(
 ) {
     val colors = LocalSarauColors.current
     val scope = rememberCoroutineScope()
-    val weather by container.weather.collectAsState()
-    val clock = rememberLiveClock()
     var shelf by remember { mutableStateOf<HomeShelf?>(null) }
     var randomAlbums by remember { mutableStateOf<List<Album>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
@@ -1372,7 +1348,7 @@ private fun HomeTab(
             .background(
                 Brush.verticalGradient(
                     colorStops = arrayOf(
-                        0f to lerp(colors.bg, colors.accent, 0.16f),
+                        0f to lerp(colors.bg, colors.accent, 0.06f),
                         0.30f to colors.bg,
                         1f to colors.bg,
                     ),
@@ -1445,16 +1421,6 @@ private fun HomeTab(
                     contentPadding = PaddingValues(top = topInset + 8.dp, bottom = 186.dp),
                     verticalArrangement = Arrangement.spacedBy(26.dp),
                 ) {
-                    if (config.showMomentCard) {
-                        item {
-                            MomentHeroCard(
-                                clock = clock,
-                                weather = weather,
-                                onConfigureCity = onOpenSettings,
-                                modifier = Modifier.padding(horizontal = 16.dp),
-                            )
-                        }
-                    }
                     if (s.recent.isNotEmpty()) {
                         item {
                             AlbumCarousel(
@@ -1495,7 +1461,6 @@ private fun HomeTab(
                                         modifier = Modifier
                                             .clip(CircleShape)
                                             .background(colors.surfaceElevated.copy(alpha = 0.85f))
-                                            .border(1.dp, colors.border.copy(alpha = 0.45f), CircleShape)
                                             .bounceClickable(pressedScale = 0.92f, haptic = true) {
                                                 if (!rerolling) {
                                                     rerollTurns += 1
@@ -1591,7 +1556,6 @@ private fun HomeTab(
                                         modifier = Modifier
                                             .clip(CircleShape)
                                             .background(colors.surfaceElevated.copy(alpha = 0.72f))
-                                            .border(1.dp, colors.border.copy(alpha = 0.42f), CircleShape)
                                             .bounceClickable(pressedScale = 0.94f) { onOpenGenre(genre.name) }
                                             .padding(horizontal = 14.dp, vertical = 7.dp),
                                     )
@@ -1654,8 +1618,7 @@ internal fun AlbumCarousel(
                             .fillMaxWidth()
                             .aspectRatio(1f)
                             .clip(shape)
-                            .background(colors.surfaceElevated)
-                            .border(1.dp, colors.border.copy(alpha = 0.28f), shape),
+                            .background(colors.surfaceElevated),
                     ) {
                         AsyncImage(
                             model = rememberCoverRequest(container.api.coverUrl(config, album.coverArtId, 480)),
@@ -1736,8 +1699,7 @@ internal fun AlbumCatalogGrid(
                         .fillMaxWidth()
                         .aspectRatio(1f)
                         .clip(shape)
-                        .background(colors.surfaceElevated)
-                        .border(1.dp, colors.border.copy(alpha = 0.30f), shape),
+                        .background(colors.surfaceElevated),
                 ) {
                     AsyncImage(
                         model = rememberCoverRequest(container.api.coverUrl(config, album.coverArtId, coverSize)),
@@ -1820,8 +1782,7 @@ private fun AlbumsTab(
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                     modifier = Modifier
                         .clip(CircleShape)
-                        .background(lerp(colors.surfaceElevated, colors.accent, 0.24f))
-                        .border(1.dp, colors.accent.copy(alpha = 0.55f), CircleShape)
+                        .background(colors.accent.copy(alpha = 0.16f))
                         .bounceClickable(pressedScale = 0.94f) {
                             if (!mixing) {
                                 mixing = true
@@ -1864,7 +1825,6 @@ private fun AlbumsTab(
                     modifier = Modifier
                         .clip(CircleShape)
                         .background(colors.surfaceElevated.copy(alpha = 0.85f))
-                        .border(1.dp, colors.border.copy(alpha = 0.45f), CircleShape)
                         .bounceClickable(pressedScale = 0.94f) { gridColumns = if (gridColumns == 2) 3 else 2 }
                         .padding(horizontal = 11.dp, vertical = 7.dp),
                 ) {
@@ -1892,11 +1852,6 @@ private fun AlbumsTab(
                     modifier = Modifier
                         .clip(CircleShape)
                         .background(if (selected) colors.accent else colors.surface)
-                        .border(
-                            1.dp,
-                            if (selected) colors.accent else colors.border.copy(alpha = 0.55f),
-                            CircleShape,
-                        )
                         .bounceClickable(pressedScale = 0.94f) { sortKind = kind }
                         .padding(horizontal = 13.dp, vertical = 7.dp),
                 )
@@ -1910,7 +1865,7 @@ private fun AlbumsTab(
             .background(
                 Brush.verticalGradient(
                     colorStops = arrayOf(
-                        0f to lerp(colors.bg, colors.accent, 0.12f),
+                        0f to lerp(colors.bg, colors.accent, 0.06f),
                         0.26f to colors.bg,
                         1f to colors.bg,
                     ),
@@ -1987,8 +1942,7 @@ private fun ArtistsTab(
                                     .fillMaxWidth(0.94f)
                                     .aspectRatio(1f)
                                     .clip(CircleShape)
-                                    .background(colors.surfaceElevated)
-                                    .border(1.dp, colors.border.copy(alpha = 0.45f), CircleShape),
+                                    .background(colors.surfaceElevated),
                             )
                         } else {
                             Box(
@@ -1996,8 +1950,7 @@ private fun ArtistsTab(
                                     .fillMaxWidth(0.94f)
                                     .aspectRatio(1f)
                                     .clip(CircleShape)
-                                    .background(lerp(colors.surfaceElevated, colors.accent, 0.14f))
-                                    .border(1.dp, colors.border.copy(alpha = 0.45f), CircleShape),
+                                    .background(lerp(colors.surfaceElevated, colors.accent, 0.14f)),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Text(

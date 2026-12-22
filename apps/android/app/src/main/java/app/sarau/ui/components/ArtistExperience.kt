@@ -92,12 +92,7 @@ fun AudioFormatBadge(
         maxLines = 1,
         modifier = modifier
             .clip(RoundedCornerShape(6.dp))
-            .background(colors.bg.copy(alpha = 0.82f))
-            .border(
-                width = 0.75.dp,
-                color = if (lossless) colors.accent.copy(alpha = 0.55f) else colors.border.copy(alpha = 0.55f),
-                shape = RoundedCornerShape(6.dp),
-            )
+            .background(colors.bg.copy(alpha = 0.78f))
             .padding(horizontal = 5.dp, vertical = 2.dp),
     )
 }
@@ -115,7 +110,6 @@ fun ArtistBioCard(
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
             .background(colors.surface.copy(alpha = 0.78f))
-            .border(1.dp, colors.border.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
             .clickable { expanded = !expanded }
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -698,7 +692,6 @@ fun AlbumLinerNotesCard(
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
             .background(colors.surface.copy(alpha = 0.85f))
-            .border(1.dp, colors.accent.copy(alpha = 0.28f), RoundedCornerShape(18.dp))
             .clickable { if (!notes.notes.isNullOrBlank()) expanded = !expanded }
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),

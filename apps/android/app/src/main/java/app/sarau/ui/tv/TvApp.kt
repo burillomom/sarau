@@ -117,7 +117,6 @@ import app.sarau.ui.components.AlbumLinerNotesCard
 import app.sarau.ui.components.AudioFormatBadge
 import app.sarau.ui.components.AudioVisualizerCanvas
 import app.sarau.ui.components.MomentAmbientCorner
-import app.sarau.ui.components.MomentHeroCard
 import app.sarau.ui.components.PartyDialog
 import app.sarau.ui.components.SarauBrandLockup
 import app.sarau.ui.components.SleepTimerDialog
@@ -531,8 +530,6 @@ private fun TvAlbumCard(
 private fun TvHomeSection(container: SarauAppContainer, config: SarauConfig, onStarted: () -> Unit) {
     val colors = LocalSarauColors.current
     val scope = rememberCoroutineScope()
-    val weather by container.weather.collectAsState()
-    val clock = rememberLiveClock()
     var shelf by remember { mutableStateOf<HomeShelf?>(null) }
     var randomAlbums by remember { mutableStateOf<List<Album>>(emptyList()) }
     var selectedAlbumId by remember { mutableStateOf<String?>(null) }
@@ -604,17 +601,6 @@ private fun TvHomeSection(container: SarauAppContainer, config: SarauConfig, onS
         contentPadding = PaddingValues(horizontal = 32.dp, vertical = 26.dp),
         verticalArrangement = Arrangement.spacedBy(26.dp),
     ) {
-        if (config.showMomentCard) {
-            item {
-                MomentHeroCard(
-                    clock = clock,
-                    weather = weather,
-                    wide = true,
-                    interactive = false,
-                )
-            }
-        }
-
         item { TvAlbumRow(stringResource(R.string.section_recently_played), data.recent, container, config) { selectedAlbumId = it.id } }
         item { TvAlbumRow(stringResource(R.string.section_recently_added), data.newest, container, config) { selectedAlbumId = it.id } }
 

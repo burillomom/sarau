@@ -1,29 +1,14 @@
 import { useEffect, useState } from "react";
-import { AnimatePresence, motion } from "motion/react";
+import { motion } from "motion/react";
 import {
-  Cloud,
-  CloudDrizzle,
-  CloudFog,
-  CloudLightning,
-  CloudRain,
-  CloudSnow,
-  CloudSun,
   Loader2,
-  Moon,
   Play,
   RefreshCw,
   Shuffle,
-  Sun,
 } from "lucide-react";
 import type { Artist, HomeShelf } from "../types/protocol";
 import { getAlbums, getHome, getMix, type MixOptions } from "../lib/api";
-import { resolveLocale, useStrings } from "../lib/i18n";
-import {
-  formatConditionLabel,
-  formatShortDate,
-  pickMomentPhrase,
-  useLiveClock,
-} from "../lib/moment";
+import { useStrings } from "../lib/i18n";
 import { useSarauStore } from "../store/useSarauStore";
 import { AlbumCard } from "../components/AlbumCard";
 import { Artwork } from "../components/Artwork";
@@ -54,36 +39,6 @@ function Shelf({
   );
 }
 
-function WeatherIcon({
-  condition,
-  hour,
-}: {
-  condition?: string | null;
-  hour: number;
-}) {
-  const cls = "h-5 w-5 shrink-0 text-accent-strong";
-  switch (condition) {
-    case "clear":
-      return hour >= 6 && hour <= 18 ? <Sun className={cls} /> : <Moon className={cls} />;
-    case "partly_cloudy":
-      return <CloudSun className={cls} />;
-    case "cloudy":
-      return <Cloud className={cls} />;
-    case "fog":
-      return <CloudFog className={cls} />;
-    case "drizzle":
-      return <CloudDrizzle className={cls} />;
-    case "rain":
-      return <CloudRain className={cls} />;
-    case "snow":
-      return <CloudSnow className={cls} />;
-    case "storm":
-      return <CloudLightning className={cls} />;
-    default:
-      return hour >= 6 && hour <= 18 ? <Sun className={cls} /> : <Moon className={cls} />;
-  }
-}
-
 interface QuickMixItem {
   key: string;
   title: string;
@@ -95,10 +50,8 @@ interface QuickMixItem {
 export function HomeView() {
   const t = useStrings();
   const config = useSarauStore((s) => s.config);
-  const weather = useSarauStore((s) => s.weather);
   const playTracks = useSarauStore((s) => s.playTracks);
   const sendCommand = useSarauStore((s) => s.sendCommand);
-  const setSetupOpen = useSarauStore((s) => s.setSetupOpen);
   const navigate = useSarauStore((s) => s.navigate);
 
   const [shelf, setShelf] = useState<HomeShelf | null>(null);
@@ -108,13 +61,6 @@ export function HomeView() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [busyKey, setBusyKey] = useState<string | null>(null);
-  const [rerollSeed, setRerollSeed] = useState(0);
-
-  const clock = useLiveClock();
-  const locale = resolveLocale(config.locale);
-  const condition = weather?.current?.condition ?? null;
-  const tempC = weather?.current?.temperature_c ?? null;
-  const phrase = pickMomentPhrase(locale, clock.hour, clock.weekday, condition, tempC, rerollSeed);
 
   useEffect(() => {
     let cancelled = false;
@@ -224,81 +170,11 @@ export function HomeView() {
     })),
   ];
 
-  const shortDate = formatShortDate(locale);
-  const condLabel = formatConditionLabel(condition, locale);
-
   return (
     <div className="flex flex-col gap-10">
-      {config.showMomentCard ? (
-        <section
-          className="relative overflow-hidden rounded-2xl border border-border/60 px-6 py-5 md:px-7 md:py-6"
-          style={{
-            background:
-              "linear-gradient(135deg, color-mix(in srgb, var(--accent) 16%, var(--surface-elevated)), var(--surface))",
-          }}
-        >
-          <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-            <div className="flex max-w-2xl flex-col gap-1.5">
-              <div className="flex flex-wrap items-center gap-2 text-xs text-ink-muted">
-                <span className="font-medium text-accent-strong">
-                  {shortDate}
-                  {weather?.location?.name ? ` · ${weather.location.name}` : ""}
-                </span>
-                {!weather?.configured && (
-                  <button
-                    type="button"
-                    onClick={() => setSetupOpen(true)}
-                    className="rounded-full border border-border/70 bg-surface/60 px-2.5 py-0.5 text-[11px] text-ink-muted hover:border-accent hover:text-ink"
-                  >
-                    {t.momentSetCityHint}
-                  </button>
-                )}
-              </div>
-              <button
-                type="button"
-                onClick={() => setRerollSeed((s) => s + 1)}
-                className="text-left"
-              >
-                <AnimatePresence mode="wait" initial={false}>
-                  <motion.h1
-                    key={phrase}
-                    initial={{ opacity: 0, y: 3 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -3 }}
-                    transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-                    className="text-xl font-medium tracking-tight text-ink md:text-2xl"
-                  >
-                    {phrase}
-                  </motion.h1>
-                </AnimatePresence>
-              </button>
-            </div>
-
-            <div className="flex shrink-0 items-center gap-4">
-              {weather?.current && (
-                <div className="flex items-center gap-2.5 rounded-xl border border-border/50 bg-surface/55 px-3.5 py-2">
-                  <WeatherIcon condition={condition} hour={clock.hour} />
-                  <div className="flex flex-col leading-tight">
-                    <span className="font-mono text-base font-semibold tabular-nums text-ink">
-                      {Math.round(weather.current.temperature_c)}°C
-                    </span>
-                    {condLabel && (
-                      <span className="text-[11px] text-ink-muted">{condLabel}</span>
-                    )}
-                  </div>
-                </div>
-              )}
-              <span className="font-mono text-3xl font-semibold tracking-tight tabular-nums text-ink md:text-4xl">
-                {clock.timeText}
-              </span>
-            </div>
-          </div>
-        </section>
-      ) : (
-        <header>
-          <h1 className="text-3xl font-semibold tracking-tight text-ink">{t.navHome}</h1>
-        </header>
-      )}
+      <header>
+        <h1 className="text-3xl font-semibold tracking-tight text-ink">{t.navHome}</h1>
+      </header>
 
       <Shelf title={t.recentlyPlayed} albums={shelf.recent} />
       <Shelf title={t.recentlyAdded} albums={shelf.newest} />
