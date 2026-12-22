@@ -38,7 +38,7 @@ function statusBadge(job: DownloadJob): { label: string; className: string } {
     case "processing":
       return {
         label: "Tags & Scan",
-        className: "border-amber-400/35 bg-amber-500/15 text-amber-300",
+        className: "border-accent-border bg-accent-soft text-accent-strong",
       };
     case "completed":
       return {
@@ -164,7 +164,7 @@ export function DownloadsView() {
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="truncate text-sm font-semibold text-ink">{job.album}</span>
                       <span
-                        className={`rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold uppercase ${badge.className}`}
+                        className={`rounded-full border px-2 py-0.5 font-mono text-[11px] font-medium ${badge.className}`}
                       >
                         {badge.label}
                       </span>
@@ -191,10 +191,10 @@ export function DownloadsView() {
                       <div className="mt-2 flex items-center gap-2.5">
                         <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-elevated">
                           <div
-                            className={`h-full rounded-full transition-all duration-300 ${
-                              job.status === "processing" ? "bg-amber-400" : "bg-accent"
+                            className={`h-full w-full origin-left rounded-full transition-transform duration-300 ${
+                              job.status === "processing" ? "bg-accent-strong" : "bg-accent"
                             }`}
-                            style={{ width: `${Math.max(4, job.percent)}%` }}
+                            style={{ transform: `scaleX(${Math.max(0.04, Math.min(1, job.percent / 100))})` }}
                           />
                         </div>
                         <span className="shrink-0 font-mono text-[11px] text-ink-muted tabular-nums">

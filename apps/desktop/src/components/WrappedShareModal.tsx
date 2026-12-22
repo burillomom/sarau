@@ -176,10 +176,10 @@ export function WrappedShareModal({
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
         >
           <motion.div
-            initial={{ opacity: 0, scale: 0.96, y: 12 }}
+            initial={{ opacity: 0, scale: 0.97, y: 10 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.96, y: 12 }}
-            transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+            exit={{ opacity: 0, scale: 0.985, y: 4 }}
+            transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
             onClick={(e) => e.stopPropagation()}
             className="flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-border bg-surface shadow-2xl md:flex-row"
           >
@@ -204,7 +204,7 @@ export function WrappedShareModal({
             <div className="flex w-full shrink-0 flex-col gap-5 overflow-y-auto border-t border-border-subtle p-5 md:w-[340px] md:border-t-0 md:border-l">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <div className="flex items-center gap-2 text-xs font-semibold tracking-wider text-accent uppercase">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-accent">
                     <Share2 className="h-3.5 w-3.5" />
                     <span>Sarau Wrapped</span>
                   </div>
@@ -223,7 +223,7 @@ export function WrappedShareModal({
 
               {/* Style Picker */}
               <div className="flex flex-col gap-2">
-                <span className="text-[11px] font-semibold tracking-wider text-ink-subtle uppercase">
+                <span className="text-xs font-medium text-ink-muted">
                   Modelo
                 </span>
                 <div className="grid grid-cols-2 gap-2">
@@ -249,7 +249,7 @@ export function WrappedShareModal({
 
               {/* Theme Toggle (applies to ALL 4 styles, including Poster!) */}
               <div className="flex flex-col gap-2">
-                <span className="text-[11px] font-semibold tracking-wider text-ink-subtle uppercase">
+                <span className="text-xs font-medium text-ink-muted">
                   Tema do card
                 </span>
                 <div className="grid grid-cols-2 gap-2 rounded-xl border border-border bg-bg/50 p-1">
@@ -282,7 +282,7 @@ export function WrappedShareModal({
 
               {/* Focus Picker */}
               <div className="flex flex-col gap-2">
-                <span className="text-[11px] font-semibold tracking-wider text-ink-subtle uppercase">
+                <span className="text-xs font-medium text-ink-muted">
                   Foco do ranking
                 </span>
                 <div className="grid grid-cols-3 gap-1.5 rounded-xl border border-border bg-bg/50 p-1">
@@ -308,7 +308,7 @@ export function WrappedShareModal({
 
               {/* Extra Toggles */}
               <div className="flex flex-col gap-2">
-                <span className="text-[11px] font-semibold tracking-wider text-ink-subtle uppercase">
+                <span className="text-xs font-medium text-ink-muted">
                   Detalhes
                 </span>
                 <div className="flex flex-col gap-2">
@@ -334,7 +334,7 @@ export function WrappedShareModal({
               </div>
 
               {feedbackErr && (
-                <p className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-300">
+                <p className="rounded-lg border border-danger/35 bg-danger-soft px-3 py-2 text-xs text-danger">
                   {feedbackErr}
                 </p>
               )}

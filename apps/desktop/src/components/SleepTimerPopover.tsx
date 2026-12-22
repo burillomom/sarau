@@ -60,10 +60,10 @@ export function SleepTimerButton() {
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 4, scale: 0.97 }}
               transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-              className="absolute right-0 bottom-10 z-50 w-48 rounded-xl border border-border bg-surface-elevated p-2"
+              className="absolute right-0 bottom-10 z-50 w-48 origin-bottom-right rounded-xl border border-border bg-surface-elevated p-2"
               style={{ boxShadow: "var(--shadow-popover)" }}
             >
-              <div className="flex items-center justify-between px-2 py-1 text-[11px] font-semibold tracking-wider text-ink-subtle uppercase">
+              <div className="flex items-center justify-between px-2 py-1 text-xs font-medium text-ink-muted">
                 <span>Sleep Timer</span>
                 {active && (
                   <button

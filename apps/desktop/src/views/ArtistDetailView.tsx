@@ -105,7 +105,7 @@ function MissingAlbumCard({
             alt={album.title}
             loading="lazy"
             onError={() => setImgFailed(true)}
-            className={`h-full w-full object-cover transition-all ${
+            className={`h-full w-full object-cover transition-[opacity,filter] duration-200 ${
               job?.status === "completed"
                 ? "opacity-100"
                 : "opacity-75 grayscale-[28%] group-hover:opacity-95 group-hover:grayscale-0"
@@ -117,7 +117,7 @@ function MissingAlbumCard({
           </div>
         )}
         <span
-          className={`pointer-events-none absolute top-2 left-2 inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 font-mono text-[9px] font-semibold tracking-wider uppercase backdrop-blur-md ${
+          className={`pointer-events-none absolute top-2 left-2 inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 font-mono text-[10px] font-medium backdrop-blur-md ${
             job?.status === "completed"
               ? "border-ok/45 bg-bg/85 text-ok"
               : active
@@ -279,7 +279,7 @@ export function ArtistDetailView({ id }: { id: string }) {
         </div>
 
         <div className="min-w-0 flex-1">
-          <span className="text-[11px] font-semibold tracking-[0.14em] text-accent-strong uppercase">
+          <span className="text-xs font-medium text-accent-strong">
             Artista
           </span>
           <h1 className="mt-1 text-3xl font-bold tracking-tight text-ink sm:text-5xl">

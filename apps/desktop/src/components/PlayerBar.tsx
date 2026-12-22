@@ -241,10 +241,10 @@ export function PlayerBar() {
                 {isPlaying ? (
                   <motion.span
                     key="pause"
-                    initial={{ opacity: 0, scale: 0.78 }}
+                    initial={{ opacity: 0, scale: 0.9 }}
                     animate={{ opacity: 1, scale: 1 }}
-                    exit={{ opacity: 0, scale: 0.78 }}
-                    transition={{ duration: 0.13 }}
+                    exit={{ opacity: 0, scale: 0.9 }}
+                    transition={{ duration: 0.11 }}
                     className="inline-flex"
                   >
                     <Pause className="h-4 w-4 fill-current" />
@@ -252,10 +252,10 @@ export function PlayerBar() {
                 ) : (
                   <motion.span
                     key="play"
-                    initial={{ opacity: 0, scale: 0.78 }}
+                    initial={{ opacity: 0, scale: 0.9 }}
                     animate={{ opacity: 1, scale: 1 }}
-                    exit={{ opacity: 0, scale: 0.78 }}
-                    transition={{ duration: 0.13 }}
+                    exit={{ opacity: 0, scale: 0.9 }}
+                    transition={{ duration: 0.11 }}
                     className="inline-flex"
                   >
                     <Play className="h-4 w-4 translate-x-0.5 fill-current" />

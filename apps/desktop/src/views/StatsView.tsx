@@ -293,7 +293,7 @@ export function StatsView() {
                       >
                         <div className="flex h-28 w-full items-end">
                           <div
-                            className={`w-full rounded-t transition-all ${
+                            className={`w-full rounded-t transition-[background-color,opacity] duration-150 ${
                               isPeak ? "bg-accent" : bucket.plays > 0 ? "bg-accent/45" : "bg-surface-elevated"
                             }`}
                             style={{ height: `${bucket.plays > 0 ? pct : 4}%` }}

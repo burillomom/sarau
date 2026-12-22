@@ -378,7 +378,7 @@ export function IslandApp() {
                 onClick={handleSeek}
                 className="group relative flex h-4 flex-1 cursor-pointer items-center"
               >
-                <div className="h-1 w-full overflow-hidden rounded-full bg-white/14 transition-all group-hover:h-[5px]">
+                <div className="h-1 w-full overflow-hidden rounded-full bg-white/14 transition-transform duration-150 group-hover:scale-y-125">
                   <div
                     className="h-full origin-left rounded-full transition-transform duration-200"
                     style={{

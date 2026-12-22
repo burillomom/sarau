@@ -12,7 +12,7 @@ import {
   Moon,
   Play,
   RefreshCw,
-  Sparkles,
+  Shuffle,
   Sun,
 } from "lucide-react";
 import type { Artist, HomeShelf } from "../types/protocol";
@@ -348,7 +348,7 @@ export function HomeView() {
                 className="btn-press flex flex-col justify-between gap-3 rounded-xl border border-border/60 bg-surface-elevated/85 p-4 text-left hover:border-accent/60 hover:bg-surface-hover"
               >
                 <div className="flex w-full items-center justify-between">
-                  <Sparkles className="h-4 w-4 text-accent-strong" />
+                  <Shuffle className="h-4 w-4 text-accent-strong" />
                   {busy ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin text-accent-strong" />
                   ) : (
@@ -381,7 +381,7 @@ export function HomeView() {
                     coverId={artist.cover_art_id}
                     alt={artist.name}
                     size={320}
-                    className="h-full w-full transition-transform duration-300 group-hover:scale-105"
+                    className="artwork-zoom h-full w-full"
                   />
                 </div>
                 <span className="max-w-full truncate text-xs font-medium text-ink">

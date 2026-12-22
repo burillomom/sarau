@@ -203,11 +203,10 @@ export function AlbumDetailView({ id }: { id: string }) {
 
       {notes &&
         (notes.notes || notes.label || notes.catalog_number || notes.credits.length > 0) && (
-          <section className="relative overflow-hidden rounded-2xl border border-amber-200/15 bg-surface/90 p-6">
-            <div className="pointer-events-none absolute -top-16 -right-16 h-48 w-48 rounded-full border border-border/30 bg-bg/40" />
+          <section className="relative overflow-hidden rounded-2xl border border-accent-border/40 bg-surface/90 p-6">
             <div className="relative flex flex-col gap-4">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle pb-3">
-                <h2 className="flex items-center gap-2 font-mono text-xs font-semibold tracking-widest text-accent uppercase">
+                <h2 className="flex items-center gap-2 text-sm font-semibold text-accent">
                   <Disc3 className="h-4 w-4" />
                   <span>Encarte &amp; Ficha Técnica</span>
                 </h2>
@@ -257,7 +256,7 @@ export function AlbumDetailView({ id }: { id: string }) {
                       key={`${credit.role}-${credit.name}-${idx}`}
                       className="inline-flex items-center gap-1.5 rounded-full border border-border-subtle bg-bg/60 px-3 py-1 text-xs"
                     >
-                      <span className="font-mono text-[10px] tracking-wide text-ink-subtle uppercase">
+                      <span className="text-xs text-ink-subtle">
                         {credit.role}
                       </span>
                       <span className="font-medium text-ink">{credit.name}</span>

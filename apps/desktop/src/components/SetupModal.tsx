@@ -287,10 +287,10 @@ export function SetupModal() {
           />
 
           <motion.div
-            initial={{ opacity: 0, scale: 0.96, y: 10, filter: "blur(4px)" }}
-            animate={{ opacity: 1, scale: 1, y: 0, filter: "blur(0px)" }}
-            exit={{ opacity: 0, scale: 0.97, y: 6, filter: "blur(3px)" }}
-            transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+            initial={{ opacity: 0, scale: 0.97, y: 8 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.985, y: 4 }}
+            transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
             role="dialog"
             aria-label="Configurações do Sarau Hub"
             className="relative z-10 max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-xl bg-surface-elevated p-6"

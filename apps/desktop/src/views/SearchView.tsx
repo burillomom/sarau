@@ -411,7 +411,7 @@ export function SearchView({ initialQuery = "" }: { initialQuery?: string }) {
                             ? "Tags..."
                             : job.status === "completed"
                               ? "Pronto!"
-                              : "Tentar dnv"
+                              : "Tentar novamente"
                       : "Baixar";
                     return (
                       <button
@@ -448,7 +448,7 @@ export function SearchView({ initialQuery = "" }: { initialQuery?: string }) {
                             <Disc3 className="h-9 w-9 opacity-50" />
                           </div>
                           <span
-                            className={`pointer-events-none absolute top-2 left-2 inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 font-mono text-[9px] font-semibold tracking-wider uppercase backdrop-blur-md ${
+                            className={`pointer-events-none absolute top-2 left-2 inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 font-mono text-[10px] font-medium backdrop-blur-md ${
                               job?.status === "completed"
                                 ? "border-ok/45 bg-bg/85 text-ok"
                                 : active
@@ -462,7 +462,7 @@ export function SearchView({ initialQuery = "" }: { initialQuery?: string }) {
                             <span>{pillText}</span>
                           </span>
                           {(ext.release_type === "ep" || ext.release_type === "single") && (
-                            <span className="pointer-events-none absolute right-2 bottom-2 rounded-md border border-border/70 bg-bg/85 px-1.5 py-0.5 font-mono text-[9px] font-semibold tracking-wider text-ink-muted uppercase backdrop-blur-md">
+                            <span className="pointer-events-none absolute right-2 bottom-2 rounded-md border border-border/70 bg-bg/85 px-1.5 py-0.5 font-mono text-[10px] font-medium text-ink-muted backdrop-blur-md">
                               {ext.release_type === "ep" ? "EP" : "Single"}
                             </span>
                           )}

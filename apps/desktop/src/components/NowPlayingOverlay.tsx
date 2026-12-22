@@ -539,10 +539,10 @@ export function NowPlayingOverlay() {
                   {isPlaying ? (
                     <motion.span
                       key="hero-pause"
-                      initial={{ opacity: 0, scale: 0.78, filter: "blur(2px)" }}
-                      animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
-                      exit={{ opacity: 0, scale: 0.78, filter: "blur(2px)" }}
-                      transition={{ duration: 0.14 }}
+                      initial={{ opacity: 0, scale: 0.9 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      exit={{ opacity: 0, scale: 0.9 }}
+                      transition={{ duration: 0.11 }}
                       className="inline-flex"
                     >
                       <Pause className="h-6 w-6 fill-current" />
@@ -550,10 +550,10 @@ export function NowPlayingOverlay() {
                   ) : (
                     <motion.span
                       key="hero-play"
-                      initial={{ opacity: 0, scale: 0.78, filter: "blur(2px)" }}
-                      animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
-                      exit={{ opacity: 0, scale: 0.78, filter: "blur(2px)" }}
-                      transition={{ duration: 0.14 }}
+                      initial={{ opacity: 0, scale: 0.9 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      exit={{ opacity: 0, scale: 0.9 }}
+                      transition={{ duration: 0.11 }}
                       className="inline-flex"
                     >
                       <Play className="h-6 w-6 translate-x-0.5 fill-current" />

@@ -51,8 +51,8 @@ export function AudioVisualizerCanvas({
 
     const draw = () => {
       phase += isPlaying ? 0.032 : 0.008;
-      const accent = readThemeColor("--accent", "#c9a25f");
-      const accentStrong = readThemeColor("--accent-strong", "#e4c283");
+      const accent = readThemeColor("--color-accent", "#c9a25f");
+      const accentStrong = readThemeColor("--color-accent-strong", "#e4c283");
 
       const live = isPlaying ? getAudioFrequencyBands(bandCount) : null;
       let energy = 0;
