@@ -1213,7 +1213,7 @@ checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
 
 [[package]]
 name = "sarau-core"
-version = "0.7.2"
+version = "0.7.3"
 dependencies = [
  "md5",
  "rand 0.8.8",
@@ -1227,7 +1227,7 @@ dependencies = [
 
 [[package]]
 name = "sarau-daemon"
-version = "0.7.2"
+version = "0.7.3"
 dependencies = [
  "anyhow",
  "dotenvy",
@@ -1243,7 +1243,7 @@ dependencies = [
 
 [[package]]
 name = "sarau-hub"
-version = "0.7.2"
+version = "0.7.3"
 dependencies = [
  "anyhow",
  "axum",
