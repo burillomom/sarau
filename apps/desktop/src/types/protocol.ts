@@ -105,6 +105,7 @@ export interface ExternalAlbum {
   year?: number | null;
   release_date?: string | null;
   cover_url: string;
+  release_type?: "album" | "ep" | "single" | string | null;
 }
 
 export type DownloadJobStatus =

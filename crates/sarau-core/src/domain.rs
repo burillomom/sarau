@@ -160,6 +160,8 @@ pub struct ExternalAlbum {
     #[serde(default)]
     pub release_date: Option<String>,
     pub cover_url: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub release_type: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

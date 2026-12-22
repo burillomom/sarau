@@ -184,8 +184,10 @@ pub fn normalize_album_title(raw: &str) -> String {
     let mut base = cleaned.trim();
     for sep in [" - ", " — ", " – "] {
         if let Some((head, tail)) = base.split_once(sep) {
-            let tl = tail.to_ascii_lowercase();
-            if tl.contains("deluxe")
+            let tl = tail.trim().to_ascii_lowercase();
+            if tl == "ep"
+                || tl == "single"
+                || tl.contains("deluxe")
                 || tl.contains("remaster")
                 || tl.contains("expanded")
                 || tl.contains("edition")
@@ -905,29 +907,83 @@ struct ItunesAlbumItem {
     track_count: u32,
 }
 
-fn parse_itunes_albums(items: Vec<ItunesAlbumItem>, limit: usize) -> Vec<ExternalAlbum> {
-    let mut seen = HashSet::new();
-    let mut out = Vec::new();
-    for item in items {
-        let title = item.collection_name.trim();
+fn strip_release_suffix(title: &str) -> (String, Option<&'static str>) {
+    let trimmed = title.trim();
+    for sep in [" - ", " — ", " – "] {
+        if let Some((head, tail)) = trimmed.rsplit_once(sep) {
+            let head_trimmed = head.trim();
+            if head_trimmed.is_empty() {
+                continue;
+            }
+            let tail_lower = tail.trim().to_ascii_lowercase();
+            if tail_lower == "single" {
+                return (head_trimmed.to_owned(), Some("single"));
+            }
+            if tail_lower == "ep" {
+                return (head_trimmed.to_owned(), Some("ep"));
+            }
+        }
+    }
+    (trimmed.to_owned(), None)
+}
+
+fn base_release_rank(release_type: &str) -> u8 {
+    match release_type {
+        "album" => 0,
+        "ep" => 1,
+        "single" => 2,
+        _ => 3,
+    }
+}
+
+fn release_priority_tier(release_type: &str, clean_title: &str, query: &str) -> u8 {
+    match release_type {
+        "album" => 0,
+        "ep" => {
+            let norm_query = normalize_album_title(query);
+            let norm_title = normalize_album_title(clean_title);
+            let mentions_ep = norm_query.split_whitespace().any(|w| w == "ep");
+            if mentions_ep || (!norm_title.is_empty() && norm_title == norm_query) {
+                0
+            } else {
+                1
+            }
+        }
+        "single" => 2,
+        _ => 3,
+    }
+}
+
+fn parse_itunes_albums(
+    items: Vec<ItunesAlbumItem>,
+    query: &str,
+    limit: usize,
+) -> Vec<ExternalAlbum> {
+    let mut best: std::collections::HashMap<String, (u8, usize, ExternalAlbum)> =
+        std::collections::HashMap::new();
+    for (idx, item) in items.into_iter().enumerate() {
+        let raw_title = item.collection_name.trim();
         let artist = item.artist_name.trim();
-        if title.is_empty() || artist.is_empty() {
+        if raw_title.is_empty() || artist.is_empty() || item.track_count == 0 {
             continue;
         }
-        let title_lower = title.to_ascii_lowercase();
-        if title_lower.ends_with(" - single") || title_lower.ends_with(" - ep") {
-            continue;
-        }
-        if item.track_count < 4 {
-            continue;
-        }
+        let (clean_title, suffix_type) = strip_release_suffix(raw_title);
+        let release_type = match suffix_type {
+            Some(rt) => rt,
+            None if item.track_count <= 2 => "single",
+            None if item.track_count <= 5 => "ep",
+            None => "album",
+        };
+        let rank = base_release_rank(release_type);
         let dedup_key = format!(
             "{}::{}",
             normalize_album_title(artist),
-            normalize_album_title(title)
+            normalize_album_title(&clean_title)
         );
-        if !seen.insert(dedup_key) {
-            continue;
+        if let Some((existing_rank, _, _)) = best.get(&dedup_key) {
+            if rank >= *existing_rank {
+                continue;
+            }
         }
         let release_date = item
             .release_date
@@ -944,19 +1000,42 @@ fn parse_itunes_albums(items: Vec<ItunesAlbumItem>, limit: usize) -> Vec<Externa
             .as_deref()
             .map(|u| u.replace("100x100bb", "400x400bb"))
             .unwrap_or_default();
-        out.push(ExternalAlbum {
-            mbid: format!("itunes-{}", item.collection_id),
-            title: title.to_owned(),
-            artist: artist.to_owned(),
-            year,
-            release_date,
-            cover_url,
-        });
-        if out.len() >= limit {
-            break;
-        }
+        let first_idx = best.get(&dedup_key).map(|(_, i, _)| *i).unwrap_or(idx);
+        best.insert(
+            dedup_key,
+            (
+                rank,
+                first_idx,
+                ExternalAlbum {
+                    mbid: format!("itunes-{}", item.collection_id),
+                    title: clean_title,
+                    artist: artist.to_owned(),
+                    year,
+                    release_date,
+                    cover_url,
+                    release_type: Some(release_type.to_owned()),
+                },
+            ),
+        );
     }
-    out
+
+    let mut ranked: Vec<(u8, usize, ExternalAlbum)> = best
+        .into_values()
+        .map(|(_, first_idx, entry)| {
+            let tier = release_priority_tier(
+                entry.release_type.as_deref().unwrap_or("album"),
+                &entry.title,
+                query,
+            );
+            (tier, first_idx, entry)
+        })
+        .collect();
+    ranked.sort_by_key(|(tier, first_idx, _)| (*tier, *first_idx));
+    ranked
+        .into_iter()
+        .take(limit)
+        .map(|(_, _, entry)| entry)
+        .collect()
 }
 
 pub async fn search_external_albums(query: &str, limit: usize) -> Vec<ExternalAlbum> {
@@ -983,7 +1062,7 @@ pub async fn search_external_albums(query: &str, limit: usize) -> Vec<ExternalAl
             ("media", "music"),
             ("entity", "album"),
             ("country", "BR"),
-            ("limit", "25"),
+            ("limit", "40"),
         ])
         .timeout(Duration::from_secs(4))
         .send()
@@ -991,7 +1070,7 @@ pub async fn search_external_albums(query: &str, limit: usize) -> Vec<ExternalAl
     {
         if resp.status().is_success() {
             if let Ok(parsed) = resp.json::<ItunesSearchResp>().await {
-                results = parse_itunes_albums(parsed.results, limit);
+                results = parse_itunes_albums(parsed.results, trimmed, limit);
             }
         }
     }
@@ -1013,29 +1092,30 @@ pub async fn search_external_albums(query: &str, limit: usize) -> Vec<ExternalAl
     results
 }
 
-async fn search_external_albums_musicbrainz(trimmed: &str, limit: usize) -> Vec<ExternalAlbum> {
-    let Some(resp) = mb_get_json::<MbReleaseGroupSearchResp>(
-        "https://musicbrainz.org/ws/2/release-group/",
-        &[("query", trimmed), ("limit", "20"), ("fmt", "json")],
-    )
-    .await
-    else {
-        return Vec::new();
-    };
-
-    let mut seen = HashSet::new();
-    let mut out = Vec::new();
-    for rg in resp.release_groups {
-        if rg.score < 55 {
+fn parse_musicbrainz_external_albums(
+    release_groups: Vec<MbReleaseGroupSearchItem>,
+    query: &str,
+    limit: usize,
+) -> Vec<ExternalAlbum> {
+    let mut best: std::collections::HashMap<String, (u8, usize, ExternalAlbum)> =
+        std::collections::HashMap::new();
+    for (idx, rg) in release_groups.into_iter().enumerate() {
+        if rg.score < 55 || !rg.secondary_types.is_empty() {
             continue;
         }
-        let is_album = rg
-            .primary_type
-            .as_deref()
-            .is_some_and(|t| t.eq_ignore_ascii_case("Album"));
-        if !is_album || !rg.secondary_types.is_empty() {
+        let Some(release_type) = rg.primary_type.as_deref().and_then(|t| {
+            if t.eq_ignore_ascii_case("Album") {
+                Some("album")
+            } else if t.eq_ignore_ascii_case("EP") {
+                Some("ep")
+            } else if t.eq_ignore_ascii_case("Single") {
+                Some("single")
+            } else {
+                None
+            }
+        }) else {
             continue;
-        }
+        };
         let artist = rg
             .artist_credit
             .first()
@@ -1051,13 +1131,17 @@ async fn search_external_albums_musicbrainz(trimmed: &str, limit: usize) -> Vec<
                 }
             })
             .unwrap_or_else(|| "Unknown Artist".into());
+        let (clean_title, _) = strip_release_suffix(&rg.title);
+        let rank = base_release_rank(release_type);
         let dedup_key = format!(
             "{}::{}",
             normalize_album_title(&artist),
-            normalize_album_title(&rg.title)
+            normalize_album_title(&clean_title)
         );
-        if !seen.insert(dedup_key) {
-            continue;
+        if let Some((existing_rank, _, _)) = best.get(&dedup_key) {
+            if rank >= *existing_rank {
+                continue;
+            }
         }
         let release_date = rg
             .first_release_date
@@ -1069,22 +1153,58 @@ async fn search_external_albums_musicbrainz(trimmed: &str, limit: usize) -> Vec<
             .as_deref()
             .and_then(|d| d.get(0..4))
             .and_then(|y| y.parse::<u32>().ok());
-        out.push(ExternalAlbum {
-            mbid: rg.id.clone(),
-            title: rg.title,
-            artist,
-            year,
-            release_date,
-            cover_url: format!(
-                "https://coverartarchive.org/release-group/{}/front-250",
-                rg.id
+        let first_idx = best.get(&dedup_key).map(|(_, i, _)| *i).unwrap_or(idx);
+        best.insert(
+            dedup_key,
+            (
+                rank,
+                first_idx,
+                ExternalAlbum {
+                    mbid: rg.id.clone(),
+                    title: clean_title,
+                    artist,
+                    year,
+                    release_date,
+                    cover_url: format!(
+                        "https://coverartarchive.org/release-group/{}/front-250",
+                        rg.id
+                    ),
+                    release_type: Some(release_type.to_owned()),
+                },
             ),
-        });
-        if out.len() >= limit {
-            break;
-        }
+        );
     }
-    out
+
+    let mut ranked: Vec<(u8, usize, ExternalAlbum)> = best
+        .into_values()
+        .map(|(_, first_idx, entry)| {
+            let tier = release_priority_tier(
+                entry.release_type.as_deref().unwrap_or("album"),
+                &entry.title,
+                query,
+            );
+            (tier, first_idx, entry)
+        })
+        .collect();
+    ranked.sort_by_key(|(tier, first_idx, _)| (*tier, *first_idx));
+    ranked
+        .into_iter()
+        .take(limit)
+        .map(|(_, _, entry)| entry)
+        .collect()
+}
+
+async fn search_external_albums_musicbrainz(trimmed: &str, limit: usize) -> Vec<ExternalAlbum> {
+    let Some(resp) = mb_get_json::<MbReleaseGroupSearchResp>(
+        "https://musicbrainz.org/ws/2/release-group/",
+        &[("query", trimmed), ("limit", "30"), ("fmt", "json")],
+    )
+    .await
+    else {
+        return Vec::new();
+    };
+
+    parse_musicbrainz_external_albums(resp.release_groups, trimmed, limit)
 }
 
 pub async fn fetch_expected_track_count(rg_mbid: &str) -> Option<u32> {
@@ -1299,7 +1419,22 @@ mod tests {
     }
 
     #[test]
-    fn filters_itunes_singles_eps_short_releases_and_upgrades_artwork() {
+    fn normalizes_release_suffixes_for_eps_and_singles() {
+        assert_eq!(normalize_album_title("Jar of Flies - EP"), "jar of flies");
+        assert_eq!(normalize_album_title("Wish You Were Here - Single"), "wish you were here");
+        assert_eq!(strip_release_suffix("Sap – EP"), ("Sap".into(), Some("ep")));
+        assert_eq!(
+            strip_release_suffix("One — Single"),
+            ("One".into(), Some("single"))
+        );
+        assert_eq!(
+            strip_release_suffix("Episode 1"),
+            ("Episode 1".into(), None)
+        );
+    }
+
+    #[test]
+    fn ranks_itunes_albums_eps_and_singles_dedupes_and_upgrades_artwork() {
         let items = vec![
             ItunesAlbumItem {
                 collection_id: 1,
@@ -1311,19 +1446,20 @@ mod tests {
             },
             ItunesAlbumItem {
                 collection_id: 2,
-                collection_name: "Deftones - EP".into(),
-                artist_name: "Someone".into(),
+                collection_name: "Enjoy Incubus - EP".into(),
+                artist_name: "Incubus".into(),
                 artwork_url100: Some("https://is1.mzstatic.com/100x100bb.jpg".into()),
-                release_date: Some("2021-01-01T00:00:00Z".into()),
-                track_count: 5,
+                release_date: Some("1997-01-07T00:00:00Z".into()),
+                track_count: 6,
             },
+            // Single appearing before full album with same normalized (artist, title)
             ItunesAlbumItem {
-                collection_id: 3,
-                collection_name: "Short Release".into(),
-                artist_name: "Band".into(),
+                collection_id: 41,
+                collection_name: "Morning View - Single".into(),
+                artist_name: "Incubus".into(),
                 artwork_url100: Some("https://is1.mzstatic.com/100x100bb.jpg".into()),
-                release_date: Some("2021-01-01T00:00:00Z".into()),
-                track_count: 3,
+                release_date: Some("2001-10-01T00:00:00Z".into()),
+                track_count: 1,
             },
             ItunesAlbumItem {
                 collection_id: 42,
@@ -1341,15 +1477,133 @@ mod tests {
                 release_date: Some("2001-10-23T07:00:00Z".into()),
                 track_count: 15,
             },
+            ItunesAlbumItem {
+                collection_id: 50,
+                collection_name: "Short Release".into(),
+                artist_name: "Incubus".into(),
+                artwork_url100: Some("https://is1.mzstatic.com/100x100bb.jpg".into()),
+                release_date: Some("2021-01-01T00:00:00Z".into()),
+                track_count: 4,
+            },
         ];
-        let parsed = parse_itunes_albums(items, 12);
-        assert_eq!(parsed.len(), 1);
+
+        // Broad artist query: album -> ep -> single
+        let parsed = parse_itunes_albums(items, "Incubus", 12);
+        let types: Vec<(&str, &str)> = parsed
+            .iter()
+            .map(|e| (e.title.as_str(), e.release_type.as_deref().unwrap_or("")))
+            .collect();
+        assert_eq!(
+            types,
+            vec![
+                ("Morning View", "album"),
+                ("Enjoy Incubus", "ep"),
+                ("Short Release", "ep"),
+                ("Incubus", "single"),
+            ]
+        );
         assert_eq!(parsed[0].mbid, "itunes-42");
-        assert_eq!(parsed[0].title, "Morning View");
         assert_eq!(parsed[0].year, Some(2001));
         assert_eq!(
             parsed[0].cover_url,
             "https://is1.mzstatic.com/400x400bb.jpg"
+        );
+    }
+
+    #[test]
+    fn promotes_ep_when_queried_directly_and_parses_musicbrainz_types() {
+        let itunes_items = vec![
+            ItunesAlbumItem {
+                collection_id: 10,
+                collection_name: "Dirt".into(),
+                artist_name: "Alice in Chains".into(),
+                artwork_url100: None,
+                release_date: Some("1992-09-29T00:00:00Z".into()),
+                track_count: 13,
+            },
+            ItunesAlbumItem {
+                collection_id: 11,
+                collection_name: "Jar of Flies - EP".into(),
+                artist_name: "Alice in Chains".into(),
+                artwork_url100: None,
+                release_date: Some("1994-01-25T00:00:00Z".into()),
+                track_count: 7,
+            },
+        ];
+        // Direct EP search promotes the EP to tier 0; since it's exact-match and queried directly, keep order
+        assert_eq!(release_priority_tier("ep", "Jar of Flies", "Jar of Flies"), 0);
+        assert_eq!(release_priority_tier("ep", "Jar of Flies", "Alice in Chains ep"), 0);
+        assert_eq!(release_priority_tier("ep", "Jar of Flies", "Alice in Chains"), 1);
+        assert_eq!(release_priority_tier("single", "No Excuses", "No Excuses"), 2);
+
+        let by_artist = parse_itunes_albums(itunes_items, "Alice in Chains", 10);
+        assert_eq!(by_artist[0].title, "Dirt");
+        assert_eq!(by_artist[0].release_type.as_deref(), Some("album"));
+        assert_eq!(by_artist[1].title, "Jar of Flies");
+        assert_eq!(by_artist[1].release_type.as_deref(), Some("ep"));
+
+        let mb_groups = vec![
+            MbReleaseGroupSearchItem {
+                id: "mb-single".into(),
+                title: "Them Bones".into(),
+                primary_type: Some("Single".into()),
+                secondary_types: vec![],
+                first_release_date: Some("1992".into()),
+                artist_credit: vec![MbArtistCreditItem {
+                    name: "Alice in Chains".into(),
+                    artist: None,
+                }],
+                score: 90,
+            },
+            MbReleaseGroupSearchItem {
+                id: "mb-live".into(),
+                title: "Unplugged".into(),
+                primary_type: Some("Album".into()),
+                secondary_types: vec!["Live".into()],
+                first_release_date: Some("1996".into()),
+                artist_credit: vec![MbArtistCreditItem {
+                    name: "Alice in Chains".into(),
+                    artist: None,
+                }],
+                score: 95,
+            },
+            MbReleaseGroupSearchItem {
+                id: "mb-ep".into(),
+                title: "Sap".into(),
+                primary_type: Some("EP".into()),
+                secondary_types: vec![],
+                first_release_date: Some("1992".into()),
+                artist_credit: vec![MbArtistCreditItem {
+                    name: "Alice in Chains".into(),
+                    artist: None,
+                }],
+                score: 88,
+            },
+            MbReleaseGroupSearchItem {
+                id: "mb-album".into(),
+                title: "Facelift".into(),
+                primary_type: Some("Album".into()),
+                secondary_types: vec![],
+                first_release_date: Some("1990".into()),
+                artist_credit: vec![MbArtistCreditItem {
+                    name: "Alice in Chains".into(),
+                    artist: None,
+                }],
+                score: 92,
+            },
+        ];
+        let mb_parsed = parse_musicbrainz_external_albums(mb_groups, "Alice in Chains", 10);
+        let mb_summary: Vec<(&str, &str)> = mb_parsed
+            .iter()
+            .map(|e| (e.title.as_str(), e.release_type.as_deref().unwrap_or("")))
+            .collect();
+        assert_eq!(
+            mb_summary,
+            vec![
+                ("Facelift", "album"),
+                ("Sap", "ep"),
+                ("Them Bones", "single"),
+            ]
         );
     }
 }

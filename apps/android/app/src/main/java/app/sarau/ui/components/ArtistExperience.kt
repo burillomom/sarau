@@ -558,6 +558,26 @@ fun ExternalAlbumsSection(
                                 .background(Color(0xD80D0D12))
                                 .padding(horizontal = 5.dp, vertical = 2.dp),
                         )
+                        val typeLabel = when (ext.releaseType) {
+                            "ep" -> "EP"
+                            "single" -> "SINGLE"
+                            else -> null
+                        }
+                        if (typeLabel != null) {
+                            Text(
+                                text = typeLabel,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 8.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = colors.inkMuted,
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .padding(6.dp)
+                                    .clip(RoundedCornerShape(5.dp))
+                                    .background(Color(0xD80D0D12))
+                                    .padding(horizontal = 5.dp, vertical = 2.dp),
+                            )
+                        }
                     }
                     Spacer(Modifier.height(6.dp))
                     Text(

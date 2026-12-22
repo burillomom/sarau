@@ -1551,7 +1551,7 @@ async fn library_discover(
     if trimmed.chars().count() < 2 {
         return Json(Vec::<sarau_core::ExternalAlbum>::new()).into_response();
     }
-    let list = search_external_albums(trimmed, 12).await;
+    let list = search_external_albums(trimmed, 16).await;
     Json(list).into_response()
 }
 

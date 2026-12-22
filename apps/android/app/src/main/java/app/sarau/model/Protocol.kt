@@ -124,6 +124,7 @@ data class ExternalAlbum(
     val year: Int? = null,
     @SerialName("release_date") val releaseDate: String? = null,
     @SerialName("cover_url") val coverUrl: String,
+    @SerialName("release_type") val releaseType: String? = null,
 )
 
 @Serializable

@@ -375,7 +375,7 @@ export function SearchView({ initialQuery = "" }: { initialQuery?: string }) {
                   </h2>
                   <p className="text-xs text-ink-muted">
                     {discoverLoading
-                      ? "Buscando álbuns fora da biblioteca..."
+                      ? "Buscando álbuns, EPs e singles fora da biblioteca..."
                       : "Clique para baixar automaticamente via slskd (FLAC 16/44 primeiro, MP3 320 como fallback)."}
                   </p>
                 </div>
@@ -461,6 +461,11 @@ export function SearchView({ initialQuery = "" }: { initialQuery?: string }) {
                             {!job && <Download className="h-2.5 w-2.5" />}
                             <span>{pillText}</span>
                           </span>
+                          {(ext.release_type === "ep" || ext.release_type === "single") && (
+                            <span className="pointer-events-none absolute right-2 bottom-2 rounded-md border border-border/70 bg-bg/85 px-1.5 py-0.5 font-mono text-[9px] font-semibold tracking-wider text-ink-muted uppercase backdrop-blur-md">
+                              {ext.release_type === "ep" ? "EP" : "Single"}
+                            </span>
+                          )}
                         </div>
                         <div className="min-w-0">
                           <div className="truncate text-sm font-medium text-ink">{ext.title}</div>

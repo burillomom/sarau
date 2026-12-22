@@ -344,7 +344,7 @@ impl SlskdManager {
         }
 
         let clean_artist = strip_parens(&job.artist);
-        let clean_album = strip_parens(&job.album);
+        let clean_album = strip_release_suffix_for_search(&job.album);
         let match_artist = if clean_artist.is_empty() {
             job.artist.as_str()
         } else {
@@ -569,6 +569,22 @@ impl SlskdManager {
                 }) {
                     found_album_id = Some(alb.id);
                     break;
+                }
+                if downloaded_tracks <= 2 {
+                    if let Some(alb_id) = res.tracks.into_iter().find_map(|t| {
+                        let artist_norm = normalize_album_title(&t.artist);
+                        let artist_ok = target_artist.is_empty()
+                            || artist_norm.contains(&target_artist)
+                            || target_artist.contains(&artist_norm);
+                        if artist_ok && normalize_album_title(&t.title) == target_album {
+                            t.album_id
+                        } else {
+                            None
+                        }
+                    }) {
+                        found_album_id = Some(alb_id);
+                        break;
+                    }
                 }
             }
             tokio::time::sleep(Duration::from_secs(15)).await;
@@ -1025,6 +1041,7 @@ pub struct RankedCandidate {
     pub tier: QualityTier,
     pub files: Vec<SlskdSearchFile>,
     pub exact_1644: bool,
+    pub is_dedicated_folder: bool,
     pub year_match: bool,
     pub has_free_slot: bool,
     pub queue_length: u64,
@@ -1168,6 +1185,24 @@ fn strip_parens(raw: &str) -> String {
         }
     }
     out.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn strip_release_suffix_for_search(raw: &str) -> String {
+    let base = strip_parens(raw);
+    let trimmed = base.trim();
+    for sep in [" - ", " — ", " – "] {
+        if let Some((head, tail)) = trimmed.rsplit_once(sep) {
+            let head_trimmed = head.trim();
+            if head_trimmed.is_empty() {
+                continue;
+            }
+            let tail_lower = tail.trim().to_ascii_lowercase();
+            if tail_lower == "ep" || tail_lower == "single" {
+                return head_trimmed.to_owned();
+            }
+        }
+    }
+    trimmed.to_owned()
 }
 
 fn significant_words(raw: &str) -> Vec<String> {
@@ -1354,6 +1389,8 @@ fn path_matches_album(
         "titled",
         "st",
         "album",
+        "ep",
+        "single",
         "japan",
         "jp",
         "us",
@@ -1437,10 +1474,17 @@ pub fn rank_album_candidates(
         HashMap::new();
 
     struct RankedCandidateInfo {
+        directory: String,
+        is_dedicated_folder: bool,
         has_free_slot: bool,
         queue_length: u64,
         upload_speed: u64,
     }
+
+    let allow_loose_single = mb_expected_tracks == Some(1);
+    let artist_words = significant_words(artist);
+    let album_words = significant_words(album);
+    let requested_norm = format!("{} {}", fold_search_text(artist), fold_search_text(album));
 
     for resp in responses {
         for file in &resp.files {
@@ -1452,13 +1496,51 @@ pub fn rank_album_candidates(
                 continue;
             }
             let dir = parent_directory(&file.filename);
-            if !path_matches_album(dir, artist, album, expected_year) {
-                continue;
-            }
-            let key = (resp.username.clone(), dir.to_owned());
-            let entry = grouped.entry(key).or_insert_with(|| {
+            let (map_key, is_dedicated_folder) =
+                if path_matches_album(dir, artist, album, expected_year) {
+                    ((resp.username.clone(), dir.to_owned()), true)
+                } else if allow_loose_single && !album_words.is_empty() {
+                    let norm_dir = fold_search_text(dir);
+                    if has_unwanted_variant(&norm_dir, &requested_norm) {
+                        continue;
+                    }
+                    let artist_ok = artist_words.is_empty()
+                        || artist_words.iter().any(|w| norm_dir.contains(w.as_str()));
+                    if !artist_ok {
+                        continue;
+                    }
+                    let Some(base) = remote_basename(&file.filename) else {
+                        continue;
+                    };
+                    let stem = base.rsplit_once('.').map(|(s, _)| s).unwrap_or(base);
+                    let norm_stem = fold_search_text(stem);
+                    if has_unwanted_variant(&norm_stem, &requested_norm) {
+                        continue;
+                    }
+                    let hits = album_words
+                        .iter()
+                        .filter(|w| norm_stem.contains(w.as_str()))
+                        .count();
+                    let min_hits = if album_words.len() >= 3 {
+                        2
+                    } else {
+                        album_words.len()
+                    };
+                    if hits < min_hits {
+                        continue;
+                    }
+                    (
+                        (resp.username.clone(), format!("__single__::{}", file.filename)),
+                        false,
+                    )
+                } else {
+                    continue;
+                };
+            let entry = grouped.entry(map_key).or_insert_with(|| {
                 (
                     RankedCandidateInfo {
+                        directory: dir.to_owned(),
+                        is_dedicated_folder,
                         has_free_slot: resp.has_free_upload_slot,
                         queue_length: resp.queue_length,
                         upload_speed: resp.upload_speed,
@@ -1490,10 +1572,13 @@ pub fn rank_album_candidates(
         None => 3,
     };
 
-    let requested_norm = format!("{} {}", fold_search_text(artist), fold_search_text(album));
     let mut ranked = Vec::new();
-    for ((username, directory), (info, mut files)) in grouped {
+    for ((username, _key), (info, mut files)) in grouped {
+        let directory = info.directory;
         if (files.len() as u32) < min_tracks {
+            continue;
+        }
+        if expected.is_some_and(|exp| exp <= 2) && info.is_dedicated_folder && files.len() > 6 {
             continue;
         }
         let variant_tracks = files
@@ -1548,6 +1633,7 @@ pub fn rank_album_candidates(
             tier,
             files,
             exact_1644,
+            is_dedicated_folder: info.is_dedicated_folder,
             year_match,
             has_free_slot: info.has_free_slot,
             queue_length: info.queue_length,
@@ -1567,6 +1653,7 @@ pub fn rank_album_candidates(
                 }
                 None => b.files.len().cmp(&a.files.len()),
             })
+            .then_with(|| b.is_dedicated_folder.cmp(&a.is_dedicated_folder))
             .then_with(|| b.year_match.cmp(&a.year_match))
             .then_with(|| b.has_free_slot.cmp(&a.has_free_slot))
             .then_with(|| a.queue_length.cmp(&b.queue_length))
@@ -1870,6 +1957,145 @@ mod tests {
             encode_slskd_file_path("Cavalo (2014)"),
             "Q2F2YWxvICgyMDE0KQ%3D%3D"
         );
+    }
+
+    #[test]
+    fn supports_ep_and_self_titled_ep_candidates() {
+        assert_eq!(
+            strip_release_suffix_for_search("Jar of Flies - EP"),
+            "Jar of Flies"
+        );
+        assert_eq!(
+            strip_release_suffix_for_search("Them Bones - Single"),
+            "Them Bones"
+        );
+        assert!(path_matches_album(
+            "Music\\Deftones\\Deftones (EP)",
+            "Deftones",
+            "Deftones",
+            None
+        ));
+        assert!(path_matches_album(
+            "Music\\Deftones\\Deftones - Single",
+            "Deftones",
+            "Deftones",
+            None
+        ));
+
+        let responses = vec![
+            SlskdSearchResponse {
+                username: "ep_mp3".into(),
+                has_free_upload_slot: true,
+                queue_length: 0,
+                upload_speed: 9_000_000,
+                files: make_files(
+                    "Music\\Alice in Chains\\1992 - Sap EP [320]",
+                    5,
+                    "mp3",
+                    None,
+                    None,
+                    Some(320),
+                ),
+            },
+            SlskdSearchResponse {
+                username: "ep_flac".into(),
+                has_free_upload_slot: true,
+                queue_length: 0,
+                upload_speed: 4_000_000,
+                files: make_files(
+                    "Music\\Alice in Chains\\1992 - Sap",
+                    5,
+                    "flac",
+                    Some(16),
+                    Some(44100),
+                    None,
+                ),
+            },
+        ];
+        let ranked =
+            rank_album_candidates(&responses, "Alice in Chains", "Sap", Some(5), Some(1992));
+        assert_eq!(ranked.len(), 2);
+        assert_eq!(ranked[0].username, "ep_flac");
+        assert_eq!(ranked[0].tier, QualityTier::Flac1644);
+        assert_eq!(ranked[1].username, "ep_mp3");
+    }
+
+    #[test]
+    fn supports_single_folder_and_loose_track_while_rejecting_anthology_and_variants() {
+        let responses = vec![
+            // Dedicated single folder -> preferred over loose file at same quality
+            SlskdSearchResponse {
+                username: "single_folder_peer".into(),
+                has_free_upload_slot: true,
+                queue_length: 0,
+                upload_speed: 3_000_000,
+                files: vec![SlskdSearchFile {
+                    filename: "Music\\Alice in Chains\\1992 - Them Bones\\01 - Them Bones.flac"
+                        .into(),
+                    size: 20_000_000,
+                    bit_depth: Some(16),
+                    sample_rate: Some(44100),
+                    bit_rate: None,
+                    is_locked: false,
+                }],
+            },
+            // Loose matching track inside artist Singles folder -> fallback candidate
+            SlskdSearchResponse {
+                username: "loose_peer".into(),
+                has_free_upload_slot: true,
+                queue_length: 0,
+                upload_speed: 9_000_000,
+                files: vec![
+                    SlskdSearchFile {
+                        filename: "Music\\Alice in Chains\\Singles\\01 - Them Bones.flac".into(),
+                        size: 20_000_000,
+                        bit_depth: Some(16),
+                        sample_rate: Some(44100),
+                        bit_rate: None,
+                        is_locked: false,
+                    },
+                    SlskdSearchFile {
+                        filename: "Music\\Alice in Chains\\Singles\\02 - Them Bones (Live).flac"
+                            .into(),
+                        size: 20_000_000,
+                        bit_depth: Some(16),
+                        sample_rate: Some(44100),
+                        bit_rate: None,
+                        is_locked: false,
+                    },
+                ],
+            },
+            // Bloated 20-track anthology folder matching title -> excluded for 1-track single
+            SlskdSearchResponse {
+                username: "anthology_peer".into(),
+                has_free_upload_slot: true,
+                queue_length: 0,
+                upload_speed: 9_000_000,
+                files: make_files(
+                    "Music\\Alice in Chains\\Them Bones Complete Collection",
+                    20,
+                    "flac",
+                    Some(16),
+                    Some(44100),
+                    None,
+                ),
+            },
+        ];
+
+        let ranked = rank_album_candidates(
+            &responses,
+            "Alice in Chains",
+            "Them Bones",
+            Some(1),
+            Some(1992),
+        );
+        assert_eq!(ranked.len(), 2);
+        assert_eq!(ranked[0].username, "single_folder_peer");
+        assert!(ranked[0].is_dedicated_folder);
+        assert_eq!(ranked[1].username, "loose_peer");
+        assert!(!ranked[1].is_dedicated_folder);
+        assert_eq!(ranked[1].directory, "Music\\Alice in Chains\\Singles");
+        assert_eq!(ranked[1].files.len(), 1);
     }
 
     #[test]
