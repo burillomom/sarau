@@ -220,7 +220,14 @@ jobs:
   publish:
     name: Publish GitHub Release
     needs: [docker, android, daemon-linux, desktop-linux, desktop-windows, desktop-macos]
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: >-
+      always() &&
+      startsWith(github.ref, 'refs/tags/v') &&
+      needs.docker.result == 'success' &&
+      needs.android.result == 'success' &&
+      needs.daemon-linux.result == 'success' &&
+      needs.desktop-linux.result == 'success' &&
+      needs.desktop-windows.result == 'success'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -241,15 +248,6 @@ jobs:
             ```bash
             docker pull ghcr.io/${{ github.repository_owner }}/sarau:${{ github.ref_name }}
             ```
-
-            ### Highlights in v0.7.0
-            - **Seamless `slskd` Auto-Downloader** — optional Hub integration (`SARAU_SLSKD_URL` + `SARAU_SLSKD_API_KEY`): 1-click download on missing studio albums & external album search with strict **FLAC 16/44 → MP3 320** ranking, completeness verification, automatic peer failover, dead-transfer cleanup & Beets/Navidrome tracking
-            - **Downloads Screen** — live progress bar, track count, quality badge, peer/attempt info, manual source switching, cancel, retry & clear finished across Desktop/Web, Phone & Tablet
-            - **External Album Discovery** — search albums outside your Navidrome library via MusicBrainz and grab them seamlessly with one click
-
-            ### Also from v0.6.x
-            - **Monthly "Sarau Wrapped" Share Card** (`1080×1600` PNG), **Vinyl-Sleeve Album Liner Notes**, **Search by Lyrics** (accent-insensitive SQLite cache + background indexer)
-            - **Artist Overhaul & Album Format Badges** (`FLAC`, `FLAC 24-bit`, `MP3`, top tracks, bio via MusicBrainz/Wikidata, similar artists & MusicBrainz studio discography check with global rate limiting)
 
             ### Attached Binaries
             - **`sarau-desktop-windows-x64-setup-${{ github.ref_name }}.exe`** / **`.msi`** — Native Tauri v2 desktop installers for Windows (x64)
