@@ -1530,7 +1530,10 @@ pub fn rank_album_candidates(
                         continue;
                     }
                     (
-                        (resp.username.clone(), format!("__single__::{}", file.filename)),
+                        (
+                            resp.username.clone(),
+                            format!("__single__::{}", file.filename),
+                        ),
                         false,
                     )
                 } else {

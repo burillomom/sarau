@@ -1421,7 +1421,10 @@ mod tests {
     #[test]
     fn normalizes_release_suffixes_for_eps_and_singles() {
         assert_eq!(normalize_album_title("Jar of Flies - EP"), "jar of flies");
-        assert_eq!(normalize_album_title("Wish You Were Here - Single"), "wish you were here");
+        assert_eq!(
+            normalize_album_title("Wish You Were Here - Single"),
+            "wish you were here"
+        );
         assert_eq!(strip_release_suffix("Sap – EP"), ("Sap".into(), Some("ep")));
         assert_eq!(
             strip_release_suffix("One — Single"),
@@ -1531,10 +1534,22 @@ mod tests {
             },
         ];
         // Direct EP search promotes the EP to tier 0; since it's exact-match and queried directly, keep order
-        assert_eq!(release_priority_tier("ep", "Jar of Flies", "Jar of Flies"), 0);
-        assert_eq!(release_priority_tier("ep", "Jar of Flies", "Alice in Chains ep"), 0);
-        assert_eq!(release_priority_tier("ep", "Jar of Flies", "Alice in Chains"), 1);
-        assert_eq!(release_priority_tier("single", "No Excuses", "No Excuses"), 2);
+        assert_eq!(
+            release_priority_tier("ep", "Jar of Flies", "Jar of Flies"),
+            0
+        );
+        assert_eq!(
+            release_priority_tier("ep", "Jar of Flies", "Alice in Chains ep"),
+            0
+        );
+        assert_eq!(
+            release_priority_tier("ep", "Jar of Flies", "Alice in Chains"),
+            1
+        );
+        assert_eq!(
+            release_priority_tier("single", "No Excuses", "No Excuses"),
+            2
+        );
 
         let by_artist = parse_itunes_albums(itunes_items, "Alice in Chains", 10);
         assert_eq!(by_artist[0].title, "Dirt");
