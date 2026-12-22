@@ -4,7 +4,7 @@
 
 Este tutorial leva você do zero até o **Sarau** tocando em todos os seus dispositivos — com o **Navidrome** 100% privado na sua rede local e, opcionalmente, **auto-download de álbuns em 1 clique via `slskd` (Soulseek)**.
 
-![Mapa de instalação do Sarau em 4 etapas](./assets/setup-steps.png)
+![Mapa de instalação do Sarau em 5 etapas](./assets/setup-steps.png)
 
 ## Sumário
 

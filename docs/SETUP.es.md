@@ -2,7 +2,7 @@
 
 > [English](./SETUP.md) · [Português (BR)](./SETUP.pt-BR.md) · **Español**
 
-![Mapa de instalación en 4 pasos](./assets/en/setup-steps.png)
+![Mapa de instalación en 5 pasos](./assets/en/setup-steps.png)
 
 ## 1. Requisitos previos
 

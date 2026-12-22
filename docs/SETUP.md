@@ -4,7 +4,7 @@
 
 This guide walks you from zero to **Sarau** playing across every room — while keeping **Navidrome** 100% private on your local network, with optional **1-click album auto-downloading via `slskd` (Soulseek)**.
 
-![Sarau 4-step setup map](./assets/en/setup-steps.png)
+![Sarau 5-step setup map](./assets/en/setup-steps.png)
 
 ## Contents
 
