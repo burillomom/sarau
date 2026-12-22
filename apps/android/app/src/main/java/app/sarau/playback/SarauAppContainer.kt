@@ -21,6 +21,7 @@ import app.sarau.data.SarauOfflineStore
 import app.sarau.model.ClientCommand
 import app.sarau.model.ClientMessage
 import app.sarau.model.DeviceDirective
+import app.sarau.model.DeviceInfo
 import app.sarau.model.PartyStatus
 import app.sarau.model.PlaybackStatus
 import app.sarau.model.Playlist
@@ -34,10 +35,12 @@ import app.sarau.ui.theme.DynamicTintExtractor
 import app.sarau.widget.SarauWidgetProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
@@ -82,6 +85,10 @@ class SarauAppContainer(context: Context) {
 
     private val _partyStatus = MutableStateFlow<PartyStatus?>(null)
     val partyStatus: StateFlow<PartyStatus?> = _partyStatus
+
+    private val _remoteVolumeHud = MutableStateFlow<Pair<String, Int>?>(null)
+    val remoteVolumeHud: StateFlow<Pair<String, Int>?> = _remoteVolumeHud.asStateFlow()
+    private var remoteVolumeHudJob: Job? = null
 
     private var player: Player? = null
     private var mediaController: MediaController? = null
@@ -485,7 +492,37 @@ class SarauAppContainer(context: Context) {
         sendCommand(ClientCommand.Seek(positionMs.coerceAtLeast(0L)))
     }
 
-    fun setVolume(volume: Int) = sendCommand(ClientCommand.SetVolume(volume.coerceIn(0, 100)))
+    fun setVolume(volume: Int) {
+        val clamped = volume.coerceIn(0, 100)
+        _snapshot.value = _snapshot.value?.copy(volume = clamped)
+        sendCommand(ClientCommand.SetVolume(clamped))
+    }
+
+    fun activeRemoteVolumeDevice(): DeviceInfo? {
+        val snap = _snapshot.value ?: return null
+        val myId = _config.value.deviceId
+        val activeId = snap.activeDeviceId ?: return null
+        if (activeId == myId) return null
+        return snap.devices.firstOrNull { it.id == activeId && it.capabilities.canControlVolume }
+    }
+
+    fun stepRemoteVolume(delta: Int): Boolean {
+        val remote = activeRemoteVolumeDevice() ?: return false
+        val base = _remoteVolumeHud.value?.second ?: (_snapshot.value?.volume ?: 80)
+        val next = (base + delta).coerceIn(0, 100)
+        setVolume(next)
+        showRemoteVolumeHud(remote.name, next)
+        return true
+    }
+
+    fun showRemoteVolumeHud(deviceName: String, volume: Int) {
+        _remoteVolumeHud.value = deviceName to volume.coerceIn(0, 100)
+        remoteVolumeHudJob?.cancel()
+        remoteVolumeHudJob = scope.launch {
+            delay(1_800)
+            _remoteVolumeHud.value = null
+        }
+    }
 
     fun cycleRepeat() {
         val next = when (_snapshot.value?.repeat ?: RepeatMode.OFF) {

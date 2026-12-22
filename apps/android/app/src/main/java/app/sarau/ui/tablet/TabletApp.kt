@@ -182,6 +182,7 @@ import app.sarau.ui.phone.MixHeroCard
 import app.sarau.ui.phone.NowPlayingLyricsBox
 import app.sarau.ui.phone.NowPlayingScrubSection
 import app.sarau.ui.phone.PhoneScreen
+import app.sarau.ui.phone.RemoteVolumeHudOverlay
 import app.sarau.ui.phone.SarauMotion
 import app.sarau.ui.phone.SettingsSheet
 import app.sarau.ui.phone.SlidingSegmentedPill
@@ -212,6 +213,7 @@ fun TabletApp(container: SarauAppContainer) {
     val config by container.config.collectAsState()
     val connection by container.connection.collectAsState()
     val snapshot by container.snapshot.collectAsState()
+    val remoteVolumeHud by container.remoteVolumeHud.collectAsState()
 
     val reducedMotion = rememberReducedMotion()
     val rootScope = rememberCoroutineScope()
@@ -795,6 +797,8 @@ fun TabletApp(container: SarauAppContainer) {
                     devices = snapshot?.devices.orEmpty(),
                     activeDeviceId = snapshot?.activeDeviceId,
                     myDeviceId = config.deviceId,
+                    volume = snapshot?.volume ?: 80,
+                    onVolumeChange = { container.setVolume(it) },
                     onSelect = { id ->
                         container.handoffTo(id)
                         showDevices = false
@@ -864,6 +868,11 @@ fun TabletApp(container: SarauAppContainer) {
         if (showParty) {
             PartyDialog(container = container, onDismiss = { showParty = false })
         }
+
+        RemoteVolumeHudOverlay(
+            hud = remoteVolumeHud,
+            modifier = Modifier.align(Alignment.TopCenter),
+        )
     }
 }
 

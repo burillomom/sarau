@@ -2,6 +2,7 @@ package app.sarau
 
 import android.os.Build
 import android.os.Bundle
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -43,6 +44,20 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         (application as SarauApplication).container.refreshWeather(force = false)
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP || event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
+            val container = (application as SarauApplication).container
+            if (container.activeRemoteVolumeDevice() != null) {
+                if (event.action == KeyEvent.ACTION_DOWN) {
+                    val delta = if (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP) 5 else -5
+                    container.stepRemoteVolume(delta)
+                }
+                return true
+            }
+        }
+        return super.dispatchKeyEvent(event)
     }
 
     private fun requestHighRefreshRate() {

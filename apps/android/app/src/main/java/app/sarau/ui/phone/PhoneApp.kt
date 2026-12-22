@@ -68,6 +68,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.Check
@@ -121,6 +123,8 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -222,6 +226,7 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 sealed class PhoneScreen {
@@ -344,6 +349,7 @@ fun PhoneApp(container: SarauAppContainer) {
     val config by container.config.collectAsState()
     val connection by container.connection.collectAsState()
     val snapshot by container.snapshot.collectAsState()
+    val remoteVolumeHud by container.remoteVolumeHud.collectAsState()
     val errorMsg by container.errorMessage.collectAsState()
 
     val reducedMotion = rememberReducedMotion()
@@ -950,12 +956,21 @@ fun PhoneApp(container: SarauAppContainer) {
                 devices = snapshot?.devices.orEmpty(),
                 activeDeviceId = snapshot?.activeDeviceId,
                 myDeviceId = config.deviceId,
+                volume = snapshot?.volume ?: 80,
+                onVolumeChange = { container.setVolume(it) },
                 onSelect = { id ->
                     container.handoffTo(id)
                     showDevices = false
                 },
             )
         }
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        RemoteVolumeHudOverlay(
+            hud = remoteVolumeHud,
+            modifier = Modifier.align(Alignment.TopCenter),
+        )
     }
 
     if (showQueue) {
@@ -4015,13 +4030,101 @@ private fun NowPlayingFullScreen(
 }
 
 @Composable
+internal fun RemoteVolumeHudOverlay(
+    hud: Pair<String, Int>?,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalSarauColors.current
+    AnimatedVisibility(
+        visible = hud != null,
+        enter = fadeIn(tween(120)),
+        exit = fadeOut(tween(140)),
+        modifier = modifier
+            .statusBarsPadding()
+            .padding(top = 12.dp, start = 20.dp, end = 20.dp),
+    ) {
+        if (hud != null) {
+            val (deviceName, volume) = hud
+            val icon = if (volume <= 0) {
+                Icons.AutoMirrored.Filled.VolumeOff
+            } else {
+                Icons.AutoMirrored.Filled.VolumeUp
+            }
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(colors.surfaceElevated.copy(alpha = 0.96f))
+                    .border(1.dp, colors.border.copy(alpha = 0.7f), RoundedCornerShape(999.dp))
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(icon, contentDescription = null, tint = colors.accentStrong, modifier = Modifier.size(18.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(
+                        modifier = Modifier.width(160.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            deviceName,
+                            color = colors.ink,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            "$volume%",
+                            color = colors.accentStrong,
+                            fontSize = 12.sp,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                    LinearProgressIndicator(
+                        progress = { (volume / 100f).coerceIn(0f, 1f) },
+                        color = colors.accent,
+                        trackColor = colors.surfaceActive,
+                        modifier = Modifier
+                            .width(160.dp)
+                            .height(4.dp)
+                            .clip(RoundedCornerShape(999.dp)),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 internal fun DeviceSheetContent(
     devices: List<DeviceInfo>,
     activeDeviceId: String?,
     myDeviceId: String,
+    volume: Int,
+    onVolumeChange: (Int) -> Unit,
     onSelect: (String) -> Unit,
 ) {
     val colors = LocalSarauColors.current
+    val activeDev = devices.firstOrNull { it.id == activeDeviceId }
+    val showRemoteVolume = activeDev != null &&
+        activeDev.id != myDeviceId &&
+        activeDev.capabilities.canControlVolume
+    var sliderVol by remember(activeDeviceId) { mutableStateOf(volume.toFloat()) }
+    var isDraggingVol by remember { mutableStateOf(false) }
+    var lastCommitMs by remember { mutableLongStateOf(0L) }
+    var lastNonZeroVol by remember { mutableIntStateOf(if (volume > 0) volume else 50) }
+
+    LaunchedEffect(volume, isDraggingVol) {
+        if (!isDraggingVol) {
+            sliderVol = volume.toFloat()
+            if (volume > 0) lastNonZeroVol = volume
+        }
+    }
+
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
         Text(stringResource(R.string.devices_title), color = colors.ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(4.dp))
@@ -4059,6 +4162,92 @@ internal fun DeviceSheetContent(
             }
             Spacer(Modifier.height(8.dp))
         }
+
+        if (showRemoteVolume && activeDev != null) {
+            Spacer(Modifier.height(6.dp))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(colors.surface)
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "Volume · ${activeDev.name}",
+                        color = colors.inkMuted,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        "${sliderVol.roundToInt()}%",
+                        color = colors.accentStrong,
+                        fontSize = 12.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val isMuted = sliderVol.roundToInt() <= 0
+                    IconButton(
+                        onClick = {
+                            val target = if (isMuted) lastNonZeroVol.coerceIn(10, 100) else 0
+                            sliderVol = target.toFloat()
+                            if (target > 0) lastNonZeroVol = target
+                            onVolumeChange(target)
+                        },
+                        modifier = Modifier.size(36.dp),
+                    ) {
+                        Icon(
+                            if (isMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
+                            contentDescription = if (isMuted) "Ativar som" else "Silenciar",
+                            tint = if (isMuted) colors.inkSubtle else colors.accentStrong,
+                        )
+                    }
+                    Slider(
+                        value = sliderVol,
+                        valueRange = 0f..100f,
+                        onValueChange = { v ->
+                            isDraggingVol = true
+                            sliderVol = v
+                            val rounded = v.roundToInt()
+                            if (rounded > 0) lastNonZeroVol = rounded
+                            val now = System.currentTimeMillis()
+                            if (now - lastCommitMs >= 200L) {
+                                lastCommitMs = now
+                                onVolumeChange(rounded)
+                            }
+                        },
+                        onValueChangeFinished = {
+                            isDraggingVol = false
+                            val rounded = sliderVol.roundToInt()
+                            lastCommitMs = System.currentTimeMillis()
+                            if (rounded > 0) lastNonZeroVol = rounded
+                            onVolumeChange(rounded)
+                        },
+                        colors = SliderDefaults.colors(
+                            thumbColor = colors.accentStrong,
+                            activeTrackColor = colors.accent,
+                            inactiveTrackColor = colors.surfaceActive,
+                        ),
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+        }
+
         Spacer(Modifier.height(20.dp))
     }
 }

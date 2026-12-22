@@ -342,14 +342,16 @@ impl AlexaAdapter {
                 let (volume, wake) = worker_queue.take();
 
                 if let Some(vol) = volume {
-                    info!(echo = %worker_echo.name, volume = vol, "setting Echo volume via behaviors/preview");
-                    match worker_remote.set_volume(&worker_echo, vol).await {
+                    info!(echo = %worker_echo.name, volume = vol, "setting Echo volume");
+                    match worker_remote.set_volume_fast(&worker_echo, vol).await {
                         Ok(()) => {}
                         Err(err) if is_rate_limited(&err) => {
                             warn!(echo = %worker_echo.name, "Echo volume rate-limited; retrying once");
                             tokio::time::sleep(Duration::from_millis(VOLUME_RETRY_BACKOFF_MS))
                                 .await;
-                            if let Err(err2) = worker_remote.set_volume(&worker_echo, vol).await {
+                            if let Err(err2) =
+                                worker_remote.set_volume_fast(&worker_echo, vol).await
+                            {
                                 warn!(echo = %worker_echo.name, error = %err2, "failed to set Echo volume after retry");
                             }
                         }
