@@ -8,7 +8,9 @@ use glib::translate::ToGlibPtr;
 use gtk::prelude::{GtkWindowExt, WidgetExt};
 use tauri::WebviewWindow;
 use wayland_client::backend::{Backend, ObjectId};
+use wayland_client::protocol::wl_compositor::WlCompositor;
 use wayland_client::protocol::wl_display::WlDisplay;
+use wayland_client::protocol::wl_region::WlRegion;
 use wayland_client::protocol::wl_registry::{self, WlRegistry};
 use wayland_client::protocol::wl_surface::WlSurface;
 use wayland_client::{Connection, Dispatch, EventQueue, Proxy, QueueHandle};
@@ -20,11 +22,28 @@ use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_surface_v1::{
 };
 use wayland_sys::client::wl_display;
 
-const TOP_MARGIN: i32 = 8;
-const SIDE_MARGIN: i32 = 16;
+pub const CANVAS_W: u32 = 432;
+pub const CANVAS_H: u32 = 200;
+const TOP_MARGIN: i32 = 4;
+
+fn input_rect_for(position: &str, expanded: bool) -> (i32, i32, i32, i32) {
+    if expanded {
+        // 360x124 card at x=36, y=6 with 4px pointer halo.
+        (32, 2, 368, 132)
+    } else {
+        // 138x30 pill at y=6 with 3px pointer halo.
+        let x = match position {
+            "top-left" => 33,
+            "top-right" => 255,
+            _ => 144,
+        };
+        (x, 3, 144, 36)
+    }
+}
 
 struct RegistryState {
     layer_shell: Option<ZwlrLayerShellV1>,
+    compositor: Option<WlCompositor>,
 }
 
 impl Dispatch<WlRegistry, ()> for RegistryState {
@@ -46,6 +65,10 @@ impl Dispatch<WlRegistry, ()> for RegistryState {
                 let bind_ver = version.min(4).max(1);
                 let shell: ZwlrLayerShellV1 = registry.bind(name, bind_ver, qh, ());
                 state.layer_shell = Some(shell);
+            } else if interface == WlCompositor::interface().name && state.compositor.is_none() {
+                let bind_ver = version.min(4).max(1);
+                let comp: WlCompositor = registry.bind(name, bind_ver, qh, ());
+                state.compositor = Some(comp);
             }
         }
     }
@@ -56,6 +79,18 @@ impl Dispatch<ZwlrLayerShellV1, ()> for RegistryState {
         _: &mut Self,
         _: &ZwlrLayerShellV1,
         _: <ZwlrLayerShellV1 as Proxy>::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+    }
+}
+
+impl Dispatch<WlCompositor, ()> for RegistryState {
+    fn event(
+        _: &mut Self,
+        _: &WlCompositor,
+        _: <WlCompositor as Proxy>::Event,
         _: &(),
         _: &Connection,
         _: &QueueHandle<Self>,
@@ -93,12 +128,24 @@ impl Dispatch<ZwlrLayerSurfaceV1, ()> for SurfaceEventState {
     }
 }
 
+impl Dispatch<WlRegion, ()> for SurfaceEventState {
+    fn event(
+        _: &mut Self,
+        _: &WlRegion,
+        _: <WlRegion as Proxy>::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+    }
+}
+
 struct LayerWindowState {
     position: String,
-    width: u32,
-    height: u32,
+    expanded: bool,
     conn: Connection,
     layer_shell: ZwlrLayerShellV1,
+    compositor: Option<WlCompositor>,
     event_queue: EventQueue<SurfaceEventState>,
     event_state: SurfaceEventState,
     layer_surface: Option<ZwlrLayerSurfaceV1>,
@@ -107,16 +154,35 @@ struct LayerWindowState {
 
 impl LayerWindowState {
     fn apply_layout(&self, ls: &ZwlrLayerSurfaceV1) {
-        let (anchor, left_margin, right_margin) = match self.position.as_str() {
-            "top-left" => (Anchor::Top | Anchor::Left, SIDE_MARGIN, 0),
-            "top-right" => (Anchor::Top | Anchor::Right, 0, SIDE_MARGIN),
-            _ => (Anchor::Top, 0, 0),
+        let anchor = match self.position.as_str() {
+            "top-left" => Anchor::Top | Anchor::Left,
+            "top-right" => Anchor::Top | Anchor::Right,
+            _ => Anchor::Top,
         };
         ls.set_anchor(anchor);
-        ls.set_margin(TOP_MARGIN, right_margin, 0, left_margin);
+        // Side margin is 0 because the 432px canvas already has 36px padding for shadows.
+        ls.set_margin(TOP_MARGIN, 0, 0, 0);
         ls.set_exclusive_zone(0);
         ls.set_keyboard_interactivity(KeyboardInteractivity::None);
-        ls.set_size(self.width.max(1), self.height.max(1));
+        ls.set_size(CANVAS_W, CANVAS_H);
+    }
+
+    fn apply_input_region(&self, gtk_win: &gtk::ApplicationWindow) {
+        let (x, y, w, h) = input_rect_for(&self.position, self.expanded);
+        let region = gtk::cairo::Region::create_rectangle(&gtk::cairo::RectangleInt::new(x, y, w, h));
+        gtk_win.input_shape_combine_region(Some(&region));
+        if let Some(gdk_win) = gtk_win.window() {
+            gdk_win.input_shape_combine_region(&region, 0, 0);
+        }
+        if let (Some(comp), Some(surf)) = (&self.compositor, &self.wl_surface) {
+            let qh = self.event_queue.handle();
+            let wl_region = comp.create_region(&qh, ());
+            wl_region.add(x, y, w, h);
+            surf.set_input_region(Some(&wl_region));
+            wl_region.destroy();
+            surf.commit();
+            let _ = self.conn.flush();
+        }
     }
 
     fn ensure_custom_surface(gtk_win: &gtk::ApplicationWindow) {
@@ -171,9 +237,10 @@ impl LayerWindowState {
         let _ = self.conn.flush();
         self.layer_surface = Some(ls);
         self.wl_surface = Some(wl_surface);
+        self.apply_input_region(gtk_win);
         eprintln!(
-            "[sarau] wayland_layer: bound Overlay surface ({}x{} @ {})",
-            self.width, self.height, self.position
+            "[sarau] wayland_layer: bound Overlay surface ({CANVAS_W}x{CANVAS_H} @ {}, expanded={})",
+            self.position, self.expanded
         );
     }
 
@@ -188,19 +255,18 @@ impl LayerWindowState {
         }
     }
 
-    /// Updates layer-shell geometry BEFORE resizing GTK so KWin ACKs the Configure
-    /// before GTK submits the resized buffer. Returns `true` if the compositor
-    /// previously closed the surface and a hide+show rebind is needed.
-    fn update_geometry(
+    /// Updates click-through input region instantaneously without resizing the surface.
+    /// Only updates layer anchor/commit if `position` actually changed.
+    /// Returns `true` if the compositor closed the surface and a hide+show rebind is needed.
+    fn set_input_state(
         &mut self,
         gtk_win: &gtk::ApplicationWindow,
         position: &str,
-        width: u32,
-        height: u32,
+        expanded: bool,
     ) -> bool {
+        let pos_changed = self.position != position;
         self.position = position.to_owned();
-        self.width = width.max(1);
-        self.height = height.max(1);
+        self.expanded = expanded;
 
         if self.event_state.closed {
             self.destroy_layer_surface();
@@ -211,23 +277,24 @@ impl LayerWindowState {
             return false;
         }
 
-        if let (Some(ls), Some(surf)) = (&self.layer_surface, &self.wl_surface) {
-            self.apply_layout(ls);
-            surf.commit();
-            let _ = self.event_queue.roundtrip(&mut self.event_state);
-            let _ = self.conn.flush();
-            if self.event_state.closed {
-                self.destroy_layer_surface();
-                if gtk_win.display().n_monitors() > 0 && gtk_win.is_visible() {
-                    self.event_state.closed = false;
-                    return true;
+        if pos_changed {
+            if let (Some(ls), Some(surf)) = (&self.layer_surface, &self.wl_surface) {
+                self.apply_layout(ls);
+                surf.commit();
+                let _ = self.event_queue.roundtrip(&mut self.event_state);
+                let _ = self.conn.flush();
+                if self.event_state.closed {
+                    self.destroy_layer_surface();
+                    if gtk_win.display().n_monitors() > 0 && gtk_win.is_visible() {
+                        self.event_state.closed = false;
+                        return true;
+                    }
+                    return false;
                 }
-                return false;
             }
         }
 
-        gtk_win.set_size_request(self.width as i32, self.height as i32);
-        gtk_win.resize(self.width as i32, self.height as i32);
+        self.apply_input_region(gtk_win);
         false
     }
 }
@@ -273,7 +340,7 @@ fn try_rebind_if_closed(state: &Rc<RefCell<LayerWindowState>>, gtk_win: &gtk::Ap
 
 /// Must be called from the main thread BEFORE the window is shown/mapped.
 /// Returns `true` if `zwlr_layer_shell_v1` overlay mode was attached.
-pub fn attach_island_layer(win: &WebviewWindow, position: &str, width: u32, height: u32) -> bool {
+pub fn attach_island_layer(win: &WebviewWindow, position: &str) -> bool {
     let Ok(gtk_win) = win.gtk_window() else {
         return false;
     };
@@ -296,7 +363,10 @@ pub fn attach_island_layer(win: &WebviewWindow, position: &str, width: u32, heig
     let reg_qh = reg_queue.handle();
     let wl_display: WlDisplay = conn.display();
     let _registry = wl_display.get_registry(&reg_qh, ());
-    let mut reg_state = RegistryState { layer_shell: None };
+    let mut reg_state = RegistryState {
+        layer_shell: None,
+        compositor: None,
+    };
     if reg_queue.roundtrip(&mut reg_state).is_err() {
         eprintln!("[sarau] wayland_layer: registry roundtrip failed");
         return false;
@@ -311,8 +381,8 @@ pub fn attach_island_layer(win: &WebviewWindow, position: &str, width: u32, heig
     gtk_win.set_skip_taskbar_hint(true);
     gtk_win.set_skip_pager_hint(true);
     gtk_win.set_resizable(false);
-    gtk_win.set_size_request(width as i32, height as i32);
-    gtk_win.resize(width as i32, height as i32);
+    gtk_win.set_size_request(CANVAS_W as i32, CANVAS_H as i32);
+    gtk_win.resize(CANVAS_W as i32, CANVAS_H as i32);
 
     gtk_win.realize();
     if gtk_win.window().is_none() {
@@ -323,10 +393,10 @@ pub fn attach_island_layer(win: &WebviewWindow, position: &str, width: u32, heig
     let event_queue: EventQueue<SurfaceEventState> = conn.new_event_queue();
     let state = Rc::new(RefCell::new(LayerWindowState {
         position: position.to_owned(),
-        width,
-        height,
+        expanded: false,
         conn,
         layer_shell,
+        compositor: reg_state.compositor,
         event_queue,
         event_state: SurfaceEventState {
             configured_once: false,
@@ -369,7 +439,6 @@ pub fn attach_island_layer(win: &WebviewWindow, position: &str, width: u32, heig
         });
     });
 
-    // Periodic non-blocking dispatch keeps configure events ACKed and recovers from DPMS/sleep.
     let state_for_pump = Rc::clone(&state);
     let win_weak_pump = gtk_win.downgrade();
     glib::timeout_add_local(Duration::from_millis(40), move || {
@@ -387,12 +456,14 @@ pub fn attach_island_layer(win: &WebviewWindow, position: &str, width: u32, heig
     ISLAND_LAYER.with(|cell| {
         *cell.borrow_mut() = Some(state);
     });
-    eprintln!("[sarau] wayland_layer: attached zwlr_layer_shell_v1 Overlay surface");
+    eprintln!(
+        "[sarau] wayland_layer: attached fixed-canvas zwlr_layer_shell_v1 Overlay ({CANVAS_W}x{CANVAS_H})"
+    );
     true
 }
 
-/// Must be called from the main thread.
-pub fn update_island_layer(win: &WebviewWindow, position: &str, width: u32, height: u32) -> bool {
+/// Must be called from the main thread. Updates input region immediately without resizing.
+pub fn set_island_input_state(win: &WebviewWindow, position: &str, expanded: bool) -> bool {
     let Ok(gtk_win) = win.gtk_window() else {
         return false;
     };
@@ -401,7 +472,7 @@ pub fn update_island_layer(win: &WebviewWindow, position: &str, width: u32, heig
         if let Some(rc) = borrow.as_ref() {
             let needs_rebind = rc
                 .borrow_mut()
-                .update_geometry(&gtk_win, position, width, height);
+                .set_input_state(&gtk_win, position, expanded);
             Some(needs_rebind)
         } else {
             None
@@ -410,7 +481,7 @@ pub fn update_island_layer(win: &WebviewWindow, position: &str, width: u32, heig
     match result {
         Some(needs_rebind) => {
             if needs_rebind {
-                eprintln!("[sarau] wayland_layer: rebinding closed Overlay surface on geometry update");
+                eprintln!("[sarau] wayland_layer: rebinding closed Overlay surface on input update");
                 LayerWindowState::ensure_custom_surface(&gtk_win);
                 gtk_win.hide();
                 gtk_win.show();

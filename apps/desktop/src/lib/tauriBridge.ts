@@ -12,6 +12,7 @@ export interface IslandStatePayload {
   durationMs: number;
   tint: string;
   dynamicAccentHex?: string | null;
+  position?: string | null;
 }
 
 export interface MediaControlEventPayload {

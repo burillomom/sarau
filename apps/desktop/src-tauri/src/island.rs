@@ -5,12 +5,26 @@ use tauri::{
     AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, WebviewUrl, WebviewWindowBuilder,
 };
 
-const COLLAPSED_W: f64 = 148.0;
-const COLLAPSED_H: f64 = 38.0;
-const EXPANDED_W: f64 = 368.0;
-const EXPANDED_H: f64 = 144.0;
-const EDGE_MARGIN_X: f64 = 16.0;
-const EDGE_MARGIN_Y: f64 = 8.0;
+// Generous fixed canvas sizes so multi-layer drop shadows are never clipped.
+#[cfg(target_os = "linux")]
+const INIT_W: f64 = crate::wayland_layer::CANVAS_W as f64;
+#[cfg(target_os = "linux")]
+const INIT_H: f64 = crate::wayland_layer::CANVAS_H as f64;
+#[cfg(not(target_os = "linux"))]
+const INIT_W: f64 = 196.0;
+#[cfg(not(target_os = "linux"))]
+const INIT_H: f64 = 72.0;
+
+#[allow(dead_code)]
+const FALLBACK_COLLAPSED_W: f64 = 196.0;
+#[allow(dead_code)]
+const FALLBACK_COLLAPSED_H: f64 = 72.0;
+#[allow(dead_code)]
+const FALLBACK_EXPANDED_W: f64 = 428.0;
+#[allow(dead_code)]
+const FALLBACK_EXPANDED_H: f64 = 192.0;
+const EDGE_MARGIN_X: f64 = 12.0;
+const EDGE_MARGIN_Y: f64 = 4.0;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -27,6 +41,8 @@ pub struct IslandStatePayload {
     pub tint: String,
     #[serde(default)]
     pub dynamic_accent_hex: Option<String>,
+    #[serde(default)]
+    pub position: Option<String>,
 }
 
 impl Default for IslandStatePayload {
@@ -43,6 +59,7 @@ impl Default for IslandStatePayload {
             duration_ms: 0,
             tint: "brass".into(),
             dynamic_accent_hex: None,
+            position: Some("top-center".into()),
         }
     }
 }
@@ -96,7 +113,7 @@ fn ensure_island_window(app: &AppHandle, position: &str) -> Option<tauri::Webvie
     .resizable(false)
     .shadow(false)
     .visible(false)
-    .inner_size(COLLAPSED_W, COLLAPSED_H);
+    .inner_size(INIT_W, INIT_H);
 
     match builder.build() {
         Ok(win) => {
@@ -105,12 +122,7 @@ fn ensure_island_window(app: &AppHandle, position: &str) -> Option<tauri::Webvie
                 let pos = position.to_owned();
                 let win_clone = win.clone();
                 let _ = app.run_on_main_thread(move || {
-                    crate::wayland_layer::attach_island_layer(
-                        &win_clone,
-                        &pos,
-                        COLLAPSED_W as u32,
-                        COLLAPSED_H as u32,
-                    );
+                    crate::wayland_layer::attach_island_layer(&win_clone, &pos);
                 });
             }
             let _ = position;
@@ -123,7 +135,7 @@ fn ensure_island_window(app: &AppHandle, position: &str) -> Option<tauri::Webvie
     }
 }
 
-fn position_island_window(app: &AppHandle, position: &str, width: f64, height: f64) {
+fn update_island_geometry(app: &AppHandle, position: &str, expanded: bool) {
     let Some(win) = app.get_webview_window("island") else {
         return;
     };
@@ -133,21 +145,28 @@ fn position_island_window(app: &AppHandle, position: &str, width: f64, height: f
         let pos = position.to_owned();
         let win_clone = win.clone();
         let _ = app.run_on_main_thread(move || {
-            if crate::wayland_layer::update_island_layer(
-                &win_clone,
-                &pos,
-                width as u32,
-                height as u32,
-            ) {
+            if crate::wayland_layer::set_island_input_state(&win_clone, &pos, expanded) {
                 return;
             }
-            position_window_fallback(&win_clone, &pos, width, height);
+            let (w, h) = if expanded {
+                (FALLBACK_EXPANDED_W, FALLBACK_EXPANDED_H)
+            } else {
+                (FALLBACK_COLLAPSED_W, FALLBACK_COLLAPSED_H)
+            };
+            position_window_fallback(&win_clone, &pos, w, h);
         });
         return;
     }
 
     #[cfg(not(target_os = "linux"))]
-    position_window_fallback(&win, position, width, height);
+    {
+        let (w, h) = if expanded {
+            (FALLBACK_EXPANDED_W, FALLBACK_EXPANDED_H)
+        } else {
+            (FALLBACK_COLLAPSED_W, FALLBACK_COLLAPSED_H)
+        };
+        position_window_fallback(&win, position, w, h);
+    }
 }
 
 fn position_window_fallback(win: &tauri::WebviewWindow, position: &str, width: f64, height: f64) {
@@ -193,7 +212,7 @@ fn sync_visibility(
                     let mut inner = mgr.inner.lock().expect("island lock poisoned");
                     inner.expanded = false;
                 }
-                position_island_window(app, position, COLLAPSED_W, COLLAPSED_H);
+                update_island_geometry(app, position, false);
                 let _ = app.emit_to("island", "sarau://island-collapse", ());
                 let win_show = win.clone();
                 let _ = app.run_on_main_thread(move || {
@@ -226,6 +245,7 @@ pub fn configure_island(
         inner.position = position.clone();
         inner.visibility = visibility.clone();
         inner.expanded = false;
+        inner.state.position = Some(position.clone());
         inner.state.clone()
     };
     if position == "off" {
@@ -238,8 +258,9 @@ pub fn configure_island(
         return;
     }
     if ensure_island_window(&app, &position).is_some() {
-        position_island_window(&app, &position, COLLAPSED_W, COLLAPSED_H);
+        update_island_geometry(&app, &position, false);
     }
+    let _ = app.emit_to("island", "sarau://island-position", position.clone());
     sync_visibility(&app, &mgr, &position, &visibility, &state_snapshot);
 }
 
@@ -257,22 +278,18 @@ pub fn set_island_expanded(
     if position == "off" {
         return;
     }
-    let (w, h) = if expanded {
-        (EXPANDED_W, EXPANDED_H)
-    } else {
-        (COLLAPSED_W, COLLAPSED_H)
-    };
-    position_island_window(&app, &position, w, h);
+    update_island_geometry(&app, &position, expanded);
 }
 
 #[tauri::command]
 pub fn broadcast_island_state(
     app: AppHandle,
     mgr: tauri::State<'_, IslandManager>,
-    state: IslandStatePayload,
+    mut state: IslandStatePayload,
 ) {
     let (position, visibility) = {
         let mut inner = mgr.inner.lock().expect("island lock poisoned");
+        state.position = Some(inner.position.clone());
         inner.state = state.clone();
         (inner.position.clone(), inner.visibility.clone())
     };
