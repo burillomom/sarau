@@ -2,7 +2,7 @@
 
 > [English](./SETUP.md) · **Português (BR)** · [Español](./SETUP.es.md)
 
-Este tutorial leva você do zero até o **Sarau** tocando em todos os seus dispositivos — com o **Navidrome** 100% privado na sua rede local.
+Este tutorial leva você do zero até o **Sarau** tocando em todos os seus dispositivos — com o **Navidrome** 100% privado na sua rede local e, opcionalmente, **auto-download de álbuns em 1 clique via `slskd` (Soulseek)**.
 
 ![Mapa de instalação do Sarau em 4 etapas](./assets/setup-steps.png)
 
@@ -10,13 +10,14 @@ Este tutorial leva você do zero até o **Sarau** tocando em todos os seus dispo
 
 1. [Pré-requisitos](#1-pré-requisitos)
 2. [Subindo o `sarau-hub` com Docker (recomendado)](#2-subindo-o-sarau-hub-com-docker-recomendado)
-3. [Usando pela Web e instalando como PWA](#3-usando-pela-web-e-instalando-como-pwa)
-4. [App Desktop Nativo (Tauri v2)](#4-app-desktop-nativo-tauri-v2)
-5. [Android e Fire TV Stick (APK único)](#5-android-e-fire-tv-stick-apk-único)
-6. [Daemon Headless (`sarau-daemon`)](#6-daemon-headless-sarau-daemon)
-7. [Integrando com a Alexa](#7-integrando-com-a-alexa)
-8. [Segurança e Privacidade](#8-segurança-e-privacidade)
-9. [Solução de Problemas (FAQ)](#9-solução-de-problemas-faq)
+3. [Auto-download com `slskd` e Descoberta Externa (opcional)](#3-auto-download-com-slskd-e-descoberta-externa-opcional)
+4. [Usando pela Web e instalando como PWA](#4-usando-pela-web-e-instalando-como-pwa)
+5. [App Desktop Nativo (Tauri v2)](#5-app-desktop-nativo-tauri-v2)
+6. [Android, Tablet, Android Auto e Fire TV Stick (APK único)](#6-android-tablet-android-auto-e-fire-tv-stick-apk-único)
+7. [Daemon Headless (`sarau-daemon`)](#7-daemon-headless-sarau-daemon)
+8. [Integrando com a Alexa](#8-integrando-com-a-alexa)
+9. [Segurança e Privacidade](#9-segurança-e-privacidade)
+10. [Solução de Problemas (FAQ)](#10-solução-de-problemas-faq)
 
 ---
 
@@ -26,13 +27,14 @@ Para rodar o servidor central (**Hub**) e usar no navegador:
 
 - Um servidor **OpenSubsonic** já rodando (ex.: [Navidrome](https://www.navidrome.org/), Gonic ou Subsonic).
 - **Docker** e **Docker Compose** (v2).
-- `git` para clonar o repositório.
+- `git` e `curl` (opcionais, mas úteis para build local e checagem).
 
-Opcionais (somente se você for compilar os clientes nativos):
+Opcionais (somente se você for compilar os clientes nativos em vez de baixar em [**Releases**](https://github.com/burillomom/sarau/releases/latest)):
 
 - **Desktop (Tauri v2):** Node.js 22+, Rust (`rustup`) e dependências do WebKit da sua plataforma.
 - **Android / Fire TV:** JDK 17, Android SDK e `adb` (`android-tools`).
 - **Daemon headless:** Rust (`rustup`) e um backend de áudio no Linux (`mpv`, `ffplay` ou ALSA/PipeWire).
+- **Auto-download:** uma conta no **Soulseek** e o container `slskd/slskd`.
 
 ---
 
@@ -40,15 +42,83 @@ Opcionais (somente se você for compilar os clientes nativos):
 
 O container `sarau-hub` já inclui o backend em Rust, o `ffmpeg` (necessário para o fluxo contínuo da Alexa) e o cliente Web/PWA compilado.
 
-### 2.1 Clone e crie o `.env`
+### Opção A — Mais rápida: imagem pronta do GHCR (sem compilar)
+
+Ideal para subir em menos de 2 minutos em qualquer servidor Linux / NAS / Raspberry Pi:
+
+```bash
+mkdir -p ~/sarau && cd ~/sarau
+
+cat > .env <<'EOF'
+# Obrigatórias (troque pelo IP da LAN e credenciais do seu Navidrome)
+NAVIDROME_URL=http://192.168.1.10:4533
+NAVIDROME_USER=seu_usuario
+NAVIDROME_PASSWORD=sua_senha
+
+# Opcionais
+SARAU_AUTH_TOKEN=
+SARAU_ALEXA_ENABLED=false
+SARAU_ALEXA_DEVICE_NAME=Alexa
+SARAU_ALEXA_PUBLIC_URL=
+SARAU_ALEXA_SECRET=
+SARAU_ALEXA_DOMAIN=amazon.com.br
+SARAU_ALEXA_LOCALE=pt-BR
+SARAU_ALEXA_INVOCATION=sarau
+
+# Opcionais — integração slskd (veja a seção 3)
+SARAU_SLSKD_URL=
+SARAU_SLSKD_API_KEY=
+EOF
+
+cat > docker-compose.yml <<'EOF'
+services:
+  sarau-hub:
+    image: ghcr.io/burillomom/sarau:latest
+    container_name: sarau-hub
+    restart: unless-stopped
+    ports:
+      - "4545:4545"
+    env_file:
+      - .env
+    environment:
+      - TZ=America/Sao_Paulo
+      - SARAU_BIND=0.0.0.0:4545
+      - SARAU_DATA_DIR=/data
+      - SARAU_WEB_DIR=/app/web
+    volumes:
+      - ./data:/data
+EOF
+
+docker compose up -d
+```
+
+Edite o `.env` (`nano .env`) com seu `NAVIDROME_URL`, `NAVIDROME_USER` e `NAVIDROME_PASSWORD` reais e aplique com `docker compose up -d`.
+
+Para atualizar no futuro:
+
+```bash
+cd ~/sarau
+docker compose pull && docker compose up -d
+```
+
+### Opção B — Build a partir do código-fonte
 
 ```bash
 git clone https://github.com/burillomom/sarau.git
 cd sarau
 cp .env.example .env
+nano .env   # preencha NAVIDROME_URL, NAVIDROME_USER e NAVIDROME_PASSWORD
+docker compose up -d --build
 ```
 
-### 2.2 Preencha as variáveis do `.env`
+Para atualizar no futuro:
+
+```bash
+cd sarau
+git pull && docker compose up -d --build
+```
+
+### 2.1 Referência completa do `.env`
 
 | Variável | Obrigatória | Padrão | Para que serve |
 | :--- | :---: | :--- | :--- |
@@ -56,7 +126,8 @@ cp .env.example .env
 | `NAVIDROME_USER` | **Sim** | — | Usuário da sua conta no Navidrome. |
 | `NAVIDROME_PASSWORD` | **Sim** | — | Senha da sua conta no Navidrome. |
 | `SARAU_BIND` | Não | `0.0.0.0:4545` | Interface e porta HTTP/WebSocket do Hub. |
-| `SARAU_DATA_DIR` | Não | `/data` | Pasta persistida para o SQLite (sessão atual e credenciais Alexa criptografadas/locais). |
+| `SARAU_DATA_DIR` | Não | `/data` | Pasta persistida para o SQLite (sessão, histórico, cache e credenciais Alexa). |
+| `SARAU_WEB_DIR` | Não | `/app/web` *(no Docker)* | Diretório com o bundle estático do cliente Web/PWA (`./apps/desktop/dist` fora do Docker). |
 | `SARAU_AUTH_TOKEN` | Não | *(vazio)* | Token opcional para proteger todas as rotas `/api/*`. Recomendado se o Hub estiver acessível fora da LAN. |
 | `SARAU_ALEXA_ENABLED` | Não | `false` | Ativa o adaptador Alexa (`true`/`false`). Veja [`ALEXA_SETUP.pt-BR.md`](./ALEXA_SETUP.pt-BR.md). |
 | `SARAU_ALEXA_DEVICE_NAME` | Não | `Alexa` | Nome de fallback exibido no seletor antes da descoberta dos Echos. |
@@ -65,31 +136,95 @@ cp .env.example .env
 | `SARAU_ALEXA_DOMAIN` | Não | `amazon.com.br` | Marketplace Amazon da sua conta (`amazon.com`, `amazon.co.uk`, `amazon.de`, etc.). |
 | `SARAU_ALEXA_LOCALE` | Não | `pt-BR` | Idioma da Skill e dos comandos de wake. |
 | `SARAU_ALEXA_INVOCATION` | Não | `sarau` | Nome de invocação configurado na Skill Alexa. |
+| `SARAU_ALEXA_COOKIE` | Não | *(vazio)* | Cookie opcional do Alexa Remote (normalmente preenchido automaticamente pelo login PKCE na UI). |
+| `SARAU_SLSKD_URL` | Não | *(vazio)* | URL da API/web do seu `slskd` acessível pelo container (ex.: `http://192.168.1.10:5030`). |
+| `SARAU_SLSKD_API_KEY` | Não | *(vazio)* | Chave de API definida em `SLSKD_API_KEY` no container do `slskd`. |
 
 > [!TIP]
-> Se o Navidrome roda no **mesmo servidor Docker** que o Sarau, você pode usar o IP da LAN (`http://192.168.1.10:4533`) ou adicionar ambos na mesma rede Docker e apontar para `http://navidrome:4533`.
+> Se o Navidrome roda no **mesmo servidor Docker** que o Sarau, você pode usar o IP da LAN (`http://192.168.1.10:4533`) ou colocar os containers na mesma rede Docker e usar `http://navidrome:4533`.
 
-### 2.3 Suba e verifique
-
-```bash
-docker compose up -d --build
-```
-
-Teste se o Hub respondeu:
+### 2.2 Verifique se o Hub subiu bem
 
 ```bash
 curl -sSf http://<ip-do-servidor>:4545/api/health
-```
-
-Acompanhe os logs quando precisar diagnosticar algo:
-
-```bash
-docker logs -f sarau-hub
+echo ""
+docker logs -f --tail 50 sarau-hub
 ```
 
 ---
 
-## 3. Usando pela Web e instalando como PWA
+## 3. Auto-download com `slskd` e Descoberta Externa (opcional)
+
+A partir da **v0.7.0**, o Sarau consulta **iTunes / MusicBrainz** para exibir álbuns, EPs e singles que **ainda não estão** na sua biblioteca (tanto na página do artista quanto na busca externa). Com o [`slskd`](https://github.com/slskd/slskd) conectado, você pode baixar qualquer lançamento com **1 clique**:
+
+- O Hub busca o álbum no Soulseek filtrando versões indesejadas (`live`, `acoustic`, `remix`, etc., a menos que você peça).
+- Verifica rigorosamente a pasta e a contagem de faixas, trocando automaticamente de fonte se o peer travar ou falhar.
+- **Limpa arquivos parciais** de tentativas falhas automaticamente (usando `SLSKD_REMOTE_FILE_MANAGEMENT=true`).
+- Monitora o **Navidrome** em segundo plano (inclusive após reiniciar o Hub) até o álbum aparecer pronto para tocar — acompanhável pela tela **Downloads**.
+
+### 3.1 Gere uma API key e suba o `slskd`
+
+```bash
+mkdir -p ~/slskd && cd ~/slskd
+SLSKD_KEY=$(openssl rand -hex 24)
+echo "Guarde esta API key: $SLSKD_KEY"
+
+cat > docker-compose.yml <<EOF
+services:
+  slskd:
+    image: slskd/slskd:latest
+    container_name: slskd
+    restart: unless-stopped
+    ports:
+      - "5030:5030"      # Web UI e API usada pelo Sarau
+      - "50300:50300"    # Porta Soulseek P2P
+    environment:
+      - TZ=America/Sao_Paulo
+      - SLSKD_REMOTE_CONFIGURATION=true
+      - SLSKD_REMOTE_FILE_MANAGEMENT=true
+      - SLSKD_API_KEY=${SLSKD_KEY}
+      - SLSKD_SLSK_USERNAME=seu_usuario_soulseek
+      - SLSKD_SLSK_PASSWORD=sua_senha_soulseek
+    volumes:
+      - ./slskd-data:/app
+      # IMPORTANTE: aponte para a MESMA pasta de músicas que o Navidrome indexa!
+      - /caminho/para/suas/musicas:/downloads
+EOF
+
+nano docker-compose.yml   # troque usuário/senha Soulseek e o caminho /caminho/para/suas/musicas
+docker compose up -d
+```
+
+> [!IMPORTANT]
+> **`SLSKD_REMOTE_FILE_MANAGEMENT=true` é essencial** para que o Sarau consiga remover arquivos parciais e pastas de tentativas que falharam ou foram canceladas.
+>
+> Além disso, o volume `/downloads` do `slskd` **precisa apontar para a mesma pasta de músicas** monitorada pelo Navidrome (para que o watcher detecte o álbum assim que o download terminar).
+
+### 3.2 Conecte o `slskd` ao `sarau-hub`
+
+Adicione as duas variáveis ao `.env` do Sarau (substitua pelo IP da LAN ou nome do serviço se estiverem na mesma rede Docker):
+
+```bash
+cat >> ~/sarau/.env <<'EOF'
+SARAU_SLSKD_URL=http://192.168.1.10:5030
+SARAU_SLSKD_API_KEY=cole_aqui_a_SLSKD_KEY
+EOF
+
+cd ~/sarau
+docker compose up -d
+```
+
+Confirme nos logs que a integração foi ativada:
+
+```bash
+docker logs sarau-hub 2>&1 | grep -i slskd
+```
+
+Você deve ver a mensagem `slskd auto-downloader enabled`. A partir daí, o menu **Downloads** aparece no Desktop/Web e no Android, e álbuns ausentes mostram o botão de download direto.
+
+---
+
+## 4. Usando pela Web e instalando como PWA
 
 1. No navegador do PC ou celular, acesse:
    ```text
@@ -99,6 +234,7 @@ docker logs -f sarau-hub
    - **Endereço do Hub:** já vem preenchido automaticamente com a origem da página.
    - **Nome deste dispositivo:** escolha um nome fácil de reconhecer (ex.: `Notebook`, `PC Escritório`).
    - **Token de acesso:** só preencha se você definiu `SARAU_AUTH_TOKEN` no `.env`.
+   - **Idioma:** segue o navegador (`Auto`) ou pode ser fixado em **English**, **Português (BR)** ou **Español**.
    - **Cor de destaque:** escolha entre `Âmbar`, `Mata`, `Terracota`, `Anil`, `Açaí` ou **`Capa`** (extrai automaticamente a cor predominante do álbum atual).
 3. Para instalar como **PWA** (janela dedicada sem barras do navegador):
    - **Chrome / Edge / Brave (Desktop):** ícone de *Instalar* no canto direito da barra de endereços.
@@ -106,11 +242,13 @@ docker logs -f sarau-hub
 
 ---
 
-## 4. App Desktop Nativo (Tauri v2)
+## 5. App Desktop Nativo (Tauri v2)
 
-O app desktop usa **Tauri v2** (WebView nativa do sistema, super leve) e oferece a mesma interface fluida com ícone próprio na bandeja/launcher.
+Downloads prontos (**Windows `.exe`/`.msi`**, **macOS Universal `.dmg`** e **Linux**) estão disponíveis em [**Releases**](https://github.com/burillomom/sarau/releases/latest).
 
-### 4.1 Dependências de sistema (Linux)
+No **Linux com Wayland** (compositors compatíveis com `zwlr_layer_shell_v1`, como Hyprland/Sway/Niri), o app desktop inclui uma **Dynamic Island** compacta em overlay (com animação *spring* e região de clique dinâmica, que se reconecta automaticamente após suspensão/DPMS do monitor).
+
+### 5.1 Dependências de sistema (Linux — apenas para compilar)
 
 - **Fedora:**
   ```bash
@@ -121,7 +259,7 @@ O app desktop usa **Tauri v2** (WebView nativa do sistema, super leve) e oferece
   sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev
   ```
 
-### 4.2 Compilar
+### 5.2 Compilar
 
 ```bash
 cd apps/desktop
@@ -134,7 +272,7 @@ cargo build --release
 
 O binário final fica em `apps/desktop/src-tauri/target/release/sarau-desktop`.
 
-### 4.3 Instalar no menu de aplicativos (Linux)
+### 5.3 Instalar no menu de aplicativos (Linux)
 
 ```bash
 mkdir -p ~/.local/bin ~/.local/share/applications ~/.local/share/icons/hicolor/scalable/apps
@@ -165,40 +303,49 @@ Ao abrir pela primeira vez, informe o endereço do Hub (ex.: `http://192.168.1.1
 
 ---
 
-## 5. Android e Fire TV Stick (APK único)
+## 6. Android, Tablet, Android Auto e Fire TV Stick (APK único)
 
-Um único APK serve tanto **celular Android** (interface 120Hz com dock flutuante e gesto de arrastar para baixo no player) quanto **Fire TV Stick** (interface 10-foot navegável por controle D-pad com catálogo em 5 colunas e visualizador em tela cheia).
+Um único APK serve:
+- **Celular Android (120Hz):** dock flutuante, gesto de arrastar para baixo no player, **downloads/cache offline**, **widget na tela inicial**, **Party Mode**, **Sleep Timer**, tela de **Downloads (`slskd`)**, **Estatísticas / Retrospectiva mensal (Wrapped)** e **cards para Stories 9:16** (álbum e Wrapped nos estilos *Vinil*, *Poster*, *Glass* e *Obi*, claro/escuro).
+- **Tablet:** layout dedicado em tela ampla.
+- **Android Auto:** integração nativa via `MediaLibraryService` (`SarauPlaybackService`), com navegação por início, álbuns, artistas, gêneros, busca e controles de favoritos/aleatório/repetir.
+- **Samsung Modos e Rotinas / Bluetooth (`v0.7.1+`):** `MediaButtonReceiver`, categoria `audio` e `APP_MUSIC` declarados no manifest para aparecer em **"Reproduzir música"** e retomar a reprodução ao conectar fones Bluetooth mesmo com o app fechado.
+- **Fire TV Stick:** interface 10-foot navegável por D-pad com catálogo em 5 colunas e visualizador em tela cheia.
 
-### 5.1 Compilar o APK
+### 6.1 Baixar o APK pronto ou compilar
 
-```bash
-cd apps/android
-./gradlew assembleRelease --no-daemon
-```
-
-O APK gerado fica em:
-
-```text
-apps/android/app/build/outputs/apk/release/app-release.apk
-```
+- **Baixar a última release direto pelo terminal:**
+  ```bash
+  # Usando GitHub CLI (ou baixe manualmente em https://github.com/burillomom/sarau/releases/latest)
+  gh release download -R burillomom/sarau --pattern 'sarau-android-firetv-*.apk'
+  ```
+- **Ou compilar do código-fonte:**
+  ```bash
+  cd apps/android
+  ./gradlew assembleRelease --no-daemon
+  # Saída: apps/android/app/build/outputs/apk/release/app-release.apk
+  ```
 
 > [!NOTE]
 > No `build.gradle.kts` padrão, o build `release` é assinado com a keystore de `debug` para facilitar upgrades locais com `adb install -r`. Se for distribuir publicamente, configure sua própria keystore de release.
 
-### 5.2 Instalar no celular Android
+### 6.2 Instalar no celular / tablet Android
 
 - **Por USB:** ative **Depuração USB** em *Opções do desenvolvedor*, conecte o cabo e rode:
   ```bash
   adb devices
-  adb install -r apps/android/app/build/outputs/apk/release/app-release.apk
+  adb install -r sarau-android-firetv-*.apk
   ```
 - **Por Wi-Fi (Android 11+):** ative **Depuração sem fio** em *Opções do desenvolvedor* e conecte usando o `IP:porta` exibido na tela:
   ```bash
   adb connect <ip-do-celular>:<porta>
-  adb -s <ip-do-celular>:<porta> install -r apps/android/app/build/outputs/apk/release/app-release.apk
+  adb -s <ip-do-celular>:<porta> install -r sarau-android-firetv-*.apk
   ```
 
-### 5.3 Instalar na Fire TV Stick
+> [!TIP]
+> **Samsung One UI (Modos e Rotinas / fones Bluetooth):** após instalar a **v0.7.1+**, vá em **Configurações → Aplicativos → Sarau → Bateria → Sem restrições**. Isso evita que o gerenciamento de energia da Samsung impeça o `MediaButtonReceiver` de acordar o serviço quando o app estiver fechado há muito tempo.
+
+### 6.3 Instalar na Fire TV Stick
 
 1. Na Fire TV, vá em **Configurações → Meu Fire TV → Sobre**.
 2. Pressione o botão central do controle **7 vezes** sobre o nome do dispositivo para liberar *Opções do desenvolvedor*.
@@ -207,10 +354,10 @@ apps/android/app/build/outputs/apk/release/app-release.apk
 5. No computador:
    ```bash
    adb connect <ip-da-firetv>:5555
-   adb -s <ip-da-firetv>:5555 install -r apps/android/app/build/outputs/apk/release/app-release.apk
+   adb -s <ip-da-firetv>:5555 install -r sarau-android-firetv-*.apk
    ```
 
-### 5.4 Primeira configuração no app
+### 6.4 Primeira configuração no app
 
 1. Abra o **Sarau** e toque no ícone de **Configurações** (engrenagem).
 2. Informe **URL do Hub** (ex.: `http://192.168.1.10:4545`), **Nome do dispositivo** (ex.: `Celular`, `Fire TV Sala`) e o token (se configurado).
@@ -218,25 +365,23 @@ apps/android/app/build/outputs/apk/release/app-release.apk
 
 **Atalhos úteis:**
 - No **celular**, o tema padrão **`Capa`** extrai a cor predominante da capa do álbum com transição suave. Arraste a capa do player para baixo para recolher à barra flutuante.
+- Para compartilhar um álbum ou sua retrospectiva mensal nos **Stories (9:16)**, use o ícone de compartilhar dentro do álbum ou na tela de **Estatísticas / Wrapped**.
 - Na **Fire TV**, abra a tela **Tocando agora** e selecione **Tela cheia** para ativar o visualizador imersivo 16:9 com letra sincronizada (pressione *Voltar* para sair).
 
 ---
 
-## 6. Daemon Headless (`sarau-daemon`)
+## 7. Daemon Headless (`sarau-daemon`)
 
 Ideal para transformar um **Raspberry Pi**, mini-PC ou servidor Linux ligado em caixas de som dedicadas em um dispositivo oficial do Sarau Connect.
 
 ```bash
 cargo build --release -p sarau-daemon
 cp target/release/sarau-daemon ~/.local/bin/
-```
 
-Configure o serviço systemd de usuário usando o modelo em [`infra/systemd/sarau-daemon.service`](../infra/systemd/sarau-daemon.service):
-
-```bash
 mkdir -p ~/.config/systemd/user
 cp infra/systemd/sarau-daemon.service ~/.config/systemd/user/
-# Edite SARAU_HUB_URL e SARAU_DEVICE_NAME no arquivo copiado
+nano ~/.config/systemd/user/sarau-daemon.service   # edite SARAU_HUB_URL e SARAU_DEVICE_NAME
+
 systemctl --user daemon-reload
 systemctl --user enable --now sarau-daemon
 ```
@@ -249,7 +394,7 @@ journalctl --user -u sarau-daemon -f
 
 ---
 
-## 7. Integrando com a Alexa
+## 8. Integrando com a Alexa
 
 Para tocar músicas diretamente nos seus alto-falantes **Amazon Echo** (sem Home Assistant, com login em 1 clique e controle local contínuo via `ffmpeg`), siga o guia dedicado:
 
@@ -257,23 +402,27 @@ Para tocar músicas diretamente nos seus alto-falantes **Amazon Echo** (sem Home
 
 ---
 
-## 8. Segurança e Privacidade
+## 9. Segurança e Privacidade
 
 - **Nunca faça commit do `.env`:** o arquivo `.env` e a pasta `/data` já estão no `.gitignore`.
-- **Mantenha o Navidrome privado:** nunca abra a porta `4533` para a internet. O Hub faz proxy com assinaturas **HMAC-SHA256 temporárias (6 h)** somente para a Alexa.
+- **Mantenha o Navidrome e o `slskd` privados:** nunca abra as portas `4533` ou `5030` para a internet. O Hub faz proxy com assinaturas **HMAC-SHA256 temporárias (6 h)** somente para a Alexa.
 - **Proteja redes não confiáveis:** preencha `SARAU_AUTH_TOKEN` com uma senha forte se expuser o Hub além da LAN.
 - **Acesso remoto recomendado:** use [Tailscale](https://tailscale.com/) ou WireGuard para acessar seus apps fora de casa sem abrir portas no roteador.
 
 ---
 
-## 9. Solução de Problemas (FAQ)
+## 10. Solução de Problemas (FAQ)
 
 | Sintoma | Causa provável | Como resolver |
 | :--- | :--- | :--- |
 | `connection refused` ao abrir `:4545` | Container parado ou firewall bloqueando a porta. | Cheque `docker ps` e `docker logs sarau-hub`; libere a porta TCP `4545` no firewall da LAN. |
 | Biblioteca vazia / erro de login no Navidrome | `NAVIDROME_URL` apontando para `localhost` dentro do Docker ou credenciais erradas. | Use o IP da LAN (`http://192.168.1.10:4533`) ou nome do serviço na mesma rede Docker; confira usuário/senha no `.env`. |
+| Botão de download / menu **Downloads** não aparece | `SARAU_SLSKD_URL` ou `SARAU_SLSKD_API_KEY` vazios no `.env` do Hub. | Preencha ambos, rode `docker compose up -d` e confirme `slskd auto-downloader enabled` em `docker logs sarau-hub`. |
+| `slskd` baixa mas ficam arquivos parciais ou não limpa falhas | `SLSKD_REMOTE_FILE_MANAGEMENT` não está habilitado no `slskd`. | Defina `SLSKD_REMOTE_FILE_MANAGEMENT=true` no container do `slskd` e reinicie-o. |
+| `slskd` termina o download mas o álbum não aparece no Navidrome | Volume `/downloads` do `slskd` diferente da pasta de músicas do Navidrome. | Monte exatamente a mesma pasta do host em `/downloads` no `slskd` e confira as permissões de leitura/escrita. |
+| Sarau não aparece em **Samsung Modos e Rotinas → Reproduzir música** | APK anterior à `v0.7.1` (sem `MediaButtonReceiver`) ou bateria restrita. | Atualize para a `v0.7.1+`, abra o app uma vez e defina **Configurações → Aplicativos → Sarau → Bateria → Sem restrições**. |
 | Áudio não inicia no navegador após handoff | Política de autoplay do navegador bloqueou o primeiro som. | Clique em **Play** uma vez na aba do navegador para liberar o contexto de áudio. |
 | `adb: device offline` na Fire TV | Fire TV entrou em repouso ou conexão TCP antiga caiu. | Acorde a TV e rode `adb disconnect <ip>:5555 && adb connect <ip>:5555`. |
 | Celular não aparece no `adb devices` | Porta da Depuração sem fio mudou ao trocar de rede. | Desligue e ligue **Depuração sem fio** no Android e reconecte com o novo `IP:porta`. |
-| Controle na Alexa demora ou dá erro 429 | Skill sem fluxo contínuo ou container antigo sem `ffmpeg`. | Reconstrua com `docker compose up -d --build` e verifique `docker exec sarau-hub ffmpeg -version`. |
+| Controle na Alexa demora ou dá erro 429 | Skill sem fluxo contínuo ou container antigo sem `ffmpeg`. | Atualize/reconstrua o container e verifique `docker exec sarau-hub ffmpeg -version`. |
 | Ícone do Desktop não atualiza (Linux KDE) | Cache do Plasma (`icon-cache.kcache`). | Aponte `Icon=` para o arquivo SVG absoluto em `~/.local/share/applications/sarau.desktop`, remova `~/.cache/icon-cache.kcache` e rode `kbuildsycoca6 --noincremental`. |
