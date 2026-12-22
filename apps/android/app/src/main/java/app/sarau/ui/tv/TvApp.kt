@@ -40,7 +40,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Album
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Favorite
@@ -54,6 +53,7 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Style
@@ -704,7 +704,7 @@ private fun TvHomeSection(container: SarauAppContainer, config: SarauConfig, onS
                                 if (busyKey == kind) {
                                     CircularProgressIndicator(color = colors.accentInk, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
                                 } else {
-                                    Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = colors.accentInk, modifier = Modifier.size(20.dp))
+                                    Icon(Icons.Default.Shuffle, contentDescription = null, tint = colors.accentInk, modifier = Modifier.size(20.dp))
                                 }
                             }
                             Column {
@@ -1161,7 +1161,7 @@ private fun TvGenresSection(container: SarauAppContainer, config: SarauConfig, o
                             if (isBusy) {
                                 CircularProgressIndicator(color = if (isAlbums) colors.accentInk else colors.accentStrong, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
                             } else {
-                                Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = if (isAlbums) colors.accentInk else colors.accentStrong, modifier = Modifier.size(16.dp))
+                                Icon(Icons.Default.Shuffle, contentDescription = null, tint = if (isAlbums) colors.accentInk else colors.accentStrong, modifier = Modifier.size(16.dp))
                             }
                             Text(label, color = if (isAlbums) colors.accentInk else colors.ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                         }

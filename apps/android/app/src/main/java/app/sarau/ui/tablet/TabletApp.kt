@@ -58,7 +58,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Album
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
@@ -722,8 +721,8 @@ fun TabletApp(container: SarauAppContainer) {
                                     AnimatedContent(
                                         targetState = isPlaying,
                                         transitionSpec = {
-                                            (scaleIn(initialScale = 0.7f, animationSpec = tween(150)) + fadeIn(tween(150))) togetherWith
-                                                (scaleOut(targetScale = 0.7f, animationSpec = tween(110)) + fadeOut(tween(110)))
+                                            (scaleIn(initialScale = 0.9f, animationSpec = tween(110)) + fadeIn(tween(110))) togetherWith
+                                                (scaleOut(targetScale = 0.9f, animationSpec = tween(90)) + fadeOut(tween(90)))
                                         },
                                         label = "tabMiniPlay",
                                     ) { playing ->
@@ -1126,7 +1125,7 @@ private fun TabletAlbumsView(container: SarauAppContainer, config: SarauConfig, 
                                 }
                                 .padding(horizontal = 14.dp, vertical = 7.dp),
                         ) {
-                            Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = colors.accentStrong, modifier = Modifier.size(14.dp))
+                            Icon(Icons.Default.Shuffle, contentDescription = null, tint = colors.accentStrong, modifier = Modifier.size(14.dp))
                             Text(stringResource(R.string.action_mix), color = colors.accentStrong, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
@@ -1828,7 +1827,7 @@ private fun TabletArtistDetailView(
                             shape = CircleShape,
                             colors = ButtonDefaults.buttonColors(containerColor = colors.surfaceElevated, contentColor = colors.ink),
                         ) {
-                            Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = colors.accent, modifier = Modifier.size(17.dp))
+                            Icon(Icons.Default.Shuffle, contentDescription = null, tint = colors.accent, modifier = Modifier.size(17.dp))
                             Spacer(Modifier.width(6.dp))
                             Text(stringResource(R.string.action_mix))
                         }
@@ -1925,7 +1924,7 @@ private fun TabletGenreDetailView(
                         shape = CircleShape,
                         colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.accentInk),
                     ) {
-                        Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Default.Shuffle, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
                         Text(stringResource(R.string.mix_by_albums))
                     }
@@ -2167,8 +2166,8 @@ private fun TabletNowPlayingFullscreen(
                             AnimatedContent(
                                 targetState = isPlaying,
                                 transitionSpec = {
-                                    (scaleIn(initialScale = 0.65f, animationSpec = tween(160)) + fadeIn(tween(160))) togetherWith
-                                        (scaleOut(targetScale = 0.65f, animationSpec = tween(120)) + fadeOut(tween(120)))
+                                    (scaleIn(initialScale = 0.9f, animationSpec = tween(110)) + fadeIn(tween(110))) togetherWith
+                                        (scaleOut(targetScale = 0.9f, animationSpec = tween(90)) + fadeOut(tween(90)))
                                 },
                                 label = "tabFsPlay",
                             ) { playing ->

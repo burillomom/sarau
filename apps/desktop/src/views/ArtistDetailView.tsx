@@ -9,7 +9,7 @@ import {
   Loader2,
   Mic2,
   Play,
-  Sparkles,
+  Shuffle,
 } from "lucide-react";
 import type {
   ArtistDetail,
@@ -62,7 +62,7 @@ function MissingAlbumCard({
           : job.status === "completed"
             ? "Pronto!"
             : job.status === "failed"
-              ? "Tentar dnv"
+              ? "Tentar novamente"
               : "Baixar"
     : slskdEnabled
       ? "Baixar"
@@ -328,7 +328,7 @@ export function ArtistDetailView({ id }: { id: string }) {
               onClick={handleMix}
               className="btn-press inline-flex items-center gap-2 rounded-full border border-border bg-surface-elevated px-4 py-2.5 text-sm font-medium text-ink hover:bg-surface-hover disabled:opacity-50"
             >
-              <Sparkles className="h-4 w-4 text-accent" />
+              <Shuffle className="h-4 w-4 text-accent" />
               <span>{mixing ? "Montando..." : "Mix do artista"}</span>
             </button>
             <button

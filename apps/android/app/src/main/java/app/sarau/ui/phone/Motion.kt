@@ -72,13 +72,13 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 object SarauMotion {
-    val PressSpring = spring<Float>(dampingRatio = 0.72f, stiffness = 950f)
-    val PillSlideSpring = spring<Float>(dampingRatio = 0.76f, stiffness = 460f)
+    val PressSpring = spring<Float>(dampingRatio = 0.88f, stiffness = 950f)
+    val PillSlideSpring = spring<Float>(dampingRatio = 0.86f, stiffness = 520f)
     val TvFocusSpring = spring<Float>(dampingRatio = 0.78f, stiffness = 460f)
     val HeartPopSpring = spring<Float>(dampingRatio = 0.42f, stiffness = 520f)
     val CoverScaleSpring = spring<Float>(dampingRatio = 0.74f, stiffness = 340f)
     val SheetEnterSpring = spring<IntOffset>(dampingRatio = 0.86f, stiffness = 400f)
-    val MorphCornerSpring = spring<Dp>(dampingRatio = 0.72f, stiffness = 480f)
+    val MorphCornerSpring = spring<Dp>(dampingRatio = 0.86f, stiffness = 500f)
     val RerollSpring = spring<Float>(dampingRatio = 0.74f, stiffness = 300f)
 }
 

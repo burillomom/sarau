@@ -49,6 +49,7 @@ import androidx.compose.ui.window.Dialog
 import app.sarau.model.PartyStatus
 import app.sarau.model.QrMatrix
 import app.sarau.playback.SarauAppContainer
+import app.sarau.ui.theme.LocalSarauColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -59,6 +60,7 @@ fun PartyDialog(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val colors = LocalSarauColors.current
     val cfg = container.config.value
 
     var status by remember { mutableStateOf<PartyStatus?>(null) }
@@ -167,10 +169,10 @@ fun PartyDialog(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Text(
-                                text = "● ATIVO",
-                                color = Color(0xFF46C98E),
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
+                                text = "Ativo",
+                                color = colors.ok,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
                             )
                             Text(
                                 text = curr.code,
@@ -303,6 +305,7 @@ fun TvPartyQrCornerOverlay(
     partyStatus: PartyStatus,
     modifier: Modifier = Modifier,
 ) {
+    val colors = LocalSarauColors.current
     val cfg = container.config.value
     val path = partyStatus.guestPath ?: return
     val guestUrl = "${cfg.hubUrl.trimEnd('/')}$path"
@@ -317,8 +320,8 @@ fun TvPartyQrCornerOverlay(
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(18.dp))
-            .background(Color(0xD90E0E14))
-            .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(18.dp))
+            .background(colors.bg.copy(alpha = 0.88f))
+            .border(1.dp, colors.border.copy(alpha = 0.55f), RoundedCornerShape(18.dp))
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -326,22 +329,21 @@ fun TvPartyQrCornerOverlay(
         QrCodeCanvas(matrix = qr, size = 86.dp)
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-                text = "MODO FESTA",
+                text = "Modo Festa",
                 color = MaterialTheme.colorScheme.primary,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 1.2.sp,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
             )
             Text(
                 text = "Peça sua música",
-                color = Color.White,
+                color = colors.ink,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
             )
             partyStatus.code?.let {
                 Text(
                     text = it,
-                    color = Color(0xFFB4B4C2),
+                    color = colors.inkMuted,
                     fontFamily = FontFamily.Monospace,
                     fontSize = 12.sp,
                     letterSpacing = 1.6.sp,

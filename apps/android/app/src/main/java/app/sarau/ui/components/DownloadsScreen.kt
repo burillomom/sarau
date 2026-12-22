@@ -206,17 +206,17 @@ fun DownloadsScreen(
         } else {
             items(jobs, key = { it.id }) { job ->
                 val badgeText = when (job.status) {
-                    "searching" -> "BUSCANDO"
-                    "downloading" -> job.qualityLabel?.uppercase() ?: "BAIXANDO"
-                    "processing" -> "TAGS"
-                    "completed" -> "PRONTO"
-                    "failed" -> "FALHOU"
-                    else -> "CANCELADO"
+                    "searching" -> "Buscando"
+                    "downloading" -> job.qualityLabel ?: "Baixando"
+                    "processing" -> "Tags"
+                    "completed" -> "Pronto"
+                    "failed" -> "Falhou"
+                    else -> "Cancelado"
                 }
                 val badgeColor = when (job.status) {
                     "completed" -> colors.ok
                     "failed" -> colors.danger
-                    "processing" -> Color(0xFFF0BE75)
+                    "processing" -> colors.accentStrong
                     "cancelled" -> colors.inkSubtle
                     else -> colors.accentStrong
                 }
@@ -329,7 +329,7 @@ fun DownloadsScreen(
                         ) {
                             LinearProgressIndicator(
                                 progress = { (job.percent.coerceIn(0, 100)) / 100f },
-                                color = if (job.status == "processing") Color(0xFFF0BE75) else colors.accent,
+                                color = if (job.status == "processing") colors.accentStrong else colors.accent,
                                 trackColor = colors.surfaceElevated,
                                 modifier = Modifier
                                     .weight(1f)

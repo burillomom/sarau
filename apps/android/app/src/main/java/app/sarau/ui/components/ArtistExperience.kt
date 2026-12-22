@@ -92,10 +92,10 @@ fun AudioFormatBadge(
         maxLines = 1,
         modifier = modifier
             .clip(RoundedCornerShape(6.dp))
-            .background(Color(0xC20D0D12))
+            .background(colors.bg.copy(alpha = 0.82f))
             .border(
                 width = 0.75.dp,
-                color = if (lossless) colors.accent.copy(alpha = 0.55f) else Color(0x33FFFFFF),
+                color = if (lossless) colors.accent.copy(alpha = 0.55f) else colors.border.copy(alpha = 0.55f),
                 shape = RoundedCornerShape(6.dp),
             )
             .padding(horizontal = 5.dp, vertical = 2.dp),
@@ -121,11 +121,10 @@ fun ArtistBioCard(
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Text(
-            text = "SOBRE",
+            text = "Sobre",
             color = colors.inkSubtle,
-            fontSize = 10.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 1.2.sp,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
         )
         Text(
             text = biography,
@@ -387,7 +386,7 @@ fun ArtistMissingDiscographyRow(
                                 .align(Alignment.TopStart)
                                 .padding(6.dp)
                                 .clip(RoundedCornerShape(5.dp))
-                                .background(Color(0xD80D0D12))
+                                .background(colors.bg.copy(alpha = 0.86f))
                                 .padding(horizontal = 5.dp, vertical = 2.dp),
                         ) {
                             if (job?.status == "completed") {
@@ -555,7 +554,7 @@ fun ExternalAlbumsSection(
                                 .align(Alignment.TopStart)
                                 .padding(6.dp)
                                 .clip(RoundedCornerShape(5.dp))
-                                .background(Color(0xD80D0D12))
+                                .background(colors.bg.copy(alpha = 0.86f))
                                 .padding(horizontal = 5.dp, vertical = 2.dp),
                         )
                         val typeLabel = when (ext.releaseType) {
@@ -574,7 +573,7 @@ fun ExternalAlbumsSection(
                                     .align(Alignment.BottomEnd)
                                     .padding(6.dp)
                                     .clip(RoundedCornerShape(5.dp))
-                                    .background(Color(0xD80D0D12))
+                                    .background(colors.bg.copy(alpha = 0.86f))
                                     .padding(horizontal = 5.dp, vertical = 2.dp),
                             )
                         }
@@ -699,7 +698,7 @@ fun AlbumLinerNotesCard(
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
             .background(colors.surface.copy(alpha = 0.85f))
-            .border(1.dp, Color(0x28F5D49A), RoundedCornerShape(18.dp))
+            .border(1.dp, colors.accent.copy(alpha = 0.28f), RoundedCornerShape(18.dp))
             .clickable { if (!notes.notes.isNullOrBlank()) expanded = !expanded }
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -710,11 +709,9 @@ fun AlbumLinerNotesCard(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = "ENCARTE & FICHA TÉCNICA",
-                fontFamily = FontFamily.Monospace,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 1.2.sp,
+                text = "Encarte & Ficha Técnica",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
                 color = colors.accentStrong,
             )
             Icon(
@@ -767,9 +764,8 @@ fun AlbumLinerNotesCard(
                             .padding(horizontal = 10.dp, vertical = 4.dp),
                     ) {
                         Text(
-                            text = credit.role.uppercase(),
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 9.sp,
+                            text = credit.role,
+                            fontSize = 11.sp,
                             color = colors.inkSubtle,
                         )
                         Text(
