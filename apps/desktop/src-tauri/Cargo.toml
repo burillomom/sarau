@@ -1,6 +1,6 @@
 [package]
 name = "sarau-desktop"
-version = "0.7.5"
+version = "0.7.6"
 description = "Sarau desktop music player shell"
 authors = ["Sarau Contributors <burillomom@users.noreply.github.com>"]
 license = "MIT"
