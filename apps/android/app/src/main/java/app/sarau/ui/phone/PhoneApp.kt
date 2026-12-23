@@ -161,7 +161,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import app.sarau.R
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -207,11 +206,13 @@ import app.sarau.ui.components.AudioFormatBadge
 import app.sarau.ui.components.DownloadsScreen
 import app.sarau.ui.components.ExternalAlbumsSection
 import app.sarau.ui.components.LyricsHitsSection
+import app.sarau.ui.components.MomentCompactStrip
 import app.sarau.ui.components.PartyDialog
 import app.sarau.ui.components.SarauBrandLockup
 import app.sarau.ui.components.SleepTimerDialog
 import app.sarau.ui.components.StatsScreen
 import app.sarau.ui.components.formatSleepTimerBadge
+import app.sarau.ui.components.rememberLiveClock
 import app.sarau.ui.theme.DynamicTintExtractor
 import app.sarau.ui.theme.LocalSarauColors
 import app.sarau.ui.theme.accentForTint
@@ -1292,6 +1293,8 @@ private fun HomeTab(
 ) {
     val colors = LocalSarauColors.current
     val scope = rememberCoroutineScope()
+    val weather by container.weather.collectAsState()
+    val clock = rememberLiveClock()
     var shelf by remember { mutableStateOf<HomeShelf?>(null) }
     var randomAlbums by remember { mutableStateOf<List<Album>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
@@ -1421,6 +1424,16 @@ private fun HomeTab(
                     contentPadding = PaddingValues(top = topInset + 8.dp, bottom = 186.dp),
                     verticalArrangement = Arrangement.spacedBy(26.dp),
                 ) {
+                    if (config.showMomentCard) {
+                        item {
+                            MomentCompactStrip(
+                                clock = clock,
+                                weather = weather,
+                                onConfigureCity = onOpenSettings,
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                            )
+                        }
+                    }
                     if (s.recent.isNotEmpty()) {
                         item {
                             AlbumCarousel(
@@ -1737,7 +1750,6 @@ internal fun AlbumCatalogGrid(
                         album.year.toString(),
                         color = colors.inkSubtle,
                         fontSize = if (columns <= 2) 11.sp else 10.sp,
-                        fontFamily = FontFamily.Monospace,
                         maxLines = 1,
                     )
                 }
@@ -2371,7 +2383,6 @@ private fun SearchTab(
                 } else {
                     "$indexedCount letras indexadas"
                 },
-                fontFamily = FontFamily.Monospace,
                 fontSize = 11.sp,
                 color = colors.inkSubtle,
             )
@@ -2581,7 +2592,6 @@ private fun ArtistDetailScreen(
                         Text(
                             "${disc.ownedStudioAlbums} de ${disc.totalStudioAlbums} álbuns de estúdio",
                             fontSize = 11.sp,
-                            fontFamily = FontFamily.Monospace,
                             color = colors.accentStrong,
                             modifier = Modifier
                                 .clip(CircleShape)
@@ -2883,7 +2893,6 @@ private fun AlbumDetailScreen(
                             qualityBadge,
                             color = colors.inkMuted,
                             fontSize = 11.sp,
-                            fontFamily = FontFamily.Monospace,
                             modifier = Modifier
                                 .clip(CircleShape)
                                 .background(colors.surfaceElevated.copy(alpha = 0.78f))
@@ -3214,8 +3223,8 @@ internal fun NowPlayingScrubSection(container: SarauAppContainer, track: Track) 
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        Text(formatDuration(displayedPos), color = colors.inkMuted, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
-        Text(formatDuration(track.durationMs), color = colors.inkMuted, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+        Text(formatDuration(displayedPos), color = colors.inkMuted, fontSize = 12.sp)
+        Text(formatDuration(track.durationMs), color = colors.inkMuted, fontSize = 12.sp)
     }
 }
 
@@ -3709,7 +3718,6 @@ private fun NowPlayingFullScreen(
                                         audioBadge,
                                         color = colors.inkSubtle,
                                         fontSize = 12.sp,
-                                        fontFamily = FontFamily.Monospace,
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(6.dp))
                                             .background(colors.surfaceElevated)
@@ -4033,7 +4041,6 @@ internal fun RemoteVolumeHudOverlay(
                             "$volume%",
                             color = colors.accentStrong,
                             fontSize = 12.sp,
-                            fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.SemiBold,
                         )
                     }
@@ -4144,7 +4151,6 @@ internal fun DeviceSheetContent(
                         "${sliderVol.roundToInt()}%",
                         color = colors.accentStrong,
                         fontSize = 12.sp,
-                        fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.SemiBold,
                     )
                 }

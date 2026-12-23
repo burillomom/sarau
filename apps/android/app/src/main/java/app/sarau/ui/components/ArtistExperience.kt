@@ -85,7 +85,6 @@ fun AudioFormatBadge(
     val lossless = isLosslessFormat(format)
     Text(
         text = format,
-        fontFamily = FontFamily.Monospace,
         fontSize = 9.sp,
         fontWeight = FontWeight.Bold,
         color = if (lossless) colors.accentStrong else colors.inkMuted,
@@ -199,7 +198,6 @@ fun ArtistTopTracksSection(
                         text = "${idx + 1}",
                         color = colors.inkSubtle,
                         fontSize = 12.sp,
-                        fontFamily = FontFamily.Monospace,
                         modifier = Modifier.width(18.dp),
                         textAlign = TextAlign.Center,
                     )
@@ -239,7 +237,6 @@ fun ArtistTopTracksSection(
                         text = formatDuration(track.durationMs),
                         color = colors.inkSubtle,
                         fontSize = 11.sp,
-                        fontFamily = FontFamily.Monospace,
                     )
                 }
             }
@@ -292,7 +289,6 @@ fun ArtistMissingDiscographyRow(
             if (totalStudio > 0) {
                 Text(
                     text = "$ownedStudio/$totalStudio",
-                    fontFamily = FontFamily.Monospace,
                     fontSize = 11.sp,
                     color = colors.inkMuted,
                     modifier = Modifier
@@ -390,7 +386,6 @@ fun ArtistMissingDiscographyRow(
                             }
                             Text(
                                 text = badgeLabel,
-                                fontFamily = FontFamily.Monospace,
                                 fontSize = 8.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = badgeColor,
@@ -410,7 +405,6 @@ fun ArtistMissingDiscographyRow(
                         text = m.year?.toString() ?: "Estúdio",
                         color = colors.inkSubtle,
                         fontSize = 11.sp,
-                        fontFamily = FontFamily.Monospace,
                     )
                 }
             }
@@ -540,7 +534,6 @@ fun ExternalAlbumsSection(
                         )
                         Text(
                             text = badgeText,
-                            fontFamily = FontFamily.Monospace,
                             fontSize = 8.sp,
                             fontWeight = FontWeight.Bold,
                             color = badgeColor,
@@ -559,7 +552,6 @@ fun ExternalAlbumsSection(
                         if (typeLabel != null) {
                             Text(
                                 text = typeLabel,
-                                fontFamily = FontFamily.Monospace,
                                 fontSize = 8.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = colors.inkMuted,
@@ -717,7 +709,6 @@ fun AlbumLinerNotesCard(
         if (catalogLine.isNotEmpty()) {
             Text(
                 text = catalogLine,
-                fontFamily = FontFamily.Monospace,
                 fontSize = 11.sp,
                 color = colors.inkSubtle,
             )

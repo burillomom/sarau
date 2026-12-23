@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -44,7 +45,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -530,7 +530,6 @@ fun MomentHeroCard(
                                     "${cur.temperatureC.roundToInt()}°C",
                                     color = colors.ink,
                                     fontSize = 18.sp,
-                                    fontFamily = FontFamily.Monospace,
                                     fontWeight = FontWeight.SemiBold,
                                 )
                                 if (condLabel.isNotEmpty()) {
@@ -548,7 +547,6 @@ fun MomentHeroCard(
                         clock.timeText,
                         color = colors.ink,
                         fontSize = 36.sp,
-                        fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.SemiBold,
                     )
                 }
@@ -565,7 +563,6 @@ fun MomentHeroCard(
                             clock.timeText,
                             color = colors.ink,
                             fontSize = 32.sp,
-                            fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.SemiBold,
                         )
                         Text(
@@ -604,7 +601,6 @@ fun MomentHeroCard(
                                     "${cur.temperatureC.roundToInt()}°C",
                                     color = colors.ink,
                                     fontSize = 17.sp,
-                                    fontFamily = FontFamily.Monospace,
                                     fontWeight = FontWeight.SemiBold,
                                 )
                                 if (subMeta.isNotEmpty()) {
@@ -652,6 +648,92 @@ fun MomentHeroCard(
 }
 
 @Composable
+fun MomentCompactStrip(
+    clock: LiveClockState,
+    weather: WeatherCurrentResponse?,
+    onConfigureCity: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalSarauColors.current
+    val cur = weather?.current
+    val condition = cur?.condition
+    val condLabel = remember(condition) { localizedConditionLabel(condition) }
+    val city = weather?.location?.name?.takeIf { it.isNotBlank() }
+
+    Column(modifier = modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = clock.timeText,
+                    color = colors.ink,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    text = clock.dateLabel.lowercase(Locale.getDefault()),
+                    color = colors.inkSubtle,
+                    fontSize = 13.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            if (cur != null) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = if (onConfigureCity != null) Modifier.clickable(onClick = onConfigureCity) else Modifier,
+                ) {
+                    Icon(
+                        weatherConditionIcon(condition, clock.hour),
+                        contentDescription = condLabel.ifEmpty { null },
+                        tint = colors.accentStrong,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Text(
+                        text = "${cur.temperatureC.roundToInt()}°",
+                        color = colors.ink,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    if (city != null) {
+                        Text(
+                            text = city,
+                            color = colors.inkMuted,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            } else if (onConfigureCity != null) {
+                Text(
+                    text = stringResource(R.string.moment_set_city_hint),
+                    color = colors.inkMuted,
+                    fontSize = 12.sp,
+                    modifier = Modifier.clickable(onClick = onConfigureCity),
+                )
+            }
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(colors.border.copy(alpha = 0.45f)),
+        )
+    }
+}
+
+@Composable
 fun MomentAmbientCorner(
     clock: LiveClockState,
     weather: WeatherCurrentResponse?,
@@ -662,9 +744,7 @@ fun MomentAmbientCorner(
     val cur = weather?.current
     val weatherLine = remember(weather) {
         if (cur == null) "" else buildString {
-            append("${cur.temperatureC.roundToInt()}°C")
-            val cond = localizedConditionLabel(cur.condition)
-            if (cond.isNotEmpty()) append(" · $cond")
+            append("${cur.temperatureC.roundToInt()}°")
             weather.location?.name?.takeIf { it.isNotBlank() }?.let { append(" · $it") }
         }
     }
@@ -686,7 +766,6 @@ fun MomentAmbientCorner(
                     weatherLine,
                     color = colors.inkMuted,
                     fontSize = 13.sp,
-                    fontFamily = FontFamily.Monospace,
                     modifier = Modifier.padding(bottom = 5.dp),
                 )
             }
@@ -694,7 +773,6 @@ fun MomentAmbientCorner(
                 clock.timeText,
                 color = colors.ink,
                 fontSize = 34.sp,
-                fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight.SemiBold,
             )
         }

@@ -5,6 +5,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -14,7 +15,39 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import app.sarau.R
 import app.sarau.data.AccentTint
+
+val SarauFontFamily = FontFamily(
+    Font(R.font.satoshi_regular, FontWeight.Light),
+    Font(R.font.satoshi_regular, FontWeight.Normal),
+    Font(R.font.satoshi_medium, FontWeight.Medium),
+    Font(R.font.satoshi_bold, FontWeight.SemiBold),
+    Font(R.font.satoshi_bold, FontWeight.Bold),
+    Font(R.font.satoshi_bold, FontWeight.ExtraBold),
+)
+
+private val DefaultTypography = Typography()
+val SarauTypography = Typography(
+    displayLarge = DefaultTypography.displayLarge.copy(fontFamily = SarauFontFamily, fontFeatureSettings = "tnum"),
+    displayMedium = DefaultTypography.displayMedium.copy(fontFamily = SarauFontFamily, fontFeatureSettings = "tnum"),
+    displaySmall = DefaultTypography.displaySmall.copy(fontFamily = SarauFontFamily, fontFeatureSettings = "tnum"),
+    headlineLarge = DefaultTypography.headlineLarge.copy(fontFamily = SarauFontFamily, fontFeatureSettings = "tnum"),
+    headlineMedium = DefaultTypography.headlineMedium.copy(fontFamily = SarauFontFamily, fontFeatureSettings = "tnum"),
+    headlineSmall = DefaultTypography.headlineSmall.copy(fontFamily = SarauFontFamily, fontFeatureSettings = "tnum"),
+    titleLarge = DefaultTypography.titleLarge.copy(fontFamily = SarauFontFamily, fontFeatureSettings = "tnum"),
+    titleMedium = DefaultTypography.titleMedium.copy(fontFamily = SarauFontFamily, fontFeatureSettings = "tnum"),
+    titleSmall = DefaultTypography.titleSmall.copy(fontFamily = SarauFontFamily, fontFeatureSettings = "tnum"),
+    bodyLarge = DefaultTypography.bodyLarge.copy(fontFamily = SarauFontFamily, fontFeatureSettings = "tnum"),
+    bodyMedium = DefaultTypography.bodyMedium.copy(fontFamily = SarauFontFamily, fontFeatureSettings = "tnum"),
+    bodySmall = DefaultTypography.bodySmall.copy(fontFamily = SarauFontFamily, fontFeatureSettings = "tnum"),
+    labelLarge = DefaultTypography.labelLarge.copy(fontFamily = SarauFontFamily, fontFeatureSettings = "tnum"),
+    labelMedium = DefaultTypography.labelMedium.copy(fontFamily = SarauFontFamily, fontFeatureSettings = "tnum"),
+    labelSmall = DefaultTypography.labelSmall.copy(fontFamily = SarauFontFamily, fontFeatureSettings = "tnum"),
+)
 
 @Immutable
 data class SarauColors(
@@ -108,7 +141,7 @@ fun SarauTheme(
         error = palette.danger,
     )
 
-    MaterialTheme(colorScheme = scheme) {
+    MaterialTheme(colorScheme = scheme, typography = SarauTypography) {
         CompositionLocalProvider(
             LocalSarauColors provides palette,
             LocalContentColor provides palette.ink,

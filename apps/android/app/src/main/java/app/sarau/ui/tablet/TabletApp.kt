@@ -121,7 +121,6 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -161,6 +160,7 @@ import app.sarau.ui.components.ArtistBioCard
 import app.sarau.ui.components.ArtistMissingDiscographyRow
 import app.sarau.ui.components.ArtistSimilarRow
 import app.sarau.ui.components.ArtistTopTracksSection
+import app.sarau.ui.components.MomentCompactStrip
 import app.sarau.ui.components.PartyDialog
 import app.sarau.ui.components.SarauBrandLockup
 import app.sarau.ui.components.SleepTimerDialog
@@ -851,7 +851,7 @@ fun TabletApp(container: SarauAppContainer) {
                                         Icon(Icons.Default.Close, contentDescription = null, tint = colors.inkSubtle)
                                     }
                                 } else {
-                                    Text(formatDuration(t.durationMs), color = colors.accentStrong, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+                                    Text(formatDuration(t.durationMs), color = colors.accentStrong, fontSize = 12.sp)
                                 }
                             }
                         }
@@ -886,6 +886,8 @@ private fun TabletHomeView(
 ) {
     val colors = LocalSarauColors.current
     val scope = rememberCoroutineScope()
+    val weather by container.weather.collectAsState()
+    val clock = rememberLiveClock()
     var shelf by remember { mutableStateOf<HomeShelf?>(null) }
     var randomAlbums by remember { mutableStateOf<List<Album>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
@@ -957,6 +959,16 @@ private fun TabletHomeView(
                 verticalArrangement = Arrangement.spacedBy(28.dp),
                 modifier = Modifier.statusBarsPadding(),
             ) {
+                if (config.showMomentCard) {
+                    item {
+                        MomentCompactStrip(
+                            clock = clock,
+                            weather = weather,
+                            onConfigureCity = onOpenSettings,
+                            modifier = Modifier.padding(horizontal = 24.dp),
+                        )
+                    }
+                }
                 if (s.recent.isNotEmpty()) {
                     item { AlbumCarousel(stringResource(R.string.section_recently_played), s.recent, container, config, onOpenAlbum, edgeToEdge = true) }
                 }
@@ -1589,7 +1601,6 @@ private fun TabletAlbumDetailView(
                     quality,
                     color = colors.inkMuted,
                     fontSize = 11.sp,
-                    fontFamily = FontFamily.Monospace,
                     modifier = Modifier.clip(CircleShape).background(colors.surfaceElevated.copy(alpha = 0.78f)).border(1.dp, colors.border.copy(alpha = 0.4f), CircleShape).padding(horizontal = 12.dp, vertical = 5.dp),
                 )
             }
@@ -2140,7 +2151,7 @@ private fun TabletNowPlayingFullscreen(
                     )
                     val spec = formatAudioBadge(track)
                     if (spec.isNotEmpty()) {
-                        Text(spec, color = colors.inkSubtle, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+                        Text(spec, color = colors.inkSubtle, fontSize = 11.sp)
                     }
                     NowPlayingScrubSection(container = container, track = track)
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
@@ -2278,7 +2289,7 @@ private fun TabletNowPlayingFullscreen(
                                             Text(t.title, color = if (isCurr) colors.accentStrong else colors.ink, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                             Text(t.artist, color = colors.inkMuted, fontSize = 12.sp, maxLines = 1)
                                         }
-                                        Text(formatDuration(t.durationMs), color = colors.inkSubtle, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+                                        Text(formatDuration(t.durationMs), color = colors.inkSubtle, fontSize = 11.sp)
                                     }
                                 }
                             }

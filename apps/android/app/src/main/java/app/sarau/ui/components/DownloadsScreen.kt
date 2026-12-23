@@ -46,7 +46,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -275,7 +274,6 @@ fun DownloadsScreen(
                                 )
                                 Text(
                                     text = badgeText,
-                                    fontFamily = FontFamily.Monospace,
                                     fontSize = 9.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = badgeColor,
@@ -341,7 +339,6 @@ fun DownloadsScreen(
                                     if (job.totalTracks > 0) append("${job.completedTracks}/${job.totalTracks} · ")
                                     append("${job.percent}%")
                                 },
-                                fontFamily = FontFamily.Monospace,
                                 fontSize = 10.sp,
                                 color = colors.inkMuted,
                             )

@@ -88,7 +88,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import app.sarau.R
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -117,6 +116,7 @@ import app.sarau.ui.components.AlbumLinerNotesCard
 import app.sarau.ui.components.AudioFormatBadge
 import app.sarau.ui.components.AudioVisualizerCanvas
 import app.sarau.ui.components.MomentAmbientCorner
+import app.sarau.ui.components.MomentCompactStrip
 import app.sarau.ui.components.PartyDialog
 import app.sarau.ui.components.SarauBrandLockup
 import app.sarau.ui.components.SleepTimerDialog
@@ -530,6 +530,8 @@ private fun TvAlbumCard(
 private fun TvHomeSection(container: SarauAppContainer, config: SarauConfig, onStarted: () -> Unit) {
     val colors = LocalSarauColors.current
     val scope = rememberCoroutineScope()
+    val weather by container.weather.collectAsState()
+    val clock = rememberLiveClock()
     var shelf by remember { mutableStateOf<HomeShelf?>(null) }
     var randomAlbums by remember { mutableStateOf<List<Album>>(emptyList()) }
     var selectedAlbumId by remember { mutableStateOf<String?>(null) }
@@ -601,6 +603,14 @@ private fun TvHomeSection(container: SarauAppContainer, config: SarauConfig, onS
         contentPadding = PaddingValues(horizontal = 32.dp, vertical = 26.dp),
         verticalArrangement = Arrangement.spacedBy(26.dp),
     ) {
+        if (config.showMomentCard) {
+            item {
+                MomentCompactStrip(
+                    clock = clock,
+                    weather = weather,
+                )
+            }
+        }
         item { TvAlbumRow(stringResource(R.string.section_recently_played), data.recent, container, config) { selectedAlbumId = it.id } }
         item { TvAlbumRow(stringResource(R.string.section_recently_added), data.newest, container, config) { selectedAlbumId = it.id } }
 
@@ -1289,7 +1299,6 @@ private fun TvAlbumDetail(
                     quality,
                     color = colors.inkMuted,
                     fontSize = 11.sp,
-                    fontFamily = FontFamily.Monospace,
                     modifier = Modifier
                         .clip(CircleShape)
                         .background(colors.surfaceElevated)
@@ -1384,7 +1393,7 @@ private fun TvAlbumDetail(
                 ) {
                     Text("${track.trackNumber ?: idx + 1}", color = colors.inkSubtle, fontSize = 14.sp, modifier = Modifier.width(30.dp))
                     Text(track.title, color = colors.ink, fontSize = 15.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(formatDuration(track.durationMs), color = colors.inkMuted, fontSize = 13.sp, fontFamily = FontFamily.Monospace)
+                    Text(formatDuration(track.durationMs), color = colors.inkMuted, fontSize = 13.sp)
                 }
             }
             linerNotes?.let { notes ->
@@ -1411,8 +1420,8 @@ private fun TvProgressSection(container: SarauAppContainer, track: Track) {
             modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape),
         )
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(formatDuration(positionMs), color = colors.inkMuted, fontSize = 13.sp, fontFamily = FontFamily.Monospace)
-            Text(formatDuration(track.durationMs), color = colors.inkMuted, fontSize = 13.sp, fontFamily = FontFamily.Monospace)
+            Text(formatDuration(positionMs), color = colors.inkMuted, fontSize = 13.sp)
+            Text(formatDuration(track.durationMs), color = colors.inkMuted, fontSize = 13.sp)
         }
     }
 }
@@ -1491,7 +1500,7 @@ private fun TvLyricsOrQueuePanel(
                                 )
                                 Text(t.artist, color = colors.inkMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
-                            Text(formatDuration(t.durationMs), color = colors.inkSubtle, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+                            Text(formatDuration(t.durationMs), color = colors.inkSubtle, fontSize = 12.sp)
                         }
                     }
                 }
@@ -1701,7 +1710,6 @@ private fun TvNowPlayingStage(
                                 audioBadge,
                                 color = colors.inkSubtle,
                                 fontSize = 13.sp,
-                                fontFamily = FontFamily.Monospace,
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(6.dp))
                                     .background(colors.surfaceElevated.copy(alpha = 0.72f))

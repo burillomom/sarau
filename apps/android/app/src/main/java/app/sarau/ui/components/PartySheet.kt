@@ -40,7 +40,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -176,7 +175,6 @@ fun PartyDialog(
                             )
                             Text(
                                 text = curr.code,
-                                fontFamily = FontFamily.Monospace,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 16.sp,
                                 letterSpacing = 2.sp,
@@ -344,7 +342,6 @@ fun TvPartyQrCornerOverlay(
                 Text(
                     text = it,
                     color = colors.inkMuted,
-                    fontFamily = FontFamily.Monospace,
                     fontSize = 12.sp,
                     letterSpacing = 1.6.sp,
                 )
