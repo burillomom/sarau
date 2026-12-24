@@ -3,6 +3,9 @@ package app.sarau.data
 import android.content.Context
 import app.sarau.model.Album
 import app.sarau.model.AlbumDetail
+import app.sarau.model.Artist
+import app.sarau.model.ArtistDetail
+import app.sarau.model.SearchResults
 import app.sarau.model.SessionSnapshot
 import app.sarau.model.Track
 import kotlinx.coroutines.CoroutineScope
@@ -54,6 +57,7 @@ class SarauOfflineStore(
 ) {
     private val appContext = context.applicationContext
     private val rootDir = File(appContext.filesDir, "offline_media").apply { mkdirs() }
+    private val coversDir = File(rootDir, "covers").apply { mkdirs() }
     private val indexFile = File(rootDir, "offline_index.json")
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -77,6 +81,12 @@ class SarauOfflineStore(
         return if (file.exists() && file.length() > 0L) file else null
     }
 
+    fun localCoverFile(coverId: String?): File? {
+        val clean = coverId?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val file = File(coversDir, "${sha256Short(clean)}.img")
+        return if (file.exists() && file.length() > 0L) file else null
+    }
+
     fun isAlbumDownloaded(albumId: String): Boolean =
         _index.value.albums.containsKey(albumId)
 
@@ -89,6 +99,64 @@ class SarauOfflineStore(
                 AlbumDetail(album = albEntry.album, tracks = tracks)
             }
             .filter { it.tracks.isNotEmpty() }
+    }
+
+    fun offlineAlbums(): List<Album> = downloadedAlbums().map { it.album }
+
+    fun offlineArtists(): List<Artist> {
+        return downloadedAlbums()
+            .groupBy { it.album.artistId?.takeIf { id -> id.isNotBlank() } ?: it.album.artist }
+            .map { (key, group) ->
+                val first = group.first().album
+                Artist(
+                    id = key,
+                    name = first.artist,
+                    albumCount = group.size,
+                    coverArtId = first.coverArtId,
+                    starred = false,
+                )
+            }
+            .sortedBy { it.name.lowercase() }
+    }
+
+    fun offlineArtistDetail(artistIdOrName: String): ArtistDetail? {
+        val matches = downloadedAlbums().filter {
+            it.album.artistId == artistIdOrName || it.album.artist.equals(artistIdOrName, ignoreCase = true)
+        }
+        if (matches.isEmpty()) return null
+        val first = matches.first().album
+        val artist = Artist(
+            id = first.artistId?.takeIf { it.isNotBlank() } ?: first.artist,
+            name = first.artist,
+            albumCount = matches.size,
+            coverArtId = first.coverArtId,
+            starred = false,
+        )
+        return ArtistDetail(
+            artist = artist,
+            albums = matches.map { it.album },
+            topTracks = matches.flatMap { it.tracks }.take(10),
+        )
+    }
+
+    fun searchOffline(query: String): SearchResults {
+        val q = query.trim().lowercase()
+        if (q.isEmpty()) return SearchResults()
+        val albums = offlineAlbums().filter {
+            it.name.lowercase().contains(q) || it.artist.lowercase().contains(q)
+        }
+        val artists = offlineArtists().filter {
+            it.name.lowercase().contains(q)
+        }
+        val tracks = _index.value.tracks.values
+            .map { it.track }
+            .filter {
+                it.title.lowercase().contains(q) ||
+                    it.artist.lowercase().contains(q) ||
+                    it.album.lowercase().contains(q)
+            }
+            .sortedBy { it.title.lowercase() }
+        return SearchResults(artists = artists, albums = albums, tracks = tracks)
     }
 
     fun totalPinnedBytes(): Long =
@@ -106,6 +174,7 @@ class SarauOfflineStore(
 
         ioScope.launch {
             _downloadingAlbums.value = _downloadingAlbums.value + (albumId to 0f)
+            downloadCover(config, detail.album.coverArtId)
             var done = 0
             val total = detail.tracks.size.coerceAtLeast(1)
             val savedIds = mutableListOf<String>()
@@ -226,6 +295,7 @@ class SarauOfflineStore(
                     tmp.copyTo(dest, overwrite = true)
                     tmp.delete()
                 }
+                downloadCover(config, track.coverArtId)
 
                 synchronized(lock) {
                     val curr = _index.value
@@ -243,6 +313,25 @@ class SarauOfflineStore(
                 false
             } finally {
                 inFlight.remove(track.id)
+            }
+        }
+
+    private suspend fun downloadCover(config: SarauConfig, coverId: String?) =
+        withContext(Dispatchers.IO) {
+            val clean = coverId?.trim()?.takeIf { it.isNotEmpty() } ?: return@withContext
+            if (localCoverFile(clean) != null) return@withContext
+            val bytes = api.fetchCoverBytes(config, clean, 800)?.takeIf { it.isNotEmpty() }
+                ?: return@withContext
+            val dest = File(coversDir, "${sha256Short(clean)}.img")
+            val tmp = File(coversDir, "${sha256Short(clean)}.tmp")
+            runCatching {
+                tmp.writeBytes(bytes)
+                if (!tmp.renameTo(dest)) {
+                    tmp.copyTo(dest, overwrite = true)
+                    tmp.delete()
+                }
+            }.onFailure {
+                if (tmp.exists()) tmp.delete()
             }
         }
 

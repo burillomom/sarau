@@ -104,6 +104,7 @@ import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Celebration
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Radio
@@ -1282,6 +1283,59 @@ internal fun TopArtistsCarousel(
 }
 
 @Composable
+internal fun OfflineModeBanner(
+    downloadedCount: Int,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalSarauColors.current
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(colors.surface)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            modifier = Modifier.weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                Icons.Rounded.CloudOff,
+                contentDescription = null,
+                tint = colors.inkMuted,
+                modifier = Modifier.size(18.dp),
+            )
+            Text(
+                text = if (downloadedCount > 0) {
+                    "Modo offline · $downloadedCount ${if (downloadedCount == 1) "álbum baixado" else "álbuns baixados"}"
+                } else {
+                    "Sem conexão com o servidor"
+                },
+                color = colors.inkMuted,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Text(
+            text = "Reconectar",
+            color = colors.accentStrong,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier
+                .clip(RoundedCornerShape(8.dp))
+                .bounceClickable(pressedScale = 0.94f, onClick = onRetry)
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+        )
+    }
+}
+
+@Composable
 private fun HomeTab(
     container: SarauAppContainer,
     config: SarauConfig,
@@ -1294,10 +1348,13 @@ private fun HomeTab(
     val colors = LocalSarauColors.current
     val scope = rememberCoroutineScope()
     val weather by container.weather.collectAsState()
+    val connection by container.connection.collectAsState()
+    val offlineIdx by container.offlineStore.index.collectAsState()
     val clock = rememberLiveClock()
     var shelf by remember { mutableStateOf<HomeShelf?>(null) }
     var randomAlbums by remember { mutableStateOf<List<Album>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
+    var reloadTick by remember { mutableIntStateOf(0) }
     var rerolling by remember { mutableStateOf(false) }
     var rerollTurns by remember { mutableIntStateOf(0) }
     val reducedMotion = rememberReducedMotion()
@@ -1309,8 +1366,9 @@ private fun HomeTab(
     var busyMixKey by remember { mutableStateOf<String?>(null) }
     var err by remember { mutableStateOf<String?>(null) }
     val emptyLibMsg = stringResource(R.string.empty_library)
+    val offlineAlbums = remember(offlineIdx) { container.offlineStore.offlineAlbums() }
 
-    LaunchedEffect(config.hubUrl, config.authToken) {
+    LaunchedEffect(config.hubUrl, config.authToken, reloadTick) {
         loading = true
         err = null
         runCatching { container.api.getHome(config) }
@@ -1320,6 +1378,12 @@ private fun HomeTab(
             }
             .onFailure { err = it.message ?: emptyLibMsg }
         loading = false
+    }
+
+    LaunchedEffect(connection) {
+        if (connection == ConnectionState.CONNECTED && shelf == null && !loading) {
+            reloadTick += 1
+        }
     }
 
     val playMix: (HomeMixCardSpec) -> Unit = { spec ->
@@ -1360,7 +1424,162 @@ private fun HomeTab(
     ) {
         when {
             loading -> LoadingBox()
-            err != null -> MessageBox(err.orEmpty())
+            err != null -> {
+                val rows = remember(offlineAlbums) { offlineAlbums.chunked(2) }
+                LazyColumn(
+                    contentPadding = PaddingValues(top = topInset + 8.dp, bottom = 186.dp),
+                    verticalArrangement = Arrangement.spacedBy(20.dp),
+                ) {
+                    if (config.showMomentCard) {
+                        item {
+                            MomentCompactStrip(
+                                clock = clock,
+                                weather = weather,
+                                onConfigureCity = onOpenSettings,
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                            )
+                        }
+                    }
+                    item {
+                        OfflineModeBanner(
+                            downloadedCount = offlineAlbums.size,
+                            onRetry = {
+                                container.connect.start(config)
+                                reloadTick += 1
+                            },
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                        )
+                    }
+                    if (offlineAlbums.isEmpty()) {
+                        item {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 24.dp, vertical = 32.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Text(
+                                    text = "Nenhum álbum baixado ainda.",
+                                    color = colors.ink,
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                Text(
+                                    text = "Baixe álbuns enquanto estiver conectado ao servidor para ouvir offline.",
+                                    color = colors.inkMuted,
+                                    fontSize = 13.sp,
+                                    textAlign = TextAlign.Center,
+                                )
+                            }
+                        }
+                    } else {
+                        item {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "Baixados no dispositivo",
+                                    color = colors.ink,
+                                    fontSize = 20.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(colors.accent.copy(alpha = 0.16f))
+                                        .bounceClickable(pressedScale = 0.94f) {
+                                            val allTracks = container.offlineStore.downloadedAlbums().flatMap { it.tracks }
+                                            if (allTracks.isNotEmpty()) {
+                                                container.playTracks(allTracks.shuffled(), 0)
+                                            }
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                                ) {
+                                    Icon(
+                                        Icons.Default.Shuffle,
+                                        contentDescription = null,
+                                        tint = colors.accentStrong,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                    Text(
+                                        text = "Tocar tudo",
+                                        color = colors.accentStrong,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                }
+                            }
+                        }
+                        items(rows) { row ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            ) {
+                                val cardShape = RoundedCornerShape(14.dp)
+                                for (album in row) {
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(cardShape)
+                                            .bounceClickable(pressedScale = 0.96f) { onOpenAlbum(album.id) },
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .aspectRatio(1f)
+                                                .clip(cardShape)
+                                                .background(colors.surfaceElevated),
+                                        ) {
+                                            AsyncImage(
+                                                model = rememberCoverRequest(container.api.coverUrl(config, album.coverArtId, 600)),
+                                                contentDescription = album.name,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize(),
+                                            )
+                                            album.audioFormat?.let { fmt ->
+                                                AudioFormatBadge(
+                                                    format = fmt,
+                                                    modifier = Modifier
+                                                        .align(Alignment.TopStart)
+                                                        .padding(7.dp),
+                                                )
+                                            }
+                                        }
+                                        Spacer(Modifier.height(7.dp))
+                                        Text(
+                                            album.name,
+                                            color = colors.ink,
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            album.artist,
+                                            color = colors.inkMuted,
+                                            fontSize = 12.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                                if (row.size == 1) {
+                                    Spacer(Modifier.weight(1f))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             shelf != null -> {
                 val s = shelf!!
                 val discoveryTitle = stringResource(R.string.mix_discovery)
@@ -1576,6 +1795,18 @@ private fun HomeTab(
                             }
                         }
                     }
+                    if (offlineAlbums.isNotEmpty()) {
+                        item {
+                            AlbumCarousel(
+                                title = "Baixados no dispositivo",
+                                albums = offlineAlbums,
+                                container = container,
+                                config = config,
+                                onOpenAlbum = onOpenAlbum,
+                                edgeToEdge = true,
+                            )
+                        }
+                    }
                     if (s.recent.isEmpty() && s.newest.isEmpty() && randomAlbums.isEmpty()) {
                         item {
                             Text(
@@ -1675,6 +1906,7 @@ internal val ALBUM_SORT_OPTIONS = listOf(
     "alphabetical_name" to "Álbum A–Z",
     "alphabetical_artist" to "Artista A–Z",
     "random" to "Aleatório",
+    "offline" to "Baixados",
 )
 
 @Composable
@@ -1767,21 +1999,47 @@ private fun AlbumsTab(
 ) {
     val colors = LocalSarauColors.current
     val scope = rememberCoroutineScope()
+    val offlineIdx by container.offlineStore.index.collectAsState()
     var sortKind by remember { mutableStateOf("by_year_desc") }
     var gridColumns by remember { mutableStateOf(2) }
     var albums by remember { mutableStateOf<List<Album>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
+    var offlineFallback by remember { mutableStateOf(false) }
+    var reloadTick by remember { mutableIntStateOf(0) }
     var mixing by remember { mutableStateOf(false) }
 
-    LaunchedEffect(config.hubUrl, config.authToken, sortKind) {
+    LaunchedEffect(config.hubUrl, config.authToken, sortKind, offlineIdx, reloadTick) {
+        if (sortKind == "offline") {
+            albums = container.offlineStore.offlineAlbums()
+            offlineFallback = false
+            loading = false
+            return@LaunchedEffect
+        }
         loading = true
         runCatching { container.api.getAlbums(config, kind = sortKind, size = 180) }
-            .onSuccess { albums = it }
+            .onSuccess {
+                albums = it
+                offlineFallback = false
+            }
+            .onFailure {
+                albums = container.offlineStore.offlineAlbums()
+                offlineFallback = true
+            }
         loading = false
     }
 
     val controlsHeader: @Composable () -> Unit = {
-        LazyRow(
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (offlineFallback) {
+                OfflineModeBanner(
+                    downloadedCount = albums.size,
+                    onRetry = {
+                        container.connect.start(config)
+                        reloadTick += 1
+                    },
+                )
+            }
+            LazyRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(bottom = 4.dp),
@@ -1869,6 +2127,7 @@ private fun AlbumsTab(
                 )
             }
         }
+        }
     }
 
     Box(
@@ -1923,6 +2182,7 @@ private fun ArtistsTab(
         loading = true
         runCatching { container.api.getArtists(config) }
             .onSuccess { artists = it }
+            .onFailure { artists = container.offlineStore.offlineArtists() }
         loading = false
     }
 
@@ -2298,7 +2558,9 @@ private fun SearchTab(
             return@LaunchedEffect
         }
         kotlinx.coroutines.delay(180L)
-        runCatching { container.api.search(config, q) }.onSuccess { results = it }
+        runCatching { container.api.search(config, q) }
+            .onSuccess { results = it }
+            .onFailure { results = container.offlineStore.searchOffline(q) }
         if (q.length >= 3) {
             runCatching { container.api.searchLyrics(config, q, 12) }.onSuccess { lyricsRes = it }
         } else {
@@ -2509,10 +2771,18 @@ private fun ArtistDetailScreen(
     LaunchedEffect(id) {
         loading = true
         discography = null
-        runCatching { container.api.getArtistDetail(config, id) }.onSuccess {
-            detail = it
-            starred = it.artist.starred
-        }
+        runCatching { container.api.getArtistDetail(config, id) }
+            .onSuccess {
+                detail = it
+                starred = it.artist.starred
+            }
+            .onFailure {
+                val offline = container.offlineStore.offlineArtistDetail(id)
+                if (offline != null) {
+                    detail = offline
+                    starred = false
+                }
+            }
         loading = false
         val lang = Locale.getDefault().language.ifBlank { "pt" }
         runCatching { container.api.getArtistDiscography(config, id, lang) }

@@ -62,6 +62,10 @@ class SarauArtworkProvider : ContentProvider() {
 
         val appContext = context?.applicationContext
             ?: throw FileNotFoundException("Context unavailable")
+        val container = (appContext as? SarauApplication)?.container
+        container?.offlineStore?.localCoverFile(coverId)?.let { localCover ->
+            return ParcelFileDescriptor.open(localCover, ParcelFileDescriptor.MODE_READ_ONLY)
+        }
         val dir = File(appContext.cacheDir, CACHE_DIR_NAME)
         if (!dir.exists()) {
             dir.mkdirs()
@@ -71,8 +75,9 @@ class SarauArtworkProvider : ContentProvider() {
         val target = File(dir, "$key.img")
 
         if (!target.exists() || target.length() == 0L) {
-            val container = (appContext as? SarauApplication)?.container
-                ?: throw FileNotFoundException("Sarau container unavailable")
+            if (container == null) {
+                throw FileNotFoundException("Sarau container unavailable")
+            }
             val bytes = container.api.fetchCoverBytes(container.config.value, coverId, size)
                 ?.takeIf { it.isNotEmpty() }
                 ?: throw FileNotFoundException("Cover not available")

@@ -5,7 +5,6 @@ import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
-import app.sarau.model.ClientCommand
 import app.sarau.model.RepeatMode
 import java.util.concurrent.CopyOnWriteArraySet
 
@@ -123,7 +122,7 @@ class SarauSessionPlayer(
         container.snapshot.value?.shuffle ?: false
 
     override fun setShuffleModeEnabled(shuffleModeEnabled: Boolean) {
-        container.sendCommand(ClientCommand.SetShuffle(shuffleModeEnabled))
+        container.setShuffle(shuffleModeEnabled)
     }
 
     override fun getRepeatMode(): Int = when (container.snapshot.value?.repeat ?: RepeatMode.OFF) {
@@ -138,7 +137,7 @@ class SarauSessionPlayer(
             Player.REPEAT_MODE_ALL -> RepeatMode.ALL
             else -> RepeatMode.OFF
         }
-        container.sendCommand(ClientCommand.SetRepeat(target))
+        container.setRepeat(target)
     }
 
     fun notifySessionStateChanged(shuffle: Boolean, repeat: RepeatMode) {

@@ -180,6 +180,7 @@ import app.sarau.ui.phone.MiniPlayerProgressBar
 import app.sarau.ui.phone.MixHeroCard
 import app.sarau.ui.phone.NowPlayingLyricsBox
 import app.sarau.ui.phone.NowPlayingScrubSection
+import app.sarau.ui.phone.OfflineModeBanner
 import app.sarau.ui.phone.PhoneScreen
 import app.sarau.ui.phone.RemoteVolumeHudOverlay
 import app.sarau.ui.phone.SarauMotion
@@ -887,10 +888,13 @@ private fun TabletHomeView(
     val colors = LocalSarauColors.current
     val scope = rememberCoroutineScope()
     val weather by container.weather.collectAsState()
+    val connection by container.connection.collectAsState()
+    val offlineIdx by container.offlineStore.index.collectAsState()
     val clock = rememberLiveClock()
     var shelf by remember { mutableStateOf<HomeShelf?>(null) }
     var randomAlbums by remember { mutableStateOf<List<Album>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
+    var reloadTick by remember { mutableIntStateOf(0) }
     var rerolling by remember { mutableStateOf(false) }
     var rerollTurns by remember { mutableIntStateOf(0) }
     val reducedMotion = rememberReducedMotion()
@@ -901,15 +905,23 @@ private fun TabletHomeView(
     )
     var busyMixKey by remember { mutableStateOf<String?>(null) }
     val emptyMsg = stringResource(R.string.empty_library)
+    val offlineAlbums = remember(offlineIdx) { container.offlineStore.offlineAlbums() }
 
-    LaunchedEffect(config.hubUrl, config.authToken) {
+    LaunchedEffect(config.hubUrl, config.authToken, reloadTick) {
         loading = true
         runCatching { container.api.getHome(config) }
             .onSuccess {
                 shelf = it
                 randomAlbums = it.random
             }
+            .onFailure { shelf = null }
         loading = false
+    }
+
+    LaunchedEffect(connection) {
+        if (connection == ConnectionState.CONNECTED && shelf == null && !loading) {
+            reloadTick += 1
+        }
     }
 
     val playMix: (HomeMixCardSpec) -> Unit = { spec ->
@@ -931,7 +943,54 @@ private fun TabletHomeView(
 
     when {
         loading -> LoadingBox()
-        shelf == null -> MessageBox(emptyMsg)
+        shelf == null -> {
+            LazyColumn(
+                contentPadding = PaddingValues(top = 24.dp, bottom = 128.dp),
+                verticalArrangement = Arrangement.spacedBy(24.dp),
+                modifier = Modifier.statusBarsPadding(),
+            ) {
+                if (config.showMomentCard) {
+                    item {
+                        MomentCompactStrip(
+                            clock = clock,
+                            weather = weather,
+                            onConfigureCity = onOpenSettings,
+                            modifier = Modifier.padding(horizontal = 24.dp),
+                        )
+                    }
+                }
+                item {
+                    OfflineModeBanner(
+                        downloadedCount = offlineAlbums.size,
+                        onRetry = {
+                            container.connect.start(config)
+                            reloadTick += 1
+                        },
+                        modifier = Modifier.padding(horizontal = 24.dp),
+                    )
+                }
+                if (offlineAlbums.isNotEmpty()) {
+                    item {
+                        AlbumCarousel(
+                            title = "Baixados no dispositivo",
+                            albums = offlineAlbums,
+                            container = container,
+                            config = config,
+                            onOpenAlbum = onOpenAlbum,
+                            edgeToEdge = true,
+                        )
+                    }
+                } else {
+                    item {
+                        Text(
+                            text = emptyMsg,
+                            color = colors.inkMuted,
+                            modifier = Modifier.padding(horizontal = 24.dp),
+                        )
+                    }
+                }
+            }
+        }
         else -> {
             val s = shelf!!
             val discoveryTitle = stringResource(R.string.mix_discovery)
@@ -1085,14 +1144,31 @@ private fun TabletHomeView(
 private fun TabletAlbumsView(container: SarauAppContainer, config: SarauConfig, onOpenAlbum: (String) -> Unit) {
     val colors = LocalSarauColors.current
     val scope = rememberCoroutineScope()
+    val offlineIdx by container.offlineStore.index.collectAsState()
     var sortKind by remember { mutableStateOf("by_year_desc") }
     var albums by remember { mutableStateOf<List<Album>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
+    var offlineFallback by remember { mutableStateOf(false) }
+    var reloadTick by remember { mutableIntStateOf(0) }
     var mixing by remember { mutableStateOf(false) }
 
-    LaunchedEffect(config.hubUrl, config.authToken, sortKind) {
+    LaunchedEffect(config.hubUrl, config.authToken, sortKind, offlineIdx, reloadTick) {
+        if (sortKind == "offline") {
+            albums = container.offlineStore.offlineAlbums()
+            offlineFallback = false
+            loading = false
+            return@LaunchedEffect
+        }
         loading = true
-        runCatching { container.api.getAlbums(config, kind = sortKind, size = 180) }.onSuccess { albums = it }
+        runCatching { container.api.getAlbums(config, kind = sortKind, size = 180) }
+            .onSuccess {
+                albums = it
+                offlineFallback = false
+            }
+            .onFailure {
+                albums = container.offlineStore.offlineAlbums()
+                offlineFallback = true
+            }
         loading = false
     }
 
@@ -1106,6 +1182,15 @@ private fun TabletAlbumsView(container: SarauAppContainer, config: SarauConfig, 
         item(span = { GridItemSpan(maxLineSpan) }) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(stringResource(R.string.nav_albums), color = colors.ink, fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
+                if (offlineFallback) {
+                    OfflineModeBanner(
+                        downloadedCount = albums.size,
+                        onRetry = {
+                            container.connect.start(config)
+                            reloadTick += 1
+                        },
+                    )
+                }
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     item {
                         Row(
@@ -1113,8 +1198,7 @@ private fun TabletAlbumsView(container: SarauAppContainer, config: SarauConfig, 
                             horizontalArrangement = Arrangement.spacedBy(5.dp),
                             modifier = Modifier
                                 .clip(CircleShape)
-                                .background(lerp(colors.surfaceElevated, colors.accent, 0.24f))
-                                .border(1.dp, colors.accent.copy(alpha = 0.55f), CircleShape)
+                                .background(colors.accent.copy(alpha = 0.16f))
                                 .bounceClickable(pressedScale = 0.94f) {
                                     if (!mixing) {
                                         mixing = true
@@ -1146,7 +1230,6 @@ private fun TabletAlbumsView(container: SarauAppContainer, config: SarauConfig, 
                             modifier = Modifier
                                 .clip(CircleShape)
                                 .background(if (selected) colors.accent else colors.surface)
-                                .border(1.dp, if (selected) colors.accent else colors.border.copy(alpha = 0.5f), CircleShape)
                                 .bounceClickable(pressedScale = 0.94f) { sortKind = kind }
                                 .padding(horizontal = 14.dp, vertical = 7.dp),
                         )
@@ -1183,7 +1266,9 @@ private fun TabletArtistsView(container: SarauAppContainer, config: SarauConfig,
 
     LaunchedEffect(config.hubUrl, config.authToken) {
         loading = true
-        runCatching { container.api.getArtists(config) }.onSuccess { artists = it }
+        runCatching { container.api.getArtists(config) }
+            .onSuccess { artists = it }
+            .onFailure { artists = container.offlineStore.offlineArtists() }
         loading = false
     }
 
@@ -1341,7 +1426,9 @@ private fun TabletSearchView(
             return@LaunchedEffect
         }
         kotlinx.coroutines.delay(180L)
-        runCatching { container.api.search(config, q) }.onSuccess { results = it }
+        runCatching { container.api.search(config, q) }
+            .onSuccess { results = it }
+            .onFailure { results = container.offlineStore.searchOffline(q) }
         if (q.length >= 3) {
             runCatching { container.api.searchLyrics(config, q, 12) }.onSuccess { lyricsRes = it }
         } else {
@@ -1763,7 +1850,11 @@ private fun TabletArtistDetailView(
 
     LaunchedEffect(id) {
         discography = null
-        runCatching { container.api.getArtistDetail(config, id) }.onSuccess { detail = it }
+        runCatching { container.api.getArtistDetail(config, id) }
+            .onSuccess { detail = it }
+            .onFailure {
+                container.offlineStore.offlineArtistDetail(id)?.let { detail = it }
+            }
         val lang = java.util.Locale.getDefault().language.ifBlank { "pt" }
         runCatching { container.api.getArtistDiscography(config, id, lang) }
             .onSuccess { discography = it }

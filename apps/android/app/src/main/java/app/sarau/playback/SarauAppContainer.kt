@@ -98,10 +98,68 @@ class SarauAppContainer(context: Context) {
     private var lastWidgetKey: String? = null
     private var localQueue: List<Track> = emptyList()
     private var localIndex: Int = 0
+    private var localPlaybackMode: Boolean = false
     private var lastExtractedCoverId: String? = null
     private var scrobbledTrackId: String? = null
     private var nowPlayingTrackId: String? = null
     private var started = false
+
+    init {
+        api.localCoverResolver = { id -> offlineStore.localCoverFile(id)?.toURI()?.toString() }
+    }
+
+    private fun isLocalControlMode(): Boolean =
+        connect.state.value != ConnectionState.CONNECTED || localPlaybackMode
+
+    private fun publishLocalSnapshot(
+        queue: List<Track>,
+        index: Int,
+        status: PlaybackStatus,
+        positionMs: Long = 0L,
+        shuffle: Boolean? = null,
+        repeat: RepeatMode? = null,
+    ) {
+        if (queue.isEmpty()) return
+        val clamped = index.coerceIn(0, queue.lastIndex)
+        val prev = _snapshot.value
+        val next = SessionSnapshot(
+            revision = (prev?.revision ?: 0L) + 1L,
+            status = status,
+            activeDeviceId = _config.value.deviceId,
+            devices = prev?.devices ?: emptyList(),
+            queue = queue,
+            currentIndex = clamped,
+            positionMs = positionMs.coerceAtLeast(0L),
+            updatedAtMs = System.currentTimeMillis(),
+            volume = prev?.volume ?: 80,
+            shuffle = shuffle ?: prev?.shuffle ?: false,
+            repeat = repeat ?: prev?.repeat ?: RepeatMode.OFF,
+            radioEnabled = false,
+            sleepTimer = prev?.sleepTimer,
+        )
+        localQueue = queue
+        localIndex = clamped
+        _snapshot.value = next
+        _positionMs.value = positionMs.coerceAtLeast(0L)
+        _currentTrackStarred.value = queue[clamped].starred
+        maybeExtractDynamicAccent(queue[clamped].coverArtId)
+        notifyWidgetIfChanged(next)
+    }
+
+    private fun pickNextLocalIndex(queue: List<Track>, currIdx: Int, shuffle: Boolean, repeat: RepeatMode): Int? {
+        if (queue.isEmpty()) return null
+        if (repeat == RepeatMode.ONE) return currIdx.coerceIn(0, queue.lastIndex)
+        if (shuffle && queue.size > 1) {
+            var pick = (0 until queue.size).random()
+            if (pick == currIdx) pick = (currIdx + 1) % queue.size
+            return pick
+        }
+        return when {
+            currIdx + 1 < queue.size -> currIdx + 1
+            repeat == RepeatMode.ALL && queue.size > 1 -> 0
+            else -> null
+        }
+    }
 
     fun start() {
         if (started) return
@@ -166,13 +224,15 @@ class SarauAppContainer(context: Context) {
                     tickCount = 0
                     val track = activeTrack!!
                     val pos = p.currentPosition.coerceAtLeast(0L)
-                    connect.send(ClientMessage.Progress(track.id, pos))
+                    if (!isLocalControlMode()) {
+                        connect.send(ClientMessage.Progress(track.id, pos))
 
-                    val dur = track.durationMs.takeIf { it > 0 } ?: p.duration.coerceAtLeast(0L)
-                    val threshold = minOf(dur / 2, 240_000L)
-                    if (dur > 10_000L && pos >= threshold && scrobbledTrackId != track.id) {
-                        scrobbledTrackId = track.id
-                        scope.launch { api.scrobble(_config.value, track.id, submission = true) }
+                        val dur = track.durationMs.takeIf { it > 0 } ?: p.duration.coerceAtLeast(0L)
+                        val threshold = minOf(dur / 2, 240_000L)
+                        if (dur > 10_000L && pos >= threshold && scrobbledTrackId != track.id) {
+                            scrobbledTrackId = track.id
+                            scope.launch { api.scrobble(_config.value, track.id, submission = true) }
+                        }
                     }
                 }
             }
@@ -351,7 +411,9 @@ class SarauAppContainer(context: Context) {
     fun handleGaplessAutoTransition(newMediaId: String) {
         if (!isThisDeviceActive()) return
         val snap = _snapshot.value ?: return
-        val nextTrack = snap.queue.firstOrNull { it.id == newMediaId } ?: return
+        val nextIdx = snap.queue.indexOfFirst { it.id == newMediaId }
+        if (nextIdx < 0) return
+        val nextTrack = snap.queue[nextIdx]
         if (activeTrack?.id == newMediaId) return
 
         Log.i("SarauPlayer", "gapless auto-transition -> ${nextTrack.title} ($newMediaId)")
@@ -364,9 +426,14 @@ class SarauAppContainer(context: Context) {
         scrobbledTrackId = null
         nowPlayingTrackId = newMediaId
         maybeExtractDynamicAccent(nextTrack.coverArtId)
-        scope.launch { api.scrobble(_config.value, newMediaId, submission = false) }
-        sendCommand(ClientCommand.Next(autoAdvance = true))
-        notifyWidgetIfChanged(snap)
+        if (isLocalControlMode()) {
+            publishLocalSnapshot(snap.queue, nextIdx, PlaybackStatus.PLAYING, 0L)
+            syncGaplessNextTrack()
+        } else {
+            scope.launch { api.scrobble(_config.value, newMediaId, submission = false) }
+            sendCommand(ClientCommand.Next(autoAdvance = true))
+            notifyWidgetIfChanged(snap)
+        }
     }
 
     private fun notifyWidgetIfChanged(snap: SessionSnapshot) {
@@ -380,8 +447,30 @@ class SarauAppContainer(context: Context) {
 
     fun playTracks(tracks: List<Track>, startIndex: Int) {
         if (tracks.isEmpty()) return
-        val target = _snapshot.value?.activeDeviceId ?: _config.value.deviceId
-        sendCommand(ClientCommand.SetQueueAndPlay(tracks, startIndex, target))
+        val idxRequested = startIndex.coerceIn(0, tracks.lastIndex)
+        if (connect.state.value == ConnectionState.CONNECTED) {
+            localPlaybackMode = false
+            val target = _snapshot.value?.activeDeviceId ?: _config.value.deviceId
+            sendCommand(ClientCommand.SetQueueAndPlay(tracks, idxRequested, target))
+            return
+        }
+        val requested = tracks[idxRequested]
+        val playable = tracks.filter { offlineStore.localFileFor(it.id) != null }
+        if (playable.isEmpty()) {
+            _errorMessage.value = "Faixa não baixada para modo offline."
+            return
+        }
+        val idx = playable.indexOfFirst { it.id == requested.id }.takeIf { it >= 0 } ?: 0
+        localPlaybackMode = true
+        publishLocalSnapshot(playable, idx, PlaybackStatus.PLAYING, 0L)
+        applyDirective(
+            DeviceDirective.Activate(
+                track = playable[idx],
+                positionMs = 0L,
+                playing = true,
+                volume = _snapshot.value?.volume ?: 80,
+            ),
+        )
     }
 
     fun playTracksOnThisDevice(
@@ -407,30 +496,43 @@ class SarauAppContainer(context: Context) {
             }
         }
 
-        if (disableShuffle) {
-            connect.send(ClientMessage.Command(ClientCommand.SetShuffle(false)))
+        if (connect.state.value == ConnectionState.CONNECTED) {
+            localPlaybackMode = false
+            if (disableShuffle) {
+                connect.send(ClientMessage.Command(ClientCommand.SetShuffle(false)))
+            }
         }
-        val sent = connect.send(
+        val sent = connect.state.value == ConnectionState.CONNECTED && connect.send(
             ClientMessage.Command(
                 ClientCommand.SetQueueAndPlay(tracks, idx, _config.value.deviceId),
             ),
         )
-        if (!sent && !preloadedInPlayer) {
-            applyDirective(
-                DeviceDirective.Activate(
-                    track = targetTrack,
-                    positionMs = 0L,
-                    playing = true,
-                    volume = _snapshot.value?.volume ?: 80,
-                ),
+        if (!sent) {
+            localPlaybackMode = true
+            publishLocalSnapshot(
+                queue = tracks,
+                index = idx,
+                status = PlaybackStatus.PLAYING,
+                positionMs = 0L,
+                shuffle = if (disableShuffle) false else null,
             )
+            if (!preloadedInPlayer) {
+                applyDirective(
+                    DeviceDirective.Activate(
+                        track = targetTrack,
+                        positionMs = 0L,
+                        playing = true,
+                        volume = _snapshot.value?.volume ?: 80,
+                    ),
+                )
+            }
         }
     }
 
     fun playOrHandoffHere() {
         val snap = _snapshot.value
         val hasQueueTrack = snap?.currentIndex != null
-        if (connect.state.value == ConnectionState.CONNECTED && hasQueueTrack) {
+        if (connect.state.value == ConnectionState.CONNECTED && !localPlaybackMode && hasQueueTrack) {
             if (!isThisDeviceActive()) {
                 connect.send(ClientMessage.Command(ClientCommand.Handoff(_config.value.deviceId)))
             }
@@ -441,6 +543,26 @@ class SarauAppContainer(context: Context) {
         if (p != null && p.mediaItemCount > 0) {
             p.playWhenReady = true
             p.play()
+            val pos = p.currentPosition.coerceAtLeast(0L)
+            val queue = snap?.queue?.takeIf { it.isNotEmpty() } ?: localQueue
+            if (queue.isNotEmpty()) {
+                publishLocalSnapshot(queue, snap?.currentIndex ?: localIndex, PlaybackStatus.PLAYING, pos)
+            }
+            return
+        }
+        if (localQueue.isNotEmpty()) {
+            val idx = localIndex.coerceIn(0, localQueue.lastIndex)
+            val track = localQueue[idx]
+            if (offlineStore.localFileFor(track.id) != null || connect.state.value == ConnectionState.CONNECTED) {
+                localPlaybackMode = connect.state.value != ConnectionState.CONNECTED
+                publishLocalSnapshot(localQueue, idx, PlaybackStatus.PLAYING, 0L)
+                applyDirective(DeviceDirective.Activate(track, 0L, true, snap?.volume ?: 80))
+                return
+            }
+        }
+        val offlineTracks = offlineStore.downloadedAlbums().flatMap { it.tracks }
+        if (offlineTracks.isNotEmpty()) {
+            playTracks(offlineTracks, 0)
         }
     }
 
@@ -451,25 +573,40 @@ class SarauAppContainer(context: Context) {
                 p.pause()
             }
         }
-        if (connect.state.value == ConnectionState.CONNECTED) {
+        if (isLocalControlMode()) {
+            val snap = _snapshot.value
+            val queue = snap?.queue?.takeIf { it.isNotEmpty() } ?: localQueue
+            if (queue.isNotEmpty()) {
+                val pos = (player?.currentPosition ?: _positionMs.value).coerceAtLeast(0L)
+                publishLocalSnapshot(queue, snap?.currentIndex ?: localIndex, PlaybackStatus.PAUSED, pos)
+            }
+        } else {
             connect.send(ClientMessage.Command(ClientCommand.Pause))
         }
     }
 
     fun handleTrackEnded() {
-        if (isThisDeviceActive() && connect.state.value == ConnectionState.CONNECTED) {
+        if (!isLocalControlMode() && isThisDeviceActive()) {
             sendCommand(ClientCommand.Next(autoAdvance = true))
-        } else if (localQueue.isNotEmpty() && localIndex + 1 < localQueue.size) {
-            localIndex += 1
-            val next = localQueue[localIndex]
+            return
+        }
+        val snap = _snapshot.value
+        val queue = snap?.queue?.takeIf { it.isNotEmpty() } ?: localQueue
+        if (queue.isEmpty()) return
+        val currIdx = (snap?.currentIndex ?: localIndex).coerceIn(0, queue.lastIndex)
+        val nextIdx = pickNextLocalIndex(queue, currIdx, snap?.shuffle ?: false, snap?.repeat ?: RepeatMode.OFF)
+        if (nextIdx != null) {
+            publishLocalSnapshot(queue, nextIdx, PlaybackStatus.PLAYING, 0L)
             applyDirective(
                 DeviceDirective.Activate(
-                    track = next,
+                    track = queue[nextIdx],
                     positionMs = 0L,
                     playing = true,
-                    volume = _snapshot.value?.volume ?: 80,
+                    volume = snap?.volume ?: 80,
                 ),
             )
+        } else {
+            publishLocalSnapshot(queue, currIdx, PlaybackStatus.PAUSED, 0L)
         }
     }
 
@@ -483,13 +620,67 @@ class SarauAppContainer(context: Context) {
         }
     }
 
-    fun togglePlayPause() = sendCommand(ClientCommand.TogglePlayPause)
-    fun nextTrack() = sendCommand(ClientCommand.Next(autoAdvance = false))
-    fun previousTrack() = sendCommand(ClientCommand.Previous)
+    fun togglePlayPause() {
+        if (!isLocalControlMode()) {
+            sendCommand(ClientCommand.TogglePlayPause)
+            return
+        }
+        if (_snapshot.value?.status == PlaybackStatus.PLAYING) {
+            pausePlayback()
+        } else {
+            playOrHandoffHere()
+        }
+    }
+
+    fun nextTrack() {
+        if (!isLocalControlMode()) {
+            sendCommand(ClientCommand.Next(autoAdvance = false))
+            return
+        }
+        val snap = _snapshot.value
+        val queue = snap?.queue?.takeIf { it.isNotEmpty() } ?: localQueue
+        if (queue.isEmpty()) return
+        val currIdx = (snap?.currentIndex ?: localIndex).coerceIn(0, queue.lastIndex)
+        val nextIdx = pickNextLocalIndex(queue, currIdx, snap?.shuffle ?: false, snap?.repeat ?: RepeatMode.OFF)
+            ?: return
+        publishLocalSnapshot(queue, nextIdx, PlaybackStatus.PLAYING, 0L)
+        applyDirective(DeviceDirective.Activate(queue[nextIdx], 0L, true, snap?.volume ?: 80))
+    }
+
+    fun previousTrack() {
+        if (!isLocalControlMode()) {
+            sendCommand(ClientCommand.Previous)
+            return
+        }
+        if (_positionMs.value > 3000L) {
+            seekTo(0L)
+            return
+        }
+        val snap = _snapshot.value
+        val queue = snap?.queue?.takeIf { it.isNotEmpty() } ?: localQueue
+        if (queue.isEmpty()) return
+        val currIdx = (snap?.currentIndex ?: localIndex).coerceIn(0, queue.lastIndex)
+        val prevIdx = when {
+            currIdx > 0 -> currIdx - 1
+            (snap?.repeat ?: RepeatMode.OFF) == RepeatMode.ALL && queue.size > 1 -> queue.lastIndex
+            else -> 0
+        }
+        publishLocalSnapshot(queue, prevIdx, PlaybackStatus.PLAYING, 0L)
+        applyDirective(DeviceDirective.Activate(queue[prevIdx], 0L, true, snap?.volume ?: 80))
+    }
 
     fun seekTo(positionMs: Long) {
-        _positionMs.value = positionMs.coerceAtLeast(0L)
-        sendCommand(ClientCommand.Seek(positionMs.coerceAtLeast(0L)))
+        val clamped = positionMs.coerceAtLeast(0L)
+        _positionMs.value = clamped
+        if (!isLocalControlMode()) {
+            sendCommand(ClientCommand.Seek(clamped))
+            return
+        }
+        player?.seekTo(clamped)
+        _snapshot.value = _snapshot.value?.copy(
+            positionMs = clamped,
+            updatedAtMs = System.currentTimeMillis(),
+        )
     }
 
     fun setVolume(volume: Int) {
@@ -524,18 +715,35 @@ class SarauAppContainer(context: Context) {
         }
     }
 
+    fun setRepeat(mode: RepeatMode) {
+        if (!isLocalControlMode()) {
+            sendCommand(ClientCommand.SetRepeat(mode))
+            return
+        }
+        _snapshot.value = _snapshot.value?.copy(repeat = mode, updatedAtMs = System.currentTimeMillis())
+        syncGaplessNextTrack()
+    }
+
     fun cycleRepeat() {
         val next = when (_snapshot.value?.repeat ?: RepeatMode.OFF) {
             RepeatMode.OFF -> RepeatMode.ALL
             RepeatMode.ALL -> RepeatMode.ONE
             RepeatMode.ONE -> RepeatMode.OFF
         }
-        sendCommand(ClientCommand.SetRepeat(next))
+        setRepeat(next)
+    }
+
+    fun setShuffle(enabled: Boolean) {
+        if (!isLocalControlMode()) {
+            sendCommand(ClientCommand.SetShuffle(enabled))
+            return
+        }
+        _snapshot.value = _snapshot.value?.copy(shuffle = enabled, updatedAtMs = System.currentTimeMillis())
+        syncGaplessNextTrack()
     }
 
     fun toggleShuffle() {
-        val curr = _snapshot.value?.shuffle ?: false
-        sendCommand(ClientCommand.SetShuffle(!curr))
+        setShuffle(!(_snapshot.value?.shuffle ?: false))
     }
 
     fun handoffTo(deviceId: String) {
@@ -549,6 +757,10 @@ class SarauAppContainer(context: Context) {
     private fun handleServerMessage(msg: ServerMessage) {
         when (msg) {
             is ServerMessage.Welcome -> {
+                if (localPlaybackMode && player?.isPlaying == true && msg.snapshot.status != PlaybackStatus.PLAYING) {
+                    return
+                }
+                localPlaybackMode = false
                 applySnapshot(msg.snapshot, force = true)
                 val track = currentTrack(msg.snapshot)
                 if (
@@ -567,7 +779,14 @@ class SarauAppContainer(context: Context) {
                     )
                 }
             }
-            is ServerMessage.State -> applySnapshot(msg.snapshot, force = false)
+            is ServerMessage.State -> {
+                if (localPlaybackMode && msg.snapshot.status == PlaybackStatus.PLAYING) {
+                    localPlaybackMode = false
+                }
+                if (!localPlaybackMode) {
+                    applySnapshot(msg.snapshot, force = false)
+                }
+            }
             is ServerMessage.Directive -> applyDirective(msg.directive)
             is ServerMessage.Error -> _errorMessage.value = msg.message
             is ServerMessage.Pong -> Unit
@@ -652,7 +871,9 @@ class SarauAppContainer(context: Context) {
                     }
                     if (directive.playing && nowPlayingTrackId != directive.track.id) {
                         nowPlayingTrackId = directive.track.id
-                        scope.launch { api.scrobble(cfg, directive.track.id, submission = false) }
+                        if (!isLocalControlMode()) {
+                            scope.launch { api.scrobble(cfg, directive.track.id, submission = false) }
+                        }
                     }
                     maybeExtractDynamicAccent(directive.track.coverArtId)
                 }

@@ -48,6 +48,9 @@ class SarauApi(
         .readTimeout(20, TimeUnit.SECONDS)
         .build(),
 ) {
+    @Volatile
+    var localCoverResolver: ((String) -> String?)? = null
+
     val json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
@@ -438,6 +441,7 @@ class SarauApi(
 
     fun coverUrl(config: SarauConfig, coverId: String?, size: Int = 400): String? {
         if (coverId.isNullOrBlank()) return null
+        localCoverResolver?.invoke(coverId)?.let { return it }
         val token = if (config.authToken.isNotEmpty()) "&token=${enc(config.authToken)}" else ""
         return "${config.hubUrl}/api/media/cover/${enc(coverId)}?size=$size$token"
     }
