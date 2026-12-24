@@ -10,8 +10,12 @@ import app.sarau.model.ArtistDetail
 import app.sarau.model.ArtistDiscographyCheck
 import app.sarau.model.DownloadJob
 import app.sarau.model.DownloadsState
+import app.sarau.model.EditGenresRequest
 import app.sarau.model.ExternalAlbum
 import app.sarau.model.Genre
+import app.sarau.model.GenreHierarchyResponse
+import app.sarau.model.GenreMutationResponse
+import app.sarau.model.GenreWriteResult
 import app.sarau.model.HealthResponse
 import app.sarau.model.HomeShelf
 import app.sarau.model.ListenBrainzStatus
@@ -24,8 +28,11 @@ import app.sarau.model.PartyStatus
 import app.sarau.model.Playlist
 import app.sarau.model.PlaylistDetail
 import app.sarau.model.QrMatrix
+import app.sarau.model.RemoveGenreRequest
+import app.sarau.model.RenameGenreRequest
 import app.sarau.model.RequestDownloadBody
 import app.sarau.model.SearchResults
+import app.sarau.model.SetGenreParentRequest
 import app.sarau.model.StarredItems
 import app.sarau.model.StatMonthsResponse
 import app.sarau.model.WeatherConfigResponse
@@ -50,6 +57,13 @@ class SarauApi(
 ) {
     @Volatile
     var localCoverResolver: ((String) -> String?)? = null
+
+    private val tagHttp: OkHttpClient by lazy {
+        http.newBuilder()
+            .readTimeout(120, TimeUnit.SECONDS)
+            .writeTimeout(60, TimeUnit.SECONDS)
+            .build()
+    }
 
     val json = Json {
         ignoreUnknownKeys = true
@@ -260,6 +274,72 @@ class SarauApi(
 
     suspend fun getGenres(config: SarauConfig): List<Genre> =
         getJson(config, "/api/library/genres")
+
+    suspend fun getGenreTree(config: SarauConfig): GenreHierarchyResponse =
+        getJson(config, "/api/library/genres/tree")
+
+    private suspend inline fun <reified B, reified R> sendTagJson(
+        config: SarauConfig,
+        method: String,
+        path: String,
+        body: B?,
+    ): R = withContext(Dispatchers.IO) {
+        val mediaType = "application/json".toMediaType()
+        val reqBody = if (body != null) json.encodeToString(body).toRequestBody(mediaType) else "".toRequestBody(mediaType)
+        val req = Request.Builder()
+            .url("${config.hubUrl}$path")
+            .withAuth(config)
+            .method(method, reqBody)
+            .build()
+        tagHttp.newCall(req).execute().use { resp ->
+            val raw = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) {
+                val msg = runCatching {
+                    val obj = json.decodeFromString<kotlinx.serialization.json.JsonObject>(raw)
+                    obj["error"]?.toString()?.trim('"')
+                }.getOrNull()
+                throw IllegalStateException(msg?.takeIf { it.isNotBlank() } ?: "Hub retornou ${resp.code}")
+            }
+            json.decodeFromString<R>(raw)
+        }
+    }
+
+    suspend fun updateAlbumGenres(
+        config: SarauConfig,
+        albumId: String,
+        req: EditGenresRequest,
+    ): GenreWriteResult = sendTagJson(config, "PUT", "/api/library/albums/${enc(albumId)}/genres", req)
+
+    suspend fun updateTrackGenres(
+        config: SarauConfig,
+        trackId: String,
+        req: EditGenresRequest,
+    ): GenreWriteResult = sendTagJson(config, "PUT", "/api/library/tracks/${enc(trackId)}/genres", req)
+
+    suspend fun updateArtistGenres(
+        config: SarauConfig,
+        artistId: String,
+        req: EditGenresRequest,
+    ): GenreWriteResult = sendTagJson(config, "PUT", "/api/library/artists/${enc(artistId)}/genres", req)
+
+    suspend fun setGenreParent(
+        config: SarauConfig,
+        req: SetGenreParentRequest,
+    ): GenreMutationResponse = sendTagJson(config, "PUT", "/api/library/genres/hierarchy", req)
+
+    suspend fun renameGenre(
+        config: SarauConfig,
+        req: RenameGenreRequest,
+    ): GenreMutationResponse = sendTagJson(config, "POST", "/api/library/genres/rename", req)
+
+    suspend fun removeGenre(
+        config: SarauConfig,
+        req: RemoveGenreRequest,
+    ): GenreMutationResponse = sendTagJson(config, "POST", "/api/library/genres/remove", req)
+
+    suspend fun syncGenreHierarchy(
+        config: SarauConfig,
+    ): GenreMutationResponse = sendTagJson<Unit?, GenreMutationResponse>(config, "POST", "/api/library/genres/sync", null)
 
     suspend fun getAlbumDetail(config: SarauConfig, id: String): AlbumDetail =
         getJson(config, "/api/library/albums/${enc(id)}")

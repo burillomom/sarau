@@ -13,6 +13,7 @@ import type {
 } from "../types/protocol";
 import {
   buildCoverUrl,
+  checkHealth,
   getCurrentWeather,
   getDownloads,
   getPlaylists,
@@ -40,6 +41,8 @@ export type AppView =
   | { name: "album"; id: string }
   | { name: "artists" }
   | { name: "artist"; id: string }
+  | { name: "genres" }
+  | { name: "genre"; genre: string }
   | { name: "playlists" }
   | { name: "playlist"; id: string }
   | { name: "favorites" }
@@ -63,6 +66,7 @@ interface SarauState {
   partyOpen: boolean;
   partyStatus: PartyStatus | null;
   slskdEnabled: boolean;
+  tagEditingEnabled: boolean;
   downloadJobs: DownloadJob[];
   errorToast: string | null;
 
@@ -189,6 +193,7 @@ export const useSarauStore = create<SarauState>((set, get) => ({
   partyOpen: false,
   partyStatus: null,
   slskdEnabled: false,
+  tagEditingEnabled: false,
   downloadJobs: [],
   errorToast: null,
 
@@ -298,6 +303,9 @@ export const useSarauStore = create<SarauState>((set, get) => ({
           void get().refreshPlaylists();
           void get().refreshWeather();
           void get().refreshDownloads();
+          void checkHealth(get().config.hubUrl)
+            .then((h) => set({ tagEditingEnabled: Boolean(h.tag_editing_enabled) }))
+            .catch(() => {});
         }
       },
       onMessage: handleMessage,
@@ -416,6 +424,9 @@ export const useSarauStore = create<SarauState>((set, get) => ({
           void get().refreshPlaylists();
           void get().refreshWeather();
           void get().refreshDownloads();
+          void checkHealth(get().config.hubUrl)
+            .then((h) => set({ tagEditingEnabled: Boolean(h.tag_editing_enabled) }))
+            .catch(() => {});
         }
       },
       onMessage: handleMessage,

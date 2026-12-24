@@ -1104,6 +1104,7 @@ mod tests {
             bit_depth: None,
             sampling_rate: None,
             genre: None,
+            genres: Vec::new(),
             starred: false,
         }
     }

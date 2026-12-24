@@ -10,6 +10,7 @@ import {
   PartyPopper,
   Search,
   Settings,
+  Tags,
   Wifi,
   WifiOff,
 } from "lucide-react";
@@ -22,6 +23,7 @@ const NAV_ITEMS: Array<{ id: AppView["name"]; label: string; icon: typeof Home }
   { id: "search", label: "Buscar", icon: Search },
   { id: "albums", label: "Álbuns", icon: Disc3 },
   { id: "artists", label: "Artistas", icon: Mic2 },
+  { id: "genres", label: "Gêneros", icon: Tags },
   { id: "playlists", label: "Playlists", icon: ListMusic },
   { id: "favorites", label: "Favoritos", icon: Heart },
   { id: "stats", label: "Resumo", icon: BarChart3 },
@@ -49,6 +51,7 @@ export function Sidebar() {
     search: t.navSearch,
     albums: t.navAlbums,
     artists: t.navArtists,
+    genres: "Gêneros",
     playlists: t.navPlaylists,
     favorites: t.navFavorites,
     stats: "Resumo",
@@ -58,6 +61,7 @@ export function Sidebar() {
     if (view.name === id) return true;
     if (id === "albums" && view.name === "album") return true;
     if (id === "artists" && view.name === "artist") return true;
+    if (id === "genres" && view.name === "genre") return true;
     if (id === "playlists" && view.name === "playlist") return true;
     return false;
   };

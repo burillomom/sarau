@@ -29,6 +29,7 @@ fn sample_track(id: &str) -> Track {
         bit_depth: None,
         sampling_rate: None,
         genre: None,
+        genres: Vec::new(),
         starred: false,
     }
 }
@@ -74,6 +75,7 @@ async fn two_device_websocket_handoff_end_to_end() {
         alexa_cookie: None,
         slskd_url: None,
         slskd_api_key: None,
+        music_dir: None,
     };
     let store = SessionStore::in_memory().unwrap();
     let subsonic = OpenSubsonicClient::new(&config.navidrome_url, "test", "test").unwrap();

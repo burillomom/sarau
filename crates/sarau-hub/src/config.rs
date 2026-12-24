@@ -25,6 +25,7 @@ pub struct HubConfig {
     pub alexa_cookie: Option<String>,
     pub slskd_url: Option<String>,
     pub slskd_api_key: Option<String>,
+    pub music_dir: Option<PathBuf>,
 }
 
 impl HubConfig {
@@ -112,6 +113,12 @@ impl HubConfig {
             .ok()
             .map(|s| s.trim().to_owned())
             .filter(|s| !s.is_empty());
+        let music_dir = env::var("SARAU_MUSIC_DIR")
+            .ok()
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty())
+            .map(PathBuf::from)
+            .filter(|p| p.is_dir());
 
         Ok(Self {
             bind_addr,
@@ -131,6 +138,7 @@ impl HubConfig {
             alexa_cookie,
             slskd_url,
             slskd_api_key,
+            music_dir,
         })
     }
 }

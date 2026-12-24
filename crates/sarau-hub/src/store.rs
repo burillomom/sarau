@@ -911,6 +911,7 @@ mod tests {
             bit_depth: Some(16),
             sampling_rate: Some(44100),
             genre: Some(genre.into()),
+            genres: Vec::new(),
             starred: false,
         }
     }

@@ -8,6 +8,11 @@ import type {
   DownloadJob,
   DownloadsState,
   ExternalAlbum,
+  EditGenresRequest,
+  Genre,
+  GenreHierarchyResponse,
+  GenreMutationResponse,
+  GenreWriteResult,
   HealthResponse,
   HomeShelf,
   ListenBrainzStatus,
@@ -477,6 +482,98 @@ export async function disconnectAlexaRemote(config: SarauConfig): Promise<void> 
   if (!resp.ok) {
     throw new Error(`Falha ao desconectar Alexa (${resp.status})`);
   }
+}
+
+export function getGenres(config: SarauConfig): Promise<Genre[]> {
+  return fetchJson<Genre[]>(config, "/api/library/genres");
+}
+
+export function getGenreTree(config: SarauConfig): Promise<GenreHierarchyResponse> {
+  return fetchJson<GenreHierarchyResponse>(config, "/api/library/genres/tree");
+}
+
+export function getAlbumsByGenre(
+  config: SarauConfig,
+  genre: string,
+  size = 180,
+  includeSubgenres = true,
+): Promise<Album[]> {
+  const params = new URLSearchParams({
+    kind: "by_genre",
+    genre,
+    size: String(size),
+    include_subgenres: includeSubgenres ? "true" : "false",
+  });
+  return fetchJson<Album[]>(config, `/api/library/albums?${params.toString()}`);
+}
+
+export function updateAlbumGenres(
+  config: SarauConfig,
+  albumId: string,
+  body: EditGenresRequest,
+): Promise<GenreWriteResult> {
+  return fetchJson<GenreWriteResult>(config, `/api/library/albums/${encodeURIComponent(albumId)}/genres`, {
+    method: "PUT",
+    body: JSON.stringify(body),
+  });
+}
+
+export function updateTrackGenres(
+  config: SarauConfig,
+  trackId: string,
+  body: EditGenresRequest,
+): Promise<GenreWriteResult> {
+  return fetchJson<GenreWriteResult>(config, `/api/library/tracks/${encodeURIComponent(trackId)}/genres`, {
+    method: "PUT",
+    body: JSON.stringify(body),
+  });
+}
+
+export function updateArtistGenres(
+  config: SarauConfig,
+  artistId: string,
+  body: EditGenresRequest,
+): Promise<GenreWriteResult> {
+  return fetchJson<GenreWriteResult>(config, `/api/library/artists/${encodeURIComponent(artistId)}/genres`, {
+    method: "PUT",
+    body: JSON.stringify(body),
+  });
+}
+
+export function setGenreParent(
+  config: SarauConfig,
+  body: { genre: string; parent: string | null; propagate_to_files?: boolean },
+): Promise<GenreMutationResponse> {
+  return fetchJson<GenreMutationResponse>(config, "/api/library/genres/hierarchy", {
+    method: "PUT",
+    body: JSON.stringify(body),
+  });
+}
+
+export function renameGenre(
+  config: SarauConfig,
+  body: { from: string; to: string; expand_ancestors?: boolean },
+): Promise<GenreMutationResponse> {
+  return fetchJson<GenreMutationResponse>(config, "/api/library/genres/rename", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+export function removeGenre(
+  config: SarauConfig,
+  body: { genre: string; remove_from_files?: boolean },
+): Promise<GenreMutationResponse> {
+  return fetchJson<GenreMutationResponse>(config, "/api/library/genres/remove", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+export function syncGenreHierarchy(config: SarauConfig): Promise<GenreMutationResponse> {
+  return fetchJson<GenreMutationResponse>(config, "/api/library/genres/sync", {
+    method: "POST",
+  });
 }
 
 export function buildCoverUrl(config: SarauConfig, coverId: string | null, size = 400): string | null {

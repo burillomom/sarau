@@ -64,6 +64,8 @@ pub struct Track {
     pub sampling_rate: Option<u32>,
     #[serde(default)]
     pub genre: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub genres: Vec<String>,
     pub starred: bool,
 }
 
@@ -227,6 +229,13 @@ pub struct Genre {
     pub name: String,
     pub album_count: u32,
     pub song_count: u32,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScanStatus {
+    pub scanning: bool,
+    #[serde(default)]
+    pub count: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

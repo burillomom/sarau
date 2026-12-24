@@ -8,7 +8,7 @@ use axum::http::header::{
 };
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{any, get, post};
+use axum::routing::{any, get, post, put};
 use axum::{Json, Router};
 use futures_util::future::join_all;
 use futures_util::{SinkExt, StreamExt};
@@ -30,6 +30,9 @@ use crate::artist_meta::{
     fetch_artist_discography, format_album_audio_label, search_external_albums,
 };
 use crate::coordinator::now_ms;
+use crate::genres::{
+    EditGenresRequest, RemoveGenreRequest, RenameGenreRequest, SetGenreParentRequest,
+};
 use crate::listenbrainz::ListenBrainzSaveRequest;
 use crate::party::{qr_matrix, qr_svg, render_guest_html};
 use crate::slskd::DownloadRequest;
@@ -61,6 +64,14 @@ pub fn build_router(state: AppState) -> Router {
             get(library_artist_discography),
         )
         .route("/api/library/genres", get(library_genres))
+        .route("/api/library/genres/tree", get(library_genres_tree))
+        .route("/api/library/genres/hierarchy", put(library_genres_set_parent))
+        .route("/api/library/genres/rename", post(library_genres_rename))
+        .route("/api/library/genres/remove", post(library_genres_remove))
+        .route("/api/library/genres/sync", post(library_genres_sync))
+        .route("/api/library/albums/{id}/genres", put(library_album_set_genres))
+        .route("/api/library/tracks/{id}/genres", put(library_track_set_genres))
+        .route("/api/library/artists/{id}/genres", put(library_artist_set_genres))
         .route("/api/library/playlists", get(library_playlists))
         .route("/api/library/playlists/{id}", get(library_playlist_detail))
         .route("/api/library/starred", get(library_starred))
@@ -213,6 +224,7 @@ struct HealthResponse {
     auth_required: bool,
     alexa_enabled: bool,
     slskd_enabled: bool,
+    tag_editing_enabled: bool,
 }
 
 async fn health(State(state): State<AppState>) -> Json<HealthResponse> {
@@ -226,6 +238,7 @@ async fn health(State(state): State<AppState>) -> Json<HealthResponse> {
         auth_required: state.auth_token.is_some(),
         alexa_enabled: state.alexa.enabled,
         slskd_enabled: state.slskd.is_enabled(),
+        tag_editing_enabled: state.genres.is_tag_editing_enabled(),
     })
 }
 
@@ -740,12 +753,35 @@ async fn library_mix(
                     .into_response();
             };
             let mode = query.mode.as_deref().map(str::trim).unwrap_or("tracks");
+            let mut target_genres = vec![genre.to_owned()];
+            for desc in state.genres.descendants_of(genre) {
+                if !target_genres.iter().any(|g| g.eq_ignore_ascii_case(&desc)) {
+                    target_genres.push(desc);
+                }
+            }
             if mode == "albums" {
-                let mut albums = state
-                    .subsonic
-                    .get_album_list_filtered(AlbumListKind::ByGenre, 16, 0, None, None, Some(genre))
-                    .await
-                    .unwrap_or_default();
+                let fetched = join_all(target_genres.iter().take(12).map(|g| {
+                    state.subsonic.get_album_list_filtered(
+                        AlbumListKind::ByGenre,
+                        16,
+                        0,
+                        None,
+                        None,
+                        Some(g),
+                    )
+                }))
+                .await;
+                let mut seen_albums = HashSet::new();
+                let mut albums = Vec::new();
+                for res in fetched {
+                    if let Ok(list) = res {
+                        for alb in list {
+                            if seen_albums.insert(alb.id.clone()) {
+                                albums.push(alb);
+                            }
+                        }
+                    }
+                }
                 albums.shuffle(&mut rand::thread_rng());
                 let details: Vec<AlbumDetail> = join_all(
                     albums
@@ -774,11 +810,19 @@ async fn library_mix(
                     tracks,
                 )
             } else {
-                let mut pool = state
-                    .subsonic
-                    .get_random_songs_filtered(size, Some(genre), None, None)
-                    .await
-                    .unwrap_or_default();
+                let per_genre = (size / target_genres.len().clamp(1, 6) as u32).max(12);
+                let fetched = join_all(target_genres.iter().take(12).map(|g| {
+                    state
+                        .subsonic
+                        .get_random_songs_filtered(per_genre, Some(g), None, None)
+                }))
+                .await;
+                let mut pool = Vec::new();
+                for res in fetched {
+                    if let Ok(list) = res {
+                        pool.extend(list);
+                    }
+                }
                 if pool.len() < 5 {
                     if let Ok(albums) = state
                         .subsonic
@@ -983,6 +1027,7 @@ struct AlbumsQuery {
     from_year: Option<u32>,
     to_year: Option<u32>,
     genre: Option<String>,
+    include_subgenres: Option<bool>,
     token: Option<String>,
 }
 
@@ -1161,6 +1206,65 @@ async fn library_albums(
     let size = query.size.unwrap_or(60).clamp(1, 500);
     let offset = query.offset.unwrap_or(0);
 
+    if kind == AlbumListKind::ByGenre {
+        if let Some(root_genre) = genre.map(str::trim).filter(|s| !s.is_empty()) {
+            let include_sub = query.include_subgenres.unwrap_or(true);
+            let mut target_genres = vec![root_genre.to_owned()];
+            if include_sub {
+                for desc in state.genres.descendants_of(root_genre) {
+                    if !target_genres.iter().any(|g| g.eq_ignore_ascii_case(&desc)) {
+                        target_genres.push(desc);
+                    }
+                }
+            }
+            if target_genres.len() > 1 {
+                let fetched = join_all(target_genres.iter().map(|g| {
+                    state.subsonic.get_album_list_filtered(
+                        AlbumListKind::ByGenre,
+                        size,
+                        0,
+                        None,
+                        None,
+                        Some(g),
+                    )
+                }))
+                .await;
+                let mut seen = HashSet::new();
+                let mut albums = Vec::new();
+                let mut first_err = None;
+                for res in fetched {
+                    match res {
+                        Ok(list) => {
+                            for alb in list {
+                                if seen.insert(alb.id.clone()) {
+                                    albums.push(alb);
+                                }
+                            }
+                        }
+                        Err(err) if first_err.is_none() => first_err = Some(err),
+                        Err(_) => {}
+                    }
+                }
+                if albums.is_empty() {
+                    if let Some(err) = first_err {
+                        return map_subsonic_error(err);
+                    }
+                }
+                albums.sort_by(|a, b| {
+                    b.year
+                        .unwrap_or(0)
+                        .cmp(&a.year.unwrap_or(0))
+                        .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+                });
+                let start = (offset as usize).min(albums.len());
+                let mut sliced: Vec<Album> =
+                    albums.into_iter().skip(start).take(size as usize).collect();
+                enrich_album_slices_audio_format(&state, &mut [&mut sliced], 24).await;
+                return Json(sliced).into_response();
+            }
+        }
+    }
+
     match state
         .subsonic
         .get_album_list_filtered(kind, size, offset, from_year, to_year, genre)
@@ -1236,6 +1340,195 @@ async fn library_genres(
     match state.subsonic.get_genres().await {
         Ok(genres) => Json(genres).into_response(),
         Err(err) => map_subsonic_error(err),
+    }
+}
+
+async fn library_genres_tree(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(auth): Query<AuthQuery>,
+) -> Response {
+    if let Err(resp) = check_auth(&state, &headers, auth.token.as_deref()) {
+        return resp;
+    }
+    match state.genres.get_tree(&state.subsonic).await {
+        Ok(tree) => Json(tree).into_response(),
+        Err(err) => (
+            StatusCode::BAD_GATEWAY,
+            Json(serde_json::json!({ "error": err })),
+        )
+            .into_response(),
+    }
+}
+
+async fn library_genres_set_parent(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(auth): Query<AuthQuery>,
+    Json(req): Json<SetGenreParentRequest>,
+) -> Response {
+    if let Err(resp) = check_auth(&state, &headers, auth.token.as_deref()) {
+        return resp;
+    }
+    match state.genres.set_genre_parent(&state.subsonic, req).await {
+        Ok((tree, result)) => Json(serde_json::json!({
+            "tree": tree,
+            "result": result,
+        }))
+        .into_response(),
+        Err(err) => (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": err })),
+        )
+            .into_response(),
+    }
+}
+
+async fn library_genres_rename(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(auth): Query<AuthQuery>,
+    Json(req): Json<RenameGenreRequest>,
+) -> Response {
+    if let Err(resp) = check_auth(&state, &headers, auth.token.as_deref()) {
+        return resp;
+    }
+    match state
+        .genres
+        .rename_or_merge_genre(&state.subsonic, req)
+        .await
+    {
+        Ok((tree, result)) => Json(serde_json::json!({
+            "tree": tree,
+            "result": result,
+        }))
+        .into_response(),
+        Err(err) => (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": err })),
+        )
+            .into_response(),
+    }
+}
+
+async fn library_genres_remove(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(auth): Query<AuthQuery>,
+    Json(req): Json<RemoveGenreRequest>,
+) -> Response {
+    if let Err(resp) = check_auth(&state, &headers, auth.token.as_deref()) {
+        return resp;
+    }
+    match state.genres.remove_genre(&state.subsonic, req).await {
+        Ok((tree, result)) => Json(serde_json::json!({
+            "tree": tree,
+            "result": result,
+        }))
+        .into_response(),
+        Err(err) => (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": err })),
+        )
+            .into_response(),
+    }
+}
+
+async fn library_genres_sync(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(auth): Query<AuthQuery>,
+) -> Response {
+    if let Err(resp) = check_auth(&state, &headers, auth.token.as_deref()) {
+        return resp;
+    }
+    match state
+        .genres
+        .sync_hierarchy_to_files(&state.subsonic)
+        .await
+    {
+        Ok((tree, result)) => Json(serde_json::json!({
+            "tree": tree,
+            "result": result,
+        }))
+        .into_response(),
+        Err(err) => (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": err })),
+        )
+            .into_response(),
+    }
+}
+
+async fn library_album_set_genres(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Query(auth): Query<AuthQuery>,
+    Json(req): Json<EditGenresRequest>,
+) -> Response {
+    if let Err(resp) = check_auth(&state, &headers, auth.token.as_deref()) {
+        return resp;
+    }
+    match state
+        .genres
+        .edit_album_genres(&state.subsonic, &id, req)
+        .await
+    {
+        Ok(result) => Json(result).into_response(),
+        Err(err) => (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": err })),
+        )
+            .into_response(),
+    }
+}
+
+async fn library_track_set_genres(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Query(auth): Query<AuthQuery>,
+    Json(req): Json<EditGenresRequest>,
+) -> Response {
+    if let Err(resp) = check_auth(&state, &headers, auth.token.as_deref()) {
+        return resp;
+    }
+    match state
+        .genres
+        .edit_track_genres(&state.subsonic, &id, req)
+        .await
+    {
+        Ok(result) => Json(result).into_response(),
+        Err(err) => (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": err })),
+        )
+            .into_response(),
+    }
+}
+
+async fn library_artist_set_genres(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Query(auth): Query<AuthQuery>,
+    Json(req): Json<EditGenresRequest>,
+) -> Response {
+    if let Err(resp) = check_auth(&state, &headers, auth.token.as_deref()) {
+        return resp;
+    }
+    match state
+        .genres
+        .edit_artist_genres(&state.subsonic, &id, req)
+        .await
+    {
+        Ok(result) => Json(result).into_response(),
+        Err(err) => (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": err })),
+        )
+            .into_response(),
     }
 }
 
@@ -2773,6 +3066,7 @@ mod tests {
             bit_depth: None,
             sampling_rate: None,
             genre: None,
+            genres: Vec::new(),
             starred: false,
         }
     }

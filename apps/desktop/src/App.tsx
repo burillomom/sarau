@@ -17,6 +17,7 @@ import { ArtistDetailView } from "./views/ArtistDetailView";
 import { ArtistsView } from "./views/ArtistsView";
 import { DownloadsView } from "./views/DownloadsView";
 import { FavoritesView } from "./views/FavoritesView";
+import { GenresView } from "./views/GenresView";
 import { HomeView } from "./views/HomeView";
 import { PlaylistDetailView } from "./views/PlaylistDetailView";
 import { PlaylistsView } from "./views/PlaylistsView";
@@ -115,6 +116,10 @@ export function App() {
         return <ArtistsView />;
       case "artist":
         return <ArtistDetailView id={view.id} />;
+      case "genres":
+        return <GenresView />;
+      case "genre":
+        return <GenresView initialGenre={view.genre} />;
       case "playlists":
         return <PlaylistsView />;
       case "playlist":

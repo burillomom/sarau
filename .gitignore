@@ -17,6 +17,7 @@ apps/android/app/build/
 # Environment / local data
 .env
 .env.local
+docker-compose.override.yml
 /data/
 *.db
 *.db-shm

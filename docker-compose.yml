@@ -23,5 +23,8 @@ services:
       - SARAU_ALEXA_INVOCATION=${SARAU_ALEXA_INVOCATION:-sarau}
       - SARAU_SLSKD_URL=${SARAU_SLSKD_URL:-}
       - SARAU_SLSKD_API_KEY=${SARAU_SLSKD_API_KEY:-}
+      - SARAU_MUSIC_DIR=${SARAU_MUSIC_DIR:-}
     volumes:
       - ./data:/data
+      # Optional: mount music library rw to edit genre tags directly on disk
+      # - /path/to/music:/music:rw

@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
-import { ArrowLeft, ChevronDown, ChevronUp, Disc3, Heart, ListPlus, Play, Share2, Shuffle } from "lucide-react";
-import type { AlbumDetail, AlbumLinerNotes } from "../types/protocol";
+import { ArrowLeft, ChevronDown, ChevronUp, Disc3, Heart, ListPlus, Play, Share2, Shuffle, Tag } from "lucide-react";
+import type { AlbumDetail, AlbumLinerNotes, Track } from "../types/protocol";
 import { getAlbumDetail, getAlbumNotes } from "../lib/api";
 import { formatTotalDuration } from "../lib/format";
 import { useSarauStore } from "../store/useSarauStore";
 import { AlbumShareModal } from "../components/AlbumShareModal";
 import { Artwork } from "../components/Artwork";
+import { GenreEditorModal, type GenreEditorTarget } from "../components/GenreEditorModal";
 import { StateNotice } from "../components/StateNotice";
 import { TrackRow } from "../components/TrackRow";
 
@@ -26,6 +27,8 @@ export function AlbumDetailView({ id }: { id: string }) {
   const [notes, setNotes] = useState<AlbumLinerNotes | null>(null);
   const [notesExpanded, setNotesExpanded] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
+  const [genreTarget, setGenreTarget] = useState<GenreEditorTarget | null>(null);
+  const [genreNotice, setGenreNotice] = useState<string | null>(null);
   const [starred, setStarred] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -68,6 +71,16 @@ export function AlbumDetailView({ id }: { id: string }) {
   }
 
   const { album, tracks } = detail;
+  const genreList = album.genres?.length ? album.genres : album.genre ? [album.genre] : [];
+
+  const reloadAlbum = () => {
+    getAlbumDetail(config, id)
+      .then((data) => {
+        setDetail(data);
+        setStarred(data.album.starred);
+      })
+      .catch(() => {});
+  };
 
   const handleShufflePlay = () => {
     if (tracks.length === 0) return;
@@ -123,6 +136,36 @@ export function AlbumDetailView({ id }: { id: string }) {
             </span>
             <span className="tabular-nums">{formatTotalDuration(album.duration_ms)}</span>
           </div>
+
+          <div className="mt-1 flex flex-wrap items-center gap-1.5">
+            {genreList.map((g) => (
+              <button
+                key={g}
+                type="button"
+                onClick={() => navigate({ name: "genre", genre: g })}
+                className="rounded-full bg-accent/14 px-2.5 py-0.5 text-xs font-medium text-accent-strong hover:bg-accent/24"
+              >
+                {g}
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={() => setGenreTarget({ kind: "album", album, trackCount: tracks.length })}
+              className="inline-flex items-center gap-1 rounded-full bg-surface-elevated px-2.5 py-0.5 text-xs text-ink-muted hover:text-ink"
+            >
+              <Tag className="h-3 w-3" />
+              <span>{genreList.length === 0 ? "Adicionar gêneros" : "Editar"}</span>
+            </button>
+          </div>
+          {genreNotice && (
+            <button
+              type="button"
+              onClick={() => setGenreNotice(null)}
+              className="w-fit rounded-full bg-emerald-500/12 px-3 py-0.5 text-xs text-emerald-300"
+            >
+              {genreNotice}
+            </button>
+          )}
 
           <div className="mt-3 flex flex-wrap items-center gap-2.5">
             <button
@@ -196,6 +239,7 @@ export function AlbumDetailView({ id }: { id: string }) {
               index={idx}
               allTracks={tracks}
               showAlbum={false}
+              onEditGenres={(t: Track) => setGenreTarget({ kind: "track", track: t })}
             />
           ))}
         </div>
@@ -273,6 +317,16 @@ export function AlbumDetailView({ id }: { id: string }) {
         onClose={() => setShareOpen(false)}
         detail={detail}
         currentPlayingTrackId={currentPlayingTrackId}
+      />
+
+      <GenreEditorModal
+        target={genreTarget}
+        onClose={() => setGenreTarget(null)}
+        onSaved={(res) => {
+          setGenreTarget(null);
+          setGenreNotice(`${res.updated_files} faixas gravadas nas tags`);
+          reloadAlbum();
+        }}
       />
     </div>
   );

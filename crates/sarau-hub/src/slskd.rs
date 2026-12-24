@@ -393,10 +393,13 @@ impl SlskdManager {
         }
 
         let mut candidates = Vec::new();
+        let mut total_responses = 0usize;
+        let mut tried_queries: Vec<String> = Vec::new();
         for (q_idx, q) in queries.iter().enumerate() {
             if cancel.load(Ordering::SeqCst) {
                 return;
             }
+            tried_queries.push(q.to_lowercase());
             self.update_job(&id, |j| {
                 j.status = DownloadJobStatus::Searching;
                 j.status_detail = if q_idx == 0 {
@@ -408,6 +411,7 @@ impl SlskdManager {
 
             match self.search_slskd(&cfg, q, &cancel).await {
                 Ok(responses) => {
+                    total_responses += responses.len();
                     candidates = rank_album_candidates(
                         &responses,
                         match_artist,
@@ -429,6 +433,65 @@ impl SlskdManager {
                 }
                 Err(err) => {
                     warn!(query = %q, error = %err, "slskd search failed");
+                }
+            }
+        }
+
+        // DMCA-filter bypass fallback: if album-title queries returned 0 responses
+        // (e.g. Soulseek ExcludedSearchPhrases blocks the exact album title),
+        // retry using artist + year / artist only and rank folders by album name.
+        if candidates.is_empty()
+            && total_responses == 0
+            && !is_self_titled
+            && !match_artist.is_empty()
+        {
+            let mut fallback_queries = Vec::new();
+            if let Some(y) = job.year {
+                fallback_queries.push(format!("{match_artist} {y}"));
+            }
+            fallback_queries.push(match_artist.to_owned());
+            if !match_artist.is_ascii() {
+                let folded = fold_search_text(match_artist);
+                if !folded.is_empty() {
+                    fallback_queries.push(folded);
+                }
+            }
+            for fq in fallback_queries {
+                if cancel.load(Ordering::SeqCst) {
+                    return;
+                }
+                if tried_queries.iter().any(|t| t == &fq.to_lowercase()) {
+                    continue;
+                }
+                tried_queries.push(fq.to_lowercase());
+                self.update_job(&id, |j| {
+                    j.status = DownloadJobStatus::Searching;
+                    j.status_detail = format!("Contornando filtro do Soulseek: \"{fq}\"...");
+                });
+                match self.search_slskd(&cfg, &fq, &cancel).await {
+                    Ok(responses) => {
+                        candidates = rank_album_candidates(
+                            &responses,
+                            match_artist,
+                            match_album,
+                            expected_tracks,
+                            job.year,
+                        );
+                        info!(
+                            job = %id,
+                            query = %fq,
+                            responses = responses.len(),
+                            candidates = candidates.len(),
+                            expected = ?expected_tracks,
+                            "slskd fallback search ranked candidates"
+                        );
+                        if !candidates.is_empty() {
+                            break;
+                        }
+                    }
+                    Err(err) => {
+                        warn!(query = %fq, error = %err, "slskd fallback search failed");
+                    }
                 }
             }
         }

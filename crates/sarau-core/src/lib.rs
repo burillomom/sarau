@@ -6,4 +6,4 @@ pub mod subsonic;
 pub use domain::*;
 pub use protocol::*;
 pub use session::{SessionCommand, SessionEngine, SessionError, SessionOutcome, TargetedDirective};
-pub use subsonic::{AlbumListKind, OpenSubsonicClient, SubsonicError};
+pub use subsonic::{AlbumListKind, OpenSubsonicClient, SubsonicError, TrackFilePath};

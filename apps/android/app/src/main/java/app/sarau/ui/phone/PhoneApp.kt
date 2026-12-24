@@ -24,9 +24,11 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -107,6 +109,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Button
@@ -182,6 +185,12 @@ import app.sarau.model.DeviceKind
 import app.sarau.model.DownloadJob
 import app.sarau.model.ExternalAlbum
 import app.sarau.model.Genre
+import app.sarau.model.GenreHierarchyResponse
+import app.sarau.ui.components.GenreDetailHeaderExtras
+import app.sarau.ui.components.GenreEditorSheet
+import app.sarau.ui.components.GenreEditorTarget
+import app.sarau.ui.components.GenreHierarchyManagerSheet
+import app.sarau.ui.components.GenreTreeBrowser
 import app.sarau.model.HomeShelf
 import app.sarau.model.ListenBrainzStatus
 import app.sarau.model.Lyrics
@@ -538,6 +547,7 @@ fun PhoneApp(container: SarauAppContainer) {
                     genreName = currentScreen.name,
                     topInset = topHeaderPadding,
                     onOpenAlbum = { pushScreen(PhoneScreen.AlbumView(it)) },
+                    onOpenGenre = { pushScreen(PhoneScreen.GenreView(it)) },
                 )
                 PhoneScreen.Stats -> Box(modifier = Modifier.padding(top = topHeaderPadding)) {
                     StatsScreen(
@@ -2263,138 +2273,13 @@ private fun GenresTab(
     topInset: androidx.compose.ui.unit.Dp,
     onOpenGenre: (String) -> Unit,
 ) {
-    val colors = LocalSarauColors.current
-    val scope = rememberCoroutineScope()
-    var genres by remember { mutableStateOf<List<Genre>>(emptyList()) }
-    var loading by remember { mutableStateOf(true) }
-    var busyGenre by remember { mutableStateOf<String?>(null) }
-
-    LaunchedEffect(config.hubUrl, config.authToken) {
-        loading = true
-        runCatching { container.api.getGenres(config) }
-            .onSuccess { genres = it }
-        loading = false
-    }
-
-    when {
-        loading -> LoadingBox()
-        genres.isEmpty() -> MessageBox("Nenhum gênero encontrado.")
-        else -> {
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(2),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = topInset + 8.dp, bottom = 186.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                items(genres, key = { it.name }) { genre ->
-                    val albumsKey = "${genre.name}:albums"
-                    val tracksKey = "${genre.name}:tracks"
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(
-                                Brush.linearGradient(
-                                    listOf(
-                                        lerp(colors.surfaceElevated, colors.accent, 0.14f),
-                                        lerp(colors.surface, colors.accent, 0.05f),
-                                    ),
-                                ),
-                            )
-                            .border(1.dp, colors.border.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
-                            .bounceClickable(pressedScale = 0.96f) { onOpenGenre(genre.name) }
-                            .padding(horizontal = 14.dp, vertical = 14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text(
-                                genre.name,
-                                color = colors.ink,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                "${genre.albumCount} álbuns · ${genre.songCount} faixas",
-                                color = colors.inkMuted,
-                                fontSize = 11.sp,
-                                maxLines = 1,
-                            )
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
-                        ) {
-                            listOf(
-                                "albums" to (albumsKey to stringResource(R.string.mix_mode_albums)),
-                                "tracks" to (tracksKey to stringResource(R.string.mix_mode_tracks)),
-                            ).forEach { (mode, meta) ->
-                                val (key, label) = meta
-                                val isBusy = busyGenre == key
-                                val isAlbums = mode == "albums"
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
-                                    modifier = Modifier
-                                        .clip(CircleShape)
-                                        .background(
-                                            if (isAlbums) colors.accent.copy(alpha = 0.22f)
-                                            else colors.surface.copy(alpha = 0.72f),
-                                        )
-                                        .border(
-                                            1.dp,
-                                            if (isAlbums) colors.accent.copy(alpha = 0.46f)
-                                            else colors.border.copy(alpha = 0.45f),
-                                            CircleShape,
-                                        )
-                                        .clickable {
-                                            if (busyGenre == null) {
-                                                busyGenre = key
-                                                scope.launch {
-                                                    runCatching {
-                                                        container.api.getMix(
-                                                            config = config,
-                                                            kind = "genre",
-                                                            mode = mode,
-                                                            genre = genre.name,
-                                                            size = 40,
-                                                        )
-                                                    }.onSuccess {
-                                                        if (it.tracks.isNotEmpty()) {
-                                                            if (isAlbums) {
-                                                                container.sendCommand(ClientCommand.SetShuffle(false))
-                                                            }
-                                                            container.playTracks(it.tracks, 0)
-                                                        }
-                                                    }
-                                                    busyGenre = null
-                                                }
-                                            }
-                                        }
-                                        .padding(horizontal = 9.dp, vertical = 4.dp),
-                                ) {
-                                    if (isBusy) {
-                                        CircularProgressIndicator(
-                                            color = colors.accentStrong,
-                                            strokeWidth = 2.dp,
-                                            modifier = Modifier.size(10.dp),
-                                        )
-                                    }
-                                    Text(
-                                        label,
-                                        color = if (isAlbums) colors.accentStrong else colors.inkMuted,
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
+    GenreTreeBrowser(
+        container = container,
+        config = config,
+        topPadding = topInset + 8.dp,
+        bottomPadding = 186.dp,
+        onOpenGenre = onOpenGenre,
+    )
 }
 
 @Composable
@@ -2404,17 +2289,23 @@ private fun GenreDetailScreen(
     genreName: String,
     topInset: androidx.compose.ui.unit.Dp,
     onOpenAlbum: (String) -> Unit,
+    onOpenGenre: (String) -> Unit,
 ) {
     val colors = LocalSarauColors.current
     val scope = rememberCoroutineScope()
     var albums by remember(genreName) { mutableStateOf<List<Album>>(emptyList()) }
+    var tree by remember(genreName) { mutableStateOf<GenreHierarchyResponse?>(null) }
     var loading by remember(genreName) { mutableStateOf(true) }
     var busyMode by remember(genreName) { mutableStateOf<String?>(null) }
+    var organizerOpen by remember(genreName) { mutableStateOf(false) }
+    var statusBanner by remember(genreName) { mutableStateOf<String?>(null) }
 
     LaunchedEffect(genreName, config.hubUrl) {
         loading = true
         runCatching { container.api.getAlbums(config, kind = "by_genre", size = 180, genre = genreName) }
             .onSuccess { albums = it }
+        runCatching { container.api.getGenreTree(config) }
+            .onSuccess { tree = it }
         loading = false
     }
 
@@ -2433,7 +2324,19 @@ private fun GenreDetailScreen(
     ) {
         when {
             loading -> LoadingBox()
-            albums.isEmpty() -> MessageBox("Nenhum álbum neste gênero.")
+            albums.isEmpty() -> Column(
+                modifier = Modifier.fillMaxSize().padding(top = topInset + 16.dp, start = 16.dp, end = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(genreName, color = colors.ink, fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
+                GenreDetailHeaderExtras(
+                    genreName = genreName,
+                    tree = tree,
+                    onOpenGenre = onOpenGenre,
+                    onOpenOrganizer = { organizerOpen = true },
+                )
+                MessageBox("Nenhum álbum neste gênero.")
+            }
             else -> AlbumCatalogGrid(
                 albums = albums,
                 container = container,
@@ -2450,6 +2353,25 @@ private fun GenreDetailScreen(
                         Column {
                             Text(genreName, color = colors.ink, fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
                             Text("${albums.size} álbuns", color = colors.inkMuted, fontSize = 13.sp)
+                        }
+                        GenreDetailHeaderExtras(
+                            genreName = genreName,
+                            tree = tree,
+                            onOpenGenre = onOpenGenre,
+                            onOpenOrganizer = { organizerOpen = true },
+                        )
+                        statusBanner?.let { msg ->
+                            Text(
+                                msg,
+                                color = colors.ok,
+                                fontSize = 12.sp,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(colors.ok.copy(alpha = 0.12f))
+                                    .clickable { statusBanner = null }
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                            )
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                             Button(
@@ -2508,6 +2430,24 @@ private fun GenreDetailScreen(
                 onOpenAlbum = onOpenAlbum,
             )
         }
+    }
+
+    if (organizerOpen && tree != null) {
+        GenreHierarchyManagerSheet(
+            container = container,
+            config = config,
+            tree = tree!!,
+            initialGenre = genreName,
+            onDismiss = { organizerOpen = false },
+            onUpdated = { updatedTree, msg ->
+                tree = updatedTree
+                if (!msg.isNullOrBlank()) statusBanner = msg
+                scope.launch {
+                    runCatching { container.api.getAlbums(config, kind = "by_genre", size = 180, genre = genreName) }
+                        .onSuccess { albums = it }
+                }
+            },
+        )
     }
 }
 
@@ -2764,6 +2704,8 @@ private fun ArtistDetailScreen(
     var detail by remember(id) { mutableStateOf<ArtistDetail?>(null) }
     var discography by remember(id) { mutableStateOf<app.sarau.model.ArtistDiscographyCheck?>(null) }
     var loading by remember(id) { mutableStateOf(true) }
+    var editingGenres by remember(id) { mutableStateOf(false) }
+    var genreNotice by remember(id) { mutableStateOf<String?>(null) }
     var mixing by remember(id) { mutableStateOf(false) }
     var starred by remember(id) { mutableStateOf(false) }
     var targetGlow by remember(id) { mutableStateOf(colors.accent) }
@@ -2930,6 +2872,27 @@ private fun ArtistDetailScreen(
                                 modifier = Modifier.size(22.dp),
                             )
                         }
+                        IconButton(onClick = { editingGenres = true }) {
+                            Icon(
+                                Icons.Rounded.Edit,
+                                contentDescription = "Editar gêneros do artista",
+                                tint = colors.inkMuted,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+                    genreNotice?.let { msg ->
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            msg,
+                            color = colors.ok,
+                            fontSize = 12.sp,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(colors.ok.copy(alpha = 0.14f))
+                                .clickable { genreNotice = null }
+                                .padding(horizontal = 12.dp, vertical = 4.dp),
+                        )
                     }
                 }
             }
@@ -2991,6 +2954,18 @@ private fun ArtistDetailScreen(
                 }
             }
         }
+        if (editingGenres) {
+            GenreEditorSheet(
+                container = container,
+                config = config,
+                target = GenreEditorTarget.ArtistTarget(d.artist, d.albums.size),
+                onDismiss = { editingGenres = false },
+                onSaved = { res ->
+                    editingGenres = false
+                    genreNotice = "${res.updatedFiles} faixas em ${res.updatedAlbums} álbuns atualizadas"
+                },
+            )
+        }
     }
 }
 
@@ -3011,6 +2986,9 @@ private fun AlbumDetailScreen(
     var linerNotes by remember(id) { mutableStateOf<AlbumLinerNotes?>(null) }
     var starred by remember(id) { mutableStateOf(false) }
     var shareOpen by remember(id) { mutableStateOf(false) }
+    var editingAlbumGenres by remember(id) { mutableStateOf(false) }
+    var editingTrackGenres by remember(id) { mutableStateOf<Track?>(null) }
+    var genreNotice by remember(id) { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(true) }
     var targetGlow by remember(id) { mutableStateOf(colors.accent) }
     val snapshot by container.snapshot.collectAsState()
@@ -3170,28 +3148,55 @@ private fun AlbumDetailScreen(
                                 .padding(horizontal = 12.dp, vertical = 5.dp),
                         )
                     }
-                    if (genreList.isNotEmpty()) {
-                        Spacer(Modifier.height(10.dp))
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            genreList.forEach { genre ->
-                                Text(
-                                    genre,
-                                    color = colors.accentStrong,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    modifier = Modifier
-                                        .clip(CircleShape)
-                                        .background(colors.accent.copy(alpha = 0.14f))
-                                        .border(1.dp, colors.accent.copy(alpha = 0.34f), CircleShape)
-                                        .bounceClickable(pressedScale = 0.94f) { onOpenGenre(genre) }
-                                        .padding(horizontal = 12.dp, vertical = 5.dp),
-                                )
-                            }
+                    Spacer(Modifier.height(10.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        genreList.forEach { genre ->
+                            Text(
+                                genre,
+                                color = colors.accentStrong,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(colors.accent.copy(alpha = 0.14f))
+                                    .bounceClickable(pressedScale = 0.94f) { onOpenGenre(genre) }
+                                    .padding(horizontal = 12.dp, vertical = 5.dp),
+                            )
                         }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(colors.surfaceElevated)
+                                .bounceClickable(pressedScale = 0.94f) { editingAlbumGenres = true }
+                                .padding(horizontal = 11.dp, vertical = 5.dp),
+                        ) {
+                            Icon(Icons.Rounded.Edit, contentDescription = null, tint = colors.inkMuted, modifier = Modifier.size(12.dp))
+                            Text(
+                                if (genreList.isEmpty()) "Adicionar gêneros" else "Editar",
+                                color = colors.inkMuted,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        }
+                    }
+                    genreNotice?.let { msg ->
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            msg,
+                            color = colors.ok,
+                            fontSize = 12.sp,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(colors.ok.copy(alpha = 0.14f))
+                                .clickable { genreNotice = null }
+                                .padding(horizontal = 12.dp, vertical = 4.dp),
+                        )
                     }
                     Spacer(Modifier.height(16.dp))
                     Row(
@@ -3317,7 +3322,13 @@ private fun AlbumDetailScreen(
             }
             itemsIndexed(d.tracks, key = { idx, t -> "${t.id}-$idx" }) { idx, track ->
                 Box(modifier = Modifier.padding(horizontal = 16.dp)) {
-                    TrackRowItem(track, idx, d.tracks, container)
+                    TrackRowItem(
+                        track = track,
+                        index = idx,
+                        all = d.tracks,
+                        container = container,
+                        onEditGenres = { editingTrackGenres = it },
+                    )
                 }
             }
             linerNotes?.let { notes ->
@@ -3335,6 +3346,38 @@ private fun AlbumDetailScreen(
                 detail = d,
                 currentPlayingTrackId = currentPlayingTrackId,
                 onDismiss = { shareOpen = false },
+            )
+        }
+        if (editingAlbumGenres) {
+            GenreEditorSheet(
+                container = container,
+                config = config,
+                target = GenreEditorTarget.AlbumTarget(d.album, trackCount),
+                onDismiss = { editingAlbumGenres = false },
+                onSaved = { res ->
+                    editingAlbumGenres = false
+                    genreNotice = "${res.updatedFiles} faixas gravadas nas tags"
+                    scope.launch {
+                        runCatching { container.api.getAlbumDetail(config, id) }
+                            .onSuccess { detail = it }
+                    }
+                },
+            )
+        }
+        editingTrackGenres?.let { tr ->
+            GenreEditorSheet(
+                container = container,
+                config = config,
+                target = GenreEditorTarget.TrackTarget(tr),
+                onDismiss = { editingTrackGenres = null },
+                onSaved = {
+                    editingTrackGenres = null
+                    genreNotice = "Tag de \"${tr.title}\" atualizada"
+                    scope.launch {
+                        runCatching { container.api.getAlbumDetail(config, id) }
+                            .onSuccess { detail = it }
+                    }
+                },
             )
         }
     }
@@ -3379,8 +3422,15 @@ private fun PlaylistDetailScreen(container: SarauAppContainer, config: SarauConf
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun TrackRowItem(track: Track, index: Int, all: List<Track>, container: SarauAppContainer) {
+internal fun TrackRowItem(
+    track: Track,
+    index: Int,
+    all: List<Track>,
+    container: SarauAppContainer,
+    onEditGenres: ((Track) -> Unit)? = null,
+) {
     val colors = LocalSarauColors.current
     val scope = rememberCoroutineScope()
     val config by container.config.collectAsState()
@@ -3394,7 +3444,10 @@ internal fun TrackRowItem(track: Track, index: Int, all: List<Track>, container:
             .fillMaxWidth()
             .clip(RoundedCornerShape(8.dp))
             .background(if (isCurrent) colors.accent.copy(alpha = 0.12f) else colors.bg)
-            .clickable { container.playTracks(all, index) }
+            .combinedClickable(
+                onClick = { container.playTracks(all, index) },
+                onLongClick = if (onEditGenres != null) { { onEditGenres(track) } } else null,
+            )
             .padding(horizontal = 8.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

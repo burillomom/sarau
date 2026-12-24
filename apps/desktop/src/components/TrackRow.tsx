@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { motion } from "motion/react";
-import { Heart, ListEnd, ListPlus, Play } from "lucide-react";
+import { Heart, ListEnd, ListPlus, Play, Tag } from "lucide-react";
 import type { Track } from "../types/protocol";
 import { formatAudioSpec, formatDuration } from "../lib/format";
 import { useSarauStore } from "../store/useSarauStore";
@@ -11,6 +11,7 @@ interface TrackRowProps {
   allTracks: Track[];
   showAlbum?: boolean;
   onStarChanged?: (trackId: string, starred: boolean) => void;
+  onEditGenres?: (track: Track) => void;
 }
 
 export function TrackRow({
@@ -19,6 +20,7 @@ export function TrackRow({
   allTracks,
   showAlbum = true,
   onStarChanged,
+  onEditGenres,
 }: TrackRowProps) {
   const snapshot = useSarauStore((s) => s.snapshot);
   const playTracks = useSarauStore((s) => s.playTracks);
@@ -111,6 +113,20 @@ export function TrackRow({
       </div>
 
       <div className="flex items-center gap-1">
+        {onEditGenres && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onEditGenres(track);
+            }}
+            aria-label={`Editar gêneros de ${track.title}`}
+            title="Editar gêneros"
+            className="btn-press hidden rounded p-1 text-ink-subtle opacity-0 group-hover:opacity-100 hover:bg-surface-elevated hover:text-ink focus-visible:opacity-100 sm:inline-flex"
+          >
+            <Tag className="h-3.5 w-3.5" />
+          </button>
+        )}
         <button
           type="button"
           onClick={(e) => {

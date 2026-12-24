@@ -8,8 +8,15 @@ use url::Url;
 
 use crate::domain::{
     Album, AlbumDetail, AlbumInfo, Artist, ArtistDetail, ArtistInfo, Genre, Lyrics, LyricsLine,
-    Playlist, PlaylistDetail, SearchResults, StarredItems, Track,
+    Playlist, PlaylistDetail, ScanStatus, SearchResults, StarredItems, Track,
 };
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrackFilePath {
+    pub id: String,
+    pub path: String,
+    pub genres: Vec<String>,
+}
 
 const SUBSONIC_API_VERSION: &str = "1.16.1";
 const CLIENT_NAME: &str = "sarau";
@@ -387,6 +394,170 @@ impl OpenSubsonicClient {
         Ok(raw.into())
     }
 
+    async fn navidrome_login_token(&self) -> Result<String, SubsonicError> {
+        #[derive(Deserialize)]
+        struct LoginResp {
+            token: String,
+        }
+        let url = self.base_url.join("auth/login")?;
+        let resp = self
+            .http
+            .post(url)
+            .json(&serde_json::json!({
+                "username": self.username,
+                "password": self.password,
+            }))
+            .send()
+            .await?;
+        if !resp.status().is_success() {
+            return Err(SubsonicError::InvalidPayload(format!(
+                "navidrome login HTTP {}",
+                resp.status()
+            )));
+        }
+        let parsed: LoginResp = resp.json().await?;
+        Ok(parsed.token)
+    }
+
+    pub async fn get_album_file_paths(
+        &self,
+        album_id: &str,
+    ) -> Result<Vec<TrackFilePath>, SubsonicError> {
+        // Navidrome's OpenSubsonic API returns a virtual path; its native REST API returns the real path on disk.
+        if let Ok(token) = self.navidrome_login_token().await {
+            if let Ok(mut url) = self.base_url.join("api/song") {
+                url.query_pairs_mut()
+                    .append_pair("_start", "0")
+                    .append_pair("_end", "500")
+                    .append_pair("album_id", album_id);
+                if let Ok(resp) = self
+                    .http
+                    .get(url)
+                    .header("X-ND-Authorization", format!("Bearer {token}"))
+                    .send()
+                    .await
+                {
+                    if resp.status().is_success() {
+                        if let Ok(songs) = resp.json::<Vec<NavidromeSongRaw>>().await {
+                            let paths: Vec<TrackFilePath> = songs
+                                .into_iter()
+                                .filter_map(|s| {
+                                    let path = s.path.as_deref()?.trim();
+                                    if path.is_empty() {
+                                        return None;
+                                    }
+                                    let genres = collect_genres(s.genres, s.genre.as_deref());
+                                    Some(TrackFilePath {
+                                        id: s.id,
+                                        path: path.to_owned(),
+                                        genres,
+                                    })
+                                })
+                                .collect();
+                            if !paths.is_empty() {
+                                return Ok(paths);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        let resp: AlbumEnvelope = self.get_json("getAlbum", &[("id", album_id)]).await?;
+        let raw = resp
+            .album
+            .ok_or_else(|| SubsonicError::InvalidPayload("missing album object".into()))?;
+        Ok(raw
+            .song
+            .into_iter()
+            .filter_map(|s| {
+                let path = s.path.as_deref()?.trim();
+                if path.is_empty() {
+                    return None;
+                }
+                let genres = collect_genres(s.genres, s.genre.as_deref());
+                Some(TrackFilePath {
+                    id: s.id,
+                    path: path.to_owned(),
+                    genres,
+                })
+            })
+            .collect())
+    }
+
+    pub async fn get_song_file_path(
+        &self,
+        track_id: &str,
+    ) -> Result<Option<TrackFilePath>, SubsonicError> {
+        // Navidrome's OpenSubsonic API returns a virtual path; its native REST API returns the real path on disk.
+        if let Ok(token) = self.navidrome_login_token().await {
+            if let Ok(mut url) = self.base_url.join("api/song") {
+                if let Ok(mut segs) = url.path_segments_mut() {
+                    segs.push(track_id);
+                }
+                if let Ok(resp) = self
+                    .http
+                    .get(url)
+                    .header("X-ND-Authorization", format!("Bearer {token}"))
+                    .send()
+                    .await
+                {
+                    if resp.status().is_success() {
+                        if let Ok(song) = resp.json::<NavidromeSongRaw>().await {
+                            if let Some(path) = song
+                                .path
+                                .as_deref()
+                                .map(str::trim)
+                                .filter(|s| !s.is_empty())
+                                .map(str::to_owned)
+                            {
+                                let genres = collect_genres(song.genres, song.genre.as_deref());
+                                return Ok(Some(TrackFilePath {
+                                    id: song.id,
+                                    path,
+                                    genres,
+                                }));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        let resp: SongEnvelope = self.get_json("getSong", &[("id", track_id)]).await?;
+        let Some(raw) = resp.song else {
+            return Ok(None);
+        };
+        let Some(path) = raw
+            .path
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+        else {
+            return Ok(None);
+        };
+        let genres = collect_genres(raw.genres, raw.genre.as_deref());
+        Ok(Some(TrackFilePath {
+            id: raw.id,
+            path,
+            genres,
+        }))
+    }
+
+    pub async fn start_scan(&self, full: bool) -> Result<ScanStatus, SubsonicError> {
+        let full_str = if full { "true" } else { "false" };
+        let resp: ScanStatusEnvelope = self
+            .get_json("startScan", &[("fullScan", full_str)])
+            .await?;
+        Ok(resp.scan_status.unwrap_or_default().into())
+    }
+
+    pub async fn get_scan_status(&self) -> Result<ScanStatus, SubsonicError> {
+        let resp: ScanStatusEnvelope = self.get_json("getScanStatus", &[]).await?;
+        Ok(resp.scan_status.unwrap_or_default().into())
+    }
+
     pub async fn scrobble(&self, track_id: &str, submission: bool) -> Result<(), SubsonicError> {
         let sub_str = if submission { "true" } else { "false" };
         let _: EmptyPayload = self
@@ -709,6 +880,39 @@ struct SongEnvelope {
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
+struct NavidromeSongRaw {
+    id: String,
+    path: Option<String>,
+    genre: Option<String>,
+    #[serde(default)]
+    genres: Vec<RawNamedGenre>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ScanStatusEnvelope {
+    #[serde(rename = "scanStatus")]
+    scan_status: Option<RawScanStatus>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct RawScanStatus {
+    #[serde(default)]
+    scanning: bool,
+    #[serde(default)]
+    count: Option<u64>,
+}
+
+impl From<RawScanStatus> for ScanStatus {
+    fn from(raw: RawScanStatus) -> Self {
+        Self {
+            scanning: raw.scanning,
+            count: raw.count,
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct RawSong {
     id: String,
     title: String,
@@ -726,12 +930,16 @@ struct RawSong {
     bit_rate: Option<u32>,
     bit_depth: Option<u32>,
     sampling_rate: Option<u32>,
+    path: Option<String>,
     genre: Option<String>,
+    #[serde(default)]
+    genres: Vec<RawNamedGenre>,
     starred: Option<String>,
 }
 
 impl From<RawSong> for Track {
     fn from(raw: RawSong) -> Self {
+        let genres = collect_genres(raw.genres, raw.genre.as_deref());
         Self {
             id: raw.id,
             title: raw.title,
@@ -750,6 +958,7 @@ impl From<RawSong> for Track {
             bit_depth: raw.bit_depth,
             sampling_rate: raw.sampling_rate,
             genre: raw.genre,
+            genres,
             starred: raw.starred.is_some(),
         }
     }

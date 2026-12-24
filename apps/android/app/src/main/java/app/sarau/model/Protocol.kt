@@ -52,6 +52,7 @@ data class Track(
     @SerialName("bit_depth") val bitDepth: Int? = null,
     @SerialName("sampling_rate") val samplingRate: Int? = null,
     val genre: String? = null,
+    val genres: List<String> = emptyList(),
     val starred: Boolean = false,
 )
 
@@ -174,6 +175,79 @@ data class Genre(
     val name: String,
     @SerialName("album_count") val albumCount: Int = 0,
     @SerialName("song_count") val songCount: Int = 0,
+)
+
+@Serializable
+data class GenreTreeNode(
+    val name: String,
+    val parent: String? = null,
+    val depth: Int = 0,
+    @SerialName("album_count") val albumCount: Int = 0,
+    @SerialName("song_count") val songCount: Int = 0,
+    val children: List<GenreTreeNode> = emptyList(),
+)
+
+@Serializable
+data class GenreFlatItem(
+    val name: String,
+    val parent: String? = null,
+    val ancestors: List<String> = emptyList(),
+    val depth: Int = 0,
+    @SerialName("album_count") val albumCount: Int = 0,
+    @SerialName("song_count") val songCount: Int = 0,
+    @SerialName("child_count") val childCount: Int = 0,
+)
+
+@Serializable
+data class GenreHierarchyResponse(
+    @SerialName("tag_editing_enabled") val tagEditingEnabled: Boolean = false,
+    val roots: List<GenreTreeNode> = emptyList(),
+    val flat: List<GenreFlatItem> = emptyList(),
+    @SerialName("parent_map") val parentMap: Map<String, String> = emptyMap(),
+)
+
+@Serializable
+data class EditGenresRequest(
+    val genres: List<String>,
+    @SerialName("expand_ancestors") val expandAncestors: Boolean = true,
+    val mode: String? = null,
+)
+
+@Serializable
+data class SetGenreParentRequest(
+    val genre: String,
+    val parent: String? = null,
+    @SerialName("propagate_to_files") val propagateToFiles: Boolean = false,
+)
+
+@Serializable
+data class RenameGenreRequest(
+    val from: String,
+    val to: String,
+    @SerialName("expand_ancestors") val expandAncestors: Boolean = true,
+)
+
+@Serializable
+data class RemoveGenreRequest(
+    val genre: String,
+    @SerialName("remove_from_files") val removeFromFiles: Boolean = false,
+)
+
+@Serializable
+data class GenreWriteResult(
+    @SerialName("updated_files") val updatedFiles: Int = 0,
+    @SerialName("updated_albums") val updatedAlbums: Int = 0,
+    @SerialName("failed_files") val failedFiles: Int = 0,
+    @SerialName("applied_genres") val appliedGenres: List<String> = emptyList(),
+    @SerialName("leaf_genres") val leafGenres: List<String> = emptyList(),
+    @SerialName("scan_triggered") val scanTriggered: Boolean = false,
+    @SerialName("scan_completed") val scanCompleted: Boolean = false,
+)
+
+@Serializable
+data class GenreMutationResponse(
+    val tree: GenreHierarchyResponse,
+    val result: GenreWriteResult? = null,
 )
 
 @Serializable
@@ -490,6 +564,7 @@ data class HealthResponse(
     @SerialName("auth_required") val authRequired: Boolean = false,
     @SerialName("alexa_enabled") val alexaEnabled: Boolean = false,
     @SerialName("slskd_enabled") val slskdEnabled: Boolean = false,
+    @SerialName("tag_editing_enabled") val tagEditingEnabled: Boolean = false,
 )
 
 @OptIn(ExperimentalSerializationApi::class)

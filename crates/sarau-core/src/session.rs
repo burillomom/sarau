@@ -1169,6 +1169,7 @@ mod tests {
             bit_depth: None,
             sampling_rate: None,
             genre: Some("Rock".into()),
+            genres: Vec::new(),
             starred: false,
         }
     }

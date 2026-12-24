@@ -10,6 +10,7 @@ import {
   Mic2,
   Play,
   Shuffle,
+  Tag,
 } from "lucide-react";
 import type {
   ArtistDetail,
@@ -23,6 +24,7 @@ import { resolveLocale } from "../lib/i18n";
 import { useSarauStore } from "../store/useSarauStore";
 import { AlbumCard, isLosslessFormat } from "../components/AlbumCard";
 import { Artwork } from "../components/Artwork";
+import { GenreEditorModal } from "../components/GenreEditorModal";
 import { StateNotice } from "../components/StateNotice";
 
 type AlbumSort = "newest" | "oldest" | "title";
@@ -166,6 +168,8 @@ export function ArtistDetailView({ id }: { id: string }) {
   const [albumSort, setAlbumSort] = useState<AlbumSort>("newest");
   const [starred, setStarred] = useState(false);
   const [mixing, setMixing] = useState(false);
+  const [genreEditorOpen, setGenreEditorOpen] = useState(false);
+  const [genreNotice, setGenreNotice] = useState<string | null>(null);
 
   const lang = resolveLocale(config.locale);
 
@@ -348,7 +352,24 @@ export function ArtistDetailView({ id }: { id: string }) {
             >
               <Heart className={`h-4 w-4 ${starred ? "fill-current" : ""}`} />
             </button>
+            <button
+              type="button"
+              onClick={() => setGenreEditorOpen(true)}
+              className="btn-press inline-flex items-center gap-2 rounded-full bg-surface-elevated px-4 py-2.5 text-sm font-medium text-ink-muted hover:bg-surface-hover hover:text-ink"
+            >
+              <Tag className="h-4 w-4" />
+              <span>Editar gêneros</span>
+            </button>
           </div>
+          {genreNotice && (
+            <button
+              type="button"
+              onClick={() => setGenreNotice(null)}
+              className="mt-2 inline-block rounded-full bg-emerald-500/12 px-3 py-1 text-xs text-emerald-300"
+            >
+              {genreNotice}
+            </button>
+          )}
         </div>
       </header>
 
@@ -565,6 +586,19 @@ export function ArtistDetailView({ id }: { id: string }) {
           )}
         </section>
       )}
+
+      <GenreEditorModal
+        target={
+          genreEditorOpen
+            ? { kind: "artist", artist: detail.artist, albumCount: detail.albums.length }
+            : null
+        }
+        onClose={() => setGenreEditorOpen(false)}
+        onSaved={(res) => {
+          setGenreEditorOpen(false);
+          setGenreNotice(`${res.updated_files} faixas em ${res.updated_albums} álbuns atualizadas`);
+        }}
+      />
     </div>
   );
 }

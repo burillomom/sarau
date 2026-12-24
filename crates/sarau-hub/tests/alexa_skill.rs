@@ -26,6 +26,7 @@ fn track(id: &str, title: &str) -> Track {
         bit_depth: None,
         sampling_rate: None,
         genre: None,
+        genres: Vec::new(),
         starred: false,
     }
 }
@@ -50,6 +51,7 @@ async fn alexa_skill_lifecycle_returns_signed_live_stream_and_controls() {
         alexa_cookie: None,
         slskd_url: None,
         slskd_api_key: None,
+        music_dir: None,
     };
     let store = SessionStore::in_memory().unwrap();
     let subsonic = OpenSubsonicClient::new(&config.navidrome_url, "test", "test").unwrap();

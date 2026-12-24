@@ -40,6 +40,7 @@ export interface Track {
   bit_depth?: number | null;
   sampling_rate?: number | null;
   genre?: string | null;
+  genres?: string[];
   starred: boolean;
 }
 
@@ -174,6 +175,53 @@ export interface Genre {
   name: string;
   album_count: number;
   song_count: number;
+}
+
+export interface GenreTreeNode {
+  name: string;
+  parent: string | null;
+  depth: number;
+  album_count: number;
+  song_count: number;
+  children: GenreTreeNode[];
+}
+
+export interface GenreFlatItem {
+  name: string;
+  parent: string | null;
+  ancestors: string[];
+  depth: number;
+  album_count: number;
+  song_count: number;
+  child_count: number;
+}
+
+export interface GenreHierarchyResponse {
+  tag_editing_enabled: boolean;
+  roots: GenreTreeNode[];
+  flat: GenreFlatItem[];
+  parent_map: Record<string, string>;
+}
+
+export interface EditGenresRequest {
+  genres: string[];
+  expand_ancestors: boolean;
+  mode?: "replace" | "add";
+}
+
+export interface GenreWriteResult {
+  updated_files: number;
+  updated_albums: number;
+  failed_files: number;
+  applied_genres: string[];
+  leaf_genres: string[];
+  scan_triggered: boolean;
+  scan_completed: boolean;
+}
+
+export interface GenreMutationResponse {
+  tree: GenreHierarchyResponse;
+  result: GenreWriteResult | null;
 }
 
 export interface MixPlaylist {
@@ -484,4 +532,5 @@ export interface HealthResponse {
   auth_required: boolean;
   alexa_enabled?: boolean;
   slskd_enabled?: boolean;
+  tag_editing_enabled?: boolean;
 }

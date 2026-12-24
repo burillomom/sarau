@@ -6,6 +6,7 @@ pub mod alexa_stream;
 pub mod artist_meta;
 pub mod config;
 pub mod coordinator;
+pub mod genres;
 pub mod listenbrainz;
 pub mod lyrics_index;
 pub mod party;
@@ -24,6 +25,7 @@ use crate::alexa_auth::AlexaAuthManager;
 use crate::alexa_remote::AlexaRemoteConfig;
 use crate::config::HubConfig;
 use crate::coordinator::SessionCoordinator;
+use crate::genres::GenreService;
 use crate::listenbrainz::ListenBrainzService;
 use crate::lyrics_index::LyricsIndexer;
 use crate::party::PartyManager;
@@ -43,6 +45,7 @@ pub struct AppState {
     pub listenbrainz: Arc<ListenBrainzService>,
     pub lyrics_indexer: Arc<LyricsIndexer>,
     pub slskd: Arc<SlskdManager>,
+    pub genres: Arc<GenreService>,
     pub auth_token: Option<String>,
     pub web_dir: Option<std::path::PathBuf>,
 }
@@ -84,6 +87,11 @@ pub fn build_app_state(
         subsonic.clone(),
     ));
     slskd.resume_processing_jobs();
+    let genres = Arc::new(GenreService::new(
+        config.music_dir.clone(),
+        config.data_dir.clone(),
+        store.clone(),
+    ));
 
     Ok(AppState {
         coordinator,
@@ -96,6 +104,7 @@ pub fn build_app_state(
         listenbrainz,
         lyrics_indexer,
         slskd,
+        genres,
         auth_token: config.auth_token.clone(),
         web_dir: config.web_dir.clone(),
     })
