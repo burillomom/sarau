@@ -19,8 +19,8 @@ import {
 import type { Lyrics } from "../types/protocol";
 import { getLyrics } from "../lib/api";
 import { formatAudioSpec, formatDuration } from "../lib/format";
-import { resolveLocale, useStrings } from "../lib/i18n";
-import { formatConditionLabel, useLiveClock } from "../lib/moment";
+import { useStrings } from "../lib/i18n";
+import { useLiveClock } from "../lib/moment";
 import { useSarauStore } from "../store/useSarauStore";
 import { Artwork } from "./Artwork";
 import { AudioVisualizerCanvas, type VisualizerStyle } from "./AudioVisualizerCanvas";
@@ -50,7 +50,6 @@ export function NowPlayingOverlay() {
   const [tab, setTab] = useState<"cover" | "visualizer" | "lyrics">("cover");
   const [visStyle, setVisStyle] = useState<VisualizerStyle>("aurora");
   const clock = useLiveClock();
-  const locale = resolveLocale(config.locale);
   const [lyrics, setLyrics] = useState<Lyrics | null>(null);
   const [lyricsLoading, setLyricsLoading] = useState(false);
   const [lyricsTrackId, setLyricsTrackId] = useState<string | null>(null);
@@ -116,10 +115,10 @@ export function NowPlayingOverlay() {
     <AnimatePresence>
       {open && track && (
         <motion.div
-          initial={{ opacity: 0, y: 20, scale: 0.985 }}
+          initial={{ opacity: 0, y: 18, scale: 0.99 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
-          exit={{ opacity: 0, y: 12, scale: 0.99 }}
-          transition={{ type: "spring", duration: 0.38, bounce: 0 }}
+          exit={{ opacity: 0, y: 10, scale: 0.99 }}
+          transition={{ type: "spring", duration: 0.36, bounce: 0 }}
           className="ambient-overlay fixed inset-0 z-50 flex flex-col justify-between px-6 py-6 md:px-12 md:py-8"
         >
           {tab === "visualizer" && (
@@ -128,22 +127,23 @@ export function NowPlayingOverlay() {
             </div>
           )}
 
+          {/* Top console bar */}
           <div className="relative z-10 mx-auto flex w-full max-w-6xl items-center justify-between gap-3">
             <button
               type="button"
               onClick={() => setOpen(false)}
               aria-label="Minimizar player"
-              className="btn-press flex items-center gap-2 rounded-full bg-surface/70 px-3 py-1.5 text-sm text-ink-muted hover:bg-surface-hover hover:text-ink"
+              className="btn-press flex items-center gap-1.5 rounded-md border border-border-subtle bg-surface px-3 py-1.5 text-sm text-ink-muted hover:bg-surface-hover hover:text-ink"
             >
               <ChevronDown className="h-4 w-4" />
-              <span className="hidden sm:inline">{t.back}</span>
+              <span className="hidden whitespace-nowrap sm:inline">{t.back}</span>
             </button>
 
             <LayoutGroup id="np-tabs">
               <div
-                className="flex items-center gap-1 rounded-full bg-surface/70 p-1"
+                className="flex items-center gap-1 rounded-lg border border-border-subtle bg-surface p-1"
                 role="tablist"
-                aria-label="Visualização do player"
+                aria-label="Visualização da sala de escuta"
               >
                 {(
                   [
@@ -160,18 +160,18 @@ export function NowPlayingOverlay() {
                       role="tab"
                       aria-selected={active}
                       onClick={() => setTab(id)}
-                      className={`btn-press relative flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium ${
+                      className={`btn-press relative flex items-center gap-1.5 rounded-[5px] px-3 py-1 text-xs font-medium ${
                         active ? "text-accent-ink" : "text-ink-muted hover:text-ink"
                       }`}
                     >
                       {active && (
                         <motion.span
                           layoutId="np-tab-pill"
-                          transition={{ type: "spring", stiffness: 500, damping: 36 }}
-                          className="pointer-events-none absolute inset-0 rounded-full bg-accent"
+                          transition={{ type: "spring", stiffness: 520, damping: 36 }}
+                          className="pointer-events-none absolute inset-0 rounded-[5px] bg-accent"
                         />
                       )}
-                      <span className="relative z-10 flex items-center gap-1.5">
+                      <span className="relative z-10 flex items-center gap-1.5 whitespace-nowrap">
                         <Icon className="h-3.5 w-3.5" />
                         <span>{label}</span>
                       </span>
@@ -183,15 +183,17 @@ export function NowPlayingOverlay() {
 
             <div className="flex items-center gap-2">
               {tab === "visualizer" && (
-                <div className="hidden items-center gap-1.5 rounded-full bg-surface/65 px-3 py-1.5 font-mono text-xs text-ink-muted backdrop-blur md:flex">
-                  <span className="text-ink">{clock.timeText}</span>
+                <div className="hidden items-center gap-2.5 rounded-md border border-border-subtle bg-surface px-3 py-1.5 text-xs tabular-nums text-ink-muted md:flex">
+                  <span className="font-semibold text-ink">{clock.timeText}</span>
                   {weather?.current && (
                     <>
-                      <span className="opacity-50">·</span>
-                      <span>
-                        {Math.round(weather.current.temperature_c)}°C{" "}
-                        {formatConditionLabel(weather.current.condition, locale)}
+                      <span className="sarau-datum-sep" aria-hidden="true" />
+                      <span className="text-ink">
+                        {Math.round(weather.current.temperature_c)}°
                       </span>
+                      {weather.location?.name && (
+                        <span className="text-ink-muted">{weather.location.name}</span>
+                      )}
                     </>
                   )}
                 </div>
@@ -199,10 +201,10 @@ export function NowPlayingOverlay() {
               <button
                 type="button"
                 onClick={() => setDevicePickerOpen(true)}
-                className="btn-press flex items-center gap-2 rounded-full bg-surface/70 px-3.5 py-1.5 text-sm text-ink hover:bg-surface-hover"
+                className="btn-press flex items-center gap-2 rounded-md border border-border-subtle bg-surface px-3 py-1.5 text-sm text-ink hover:bg-surface-hover"
               >
                 <MonitorSpeaker className="h-4 w-4 text-accent" />
-                <span className="hidden max-w-36 truncate sm:inline">
+                <span className="hidden max-w-36 truncate whitespace-nowrap sm:inline">
                   {activeDevice?.name ?? t.connectedDevices}
                 </span>
               </button>
@@ -223,7 +225,7 @@ export function NowPlayingOverlay() {
                   animate={{ scale: isPlaying ? 1 : 0.94 }}
                   transition={{ type: "spring", stiffness: 300, damping: 26 }}
                   className={`aspect-square w-full max-w-xs overflow-hidden bg-surface-elevated transition-[border-radius] duration-500 ${
-                    visStyle === "vinyl" ? "rounded-full" : "rounded-2xl"
+                    visStyle === "vinyl" ? "rounded-full" : "rounded-lg"
                   }`}
                   style={{ boxShadow: "var(--shadow-cover)" }}
                 >
@@ -238,28 +240,35 @@ export function NowPlayingOverlay() {
                       coverId={track.cover_art_id}
                       alt={track.album}
                       size={800}
+                      priority
                       className="h-full w-full"
                     />
                   </motion.div>
                 </motion.div>
 
                 <div className="flex max-w-lg flex-col items-center text-center">
-                  <h1 className="text-2xl font-semibold tracking-tight text-ink md:text-3xl">
+                  <h1 className="text-2xl font-bold tracking-tight text-ink md:text-3xl">
                     {track.title}
                   </h1>
-                  <p className="mt-1 text-base text-ink-muted">
-                    {track.artist}
-                    {track.album ? ` · ${track.album}` : ""}
-                  </p>
+                  <div className="mt-1.5 flex flex-wrap items-center justify-center gap-2 text-sm text-ink-muted">
+                    <span className="font-medium text-ink">{track.artist}</span>
+                    {track.album && (
+                      <>
+                        <span className="sarau-datum-sep" aria-hidden="true" />
+                        <span>{track.album}</span>
+                      </>
+                    )}
+                  </div>
                   {audioSpec && (
-                    <span className="mt-2 rounded bg-surface-elevated/80 px-2 py-0.5 font-mono text-xs text-ink-subtle">
-                      {audioSpec}
+                    <span className="mt-2.5 inline-flex items-center gap-1.5 rounded-[4px] border border-border-subtle bg-surface px-2 py-0.5 text-xs tabular-nums text-ink-muted">
+                      <span className="sarau-square-dot" aria-hidden="true" />
+                      <span>{audioSpec}</span>
                     </span>
                   )}
                 </div>
 
                 <LayoutGroup id="np-vis">
-                  <div className="flex items-center gap-1.5 rounded-full bg-surface/70 p-1 backdrop-blur">
+                  <div className="flex items-center gap-1 rounded-lg border border-border-subtle bg-surface p-1">
                     {(
                       [
                         ["aurora", t.visAurora],
@@ -273,18 +282,18 @@ export function NowPlayingOverlay() {
                           key={id}
                           type="button"
                           onClick={() => setVisStyle(id)}
-                          className={`btn-press relative rounded-full px-3 py-1 text-xs font-medium ${
+                          className={`btn-press relative rounded-[5px] px-3 py-1 text-xs font-medium ${
                             active ? "text-accent-ink" : "text-ink-muted hover:text-ink"
                           }`}
                         >
                           {active && (
                             <motion.span
                               layoutId="np-vis-pill"
-                              transition={{ type: "spring", stiffness: 500, damping: 36 }}
-                              className="pointer-events-none absolute inset-0 rounded-full bg-accent"
+                              transition={{ type: "spring", stiffness: 520, damping: 36 }}
+                              className="pointer-events-none absolute inset-0 rounded-[5px] bg-accent"
                             />
                           )}
-                          <span className="relative z-10">{label}</span>
+                          <span className="relative z-10 whitespace-nowrap">{label}</span>
                         </button>
                       );
                     })}
@@ -298,58 +307,74 @@ export function NowPlayingOverlay() {
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -4 }}
                 transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-                className="mx-auto flex w-full max-w-4xl flex-1 flex-col items-center justify-center gap-8 py-6"
+                className="mx-auto grid w-full max-w-5xl flex-1 grid-cols-1 items-center gap-8 py-6 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]"
               >
-                <motion.div
-                  animate={{ scale: isPlaying ? 1 : 0.94 }}
-                  transition={{ type: "spring", stiffness: 300, damping: 26 }}
-                  className="aspect-square w-full max-w-sm overflow-hidden rounded-2xl bg-surface-elevated"
-                  style={{ boxShadow: "var(--shadow-cover)" }}
-                >
+                <div className="flex justify-center md:justify-end">
                   <motion.div
-                    key={track.id}
-                    initial={{ opacity: 0, scale: 0.96 }}
-                    animate={{ opacity: 1, scale: 1 }}
-                    transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
-                    className="h-full w-full"
+                    animate={{ scale: isPlaying ? 1 : 0.95 }}
+                    transition={{ type: "spring", stiffness: 300, damping: 26 }}
+                    className="aspect-square w-full max-w-[360px] overflow-hidden rounded-lg bg-surface-elevated"
+                    style={{ boxShadow: "var(--shadow-cover)" }}
                   >
-                    <Artwork
-                      coverId={track.cover_art_id}
-                      alt={track.album}
-                      size={800}
+                    <motion.div
+                      key={track.id}
+                      initial={{ opacity: 0, scale: 0.97 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
                       className="h-full w-full"
-                    />
+                    >
+                      <Artwork
+                        coverId={track.cover_art_id}
+                        alt={track.album}
+                        size={800}
+                        priority
+                        className="h-full w-full"
+                      />
+                    </motion.div>
                   </motion.div>
-                </motion.div>
+                </div>
 
-                <div className="flex max-w-lg flex-col items-center text-center">
-                  <h1 className="text-2xl font-semibold tracking-tight text-ink md:text-3xl">
+                <div className="flex min-w-0 flex-col items-start gap-2.5 text-left">
+                  <div className="flex items-center gap-2 text-xs text-ink-subtle">
+                    <span className="sarau-square-dot" aria-hidden="true" />
+                    <span>Na vitrola</span>
+                  </div>
+                  <h1 className="text-3xl font-bold tracking-tight text-ink md:text-4xl">
                     {track.title}
                   </h1>
-                  <button
-                    type="button"
-                    disabled={!track.artist_id}
-                    onClick={() => {
-                      if (track.artist_id) navigate({ name: "artist", id: track.artist_id });
-                    }}
-                    className="mt-1.5 max-w-full truncate text-base text-ink-muted enabled:hover:text-ink enabled:hover:underline disabled:cursor-default"
-                  >
-                    {track.artist}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={!track.album_id}
-                    onClick={() => {
-                      if (track.album_id) navigate({ name: "album", id: track.album_id });
-                    }}
-                    className="mt-0.5 max-w-full truncate text-sm text-ink-subtle enabled:hover:text-ink enabled:hover:underline disabled:cursor-default"
-                  >
-                    {track.album}
-                  </button>
+                  <div className="flex flex-col items-start gap-1">
+                    <button
+                      type="button"
+                      disabled={!track.artist_id}
+                      onClick={() => {
+                        if (track.artist_id) {
+                          setOpen(false);
+                          navigate({ name: "artist", id: track.artist_id });
+                        }
+                      }}
+                      className="max-w-full truncate text-lg font-medium text-ink-muted enabled:hover:text-ink enabled:hover:underline disabled:cursor-default"
+                    >
+                      {track.artist}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!track.album_id}
+                      onClick={() => {
+                        if (track.album_id) {
+                          setOpen(false);
+                          navigate({ name: "album", id: track.album_id });
+                        }
+                      }}
+                      className="max-w-full truncate text-sm text-ink-subtle enabled:hover:text-ink enabled:hover:underline disabled:cursor-default"
+                    >
+                      {track.album}
+                    </button>
+                  </div>
                   {audioSpec && (
-                    <span className="mt-2 rounded bg-surface-elevated px-2 py-0.5 font-mono text-xs text-ink-subtle">
-                      {audioSpec}
-                    </span>
+                    <div className="mt-2 inline-flex items-center gap-2 rounded-[4px] border border-border bg-surface px-2.5 py-1 text-xs tabular-nums text-ink-muted">
+                      <span className="sarau-square-dot" aria-hidden="true" />
+                      <span>{audioSpec}</span>
+                    </div>
                   )}
                 </div>
               </motion.div>
@@ -362,30 +387,31 @@ export function NowPlayingOverlay() {
                 transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
                 className="mx-auto grid min-h-0 w-full max-w-6xl flex-1 grid-cols-1 items-center gap-8 py-6 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)]"
               >
-                {/* Desktop keeps artwork visible beside synced lyrics */}
-                <div className="hidden flex-col items-center gap-5 lg:flex">
+                <div className="hidden flex-col items-start gap-5 lg:flex">
                   <motion.div
-                    animate={{ scale: isPlaying ? 1 : 0.94 }}
+                    animate={{ scale: isPlaying ? 1 : 0.95 }}
                     transition={{ type: "spring", stiffness: 300, damping: 26 }}
-                    className="aspect-square w-full max-w-xs overflow-hidden rounded-2xl bg-surface-elevated"
+                    className="aspect-square w-full max-w-xs overflow-hidden rounded-lg bg-surface-elevated"
                     style={{ boxShadow: "var(--shadow-cover)" }}
                   >
                     <Artwork
                       coverId={track.cover_art_id}
                       alt={track.album}
                       size={600}
+                      priority
                       className="h-full w-full"
                     />
                   </motion.div>
-                  <div className="flex max-w-xs flex-col items-center text-center">
-                    <h1 className="text-xl font-semibold tracking-tight text-ink">
-                      {track.title}
-                    </h1>
+                  <div className="flex max-w-xs flex-col items-start text-left">
+                    <h1 className="text-xl font-bold tracking-tight text-ink">{track.title}</h1>
                     <button
                       type="button"
                       disabled={!track.artist_id}
                       onClick={() => {
-                        if (track.artist_id) navigate({ name: "artist", id: track.artist_id });
+                        if (track.artist_id) {
+                          setOpen(false);
+                          navigate({ name: "artist", id: track.artist_id });
+                        }
                       }}
                       className="mt-1 max-w-full truncate text-sm text-ink-muted enabled:hover:text-ink enabled:hover:underline disabled:cursor-default"
                     >
@@ -395,14 +421,17 @@ export function NowPlayingOverlay() {
                       type="button"
                       disabled={!track.album_id}
                       onClick={() => {
-                        if (track.album_id) navigate({ name: "album", id: track.album_id });
+                        if (track.album_id) {
+                          setOpen(false);
+                          navigate({ name: "album", id: track.album_id });
+                        }
                       }}
                       className="mt-0.5 max-w-full truncate text-xs text-ink-subtle enabled:hover:text-ink enabled:hover:underline disabled:cursor-default"
                     >
                       {track.album}
                     </button>
                     {audioSpec && (
-                      <span className="mt-2 rounded bg-surface-elevated px-2 py-0.5 font-mono text-[11px] text-ink-subtle">
+                      <span className="mt-2 rounded-[4px] border border-border-subtle bg-surface px-2 py-0.5 text-[11px] tabular-nums text-ink-subtle">
                         {audioSpec}
                       </span>
                     )}
@@ -411,14 +440,15 @@ export function NowPlayingOverlay() {
 
                 <div className="flex h-full min-h-0 w-full flex-col items-center overflow-hidden">
                   <div className="mb-2 flex shrink-0 flex-col items-center text-center lg:hidden">
-                    <h1 className="text-xl font-semibold tracking-tight text-ink">
-                      {track.title}
-                    </h1>
+                    <h1 className="text-xl font-bold tracking-tight text-ink">{track.title}</h1>
                     <button
                       type="button"
                       disabled={!track.artist_id}
                       onClick={() => {
-                        if (track.artist_id) navigate({ name: "artist", id: track.artist_id });
+                        if (track.artist_id) {
+                          setOpen(false);
+                          navigate({ name: "artist", id: track.artist_id });
+                        }
                       }}
                       className="mt-0.5 max-w-full truncate text-sm text-ink-muted enabled:hover:text-ink enabled:hover:underline disabled:cursor-default"
                     >
@@ -428,7 +458,7 @@ export function NowPlayingOverlay() {
 
                   <div className="flex w-full flex-1 flex-col items-center overflow-y-auto px-4 py-6 text-center lg:items-start lg:text-left">
                     {lyricsLoading ? (
-                      <p className="my-auto text-sm text-ink-muted">Carregando letra...</p>
+                      <p className="my-auto text-sm text-ink-muted">Carregando letra…</p>
                     ) : !lyrics || lyrics.lines.length === 0 ? (
                       <p className="my-auto max-w-sm text-sm text-ink-muted">
                         Nenhuma letra encontrada no Navidrome para esta faixa.
@@ -455,11 +485,11 @@ export function NowPlayingOverlay() {
                                 }
                                 type="button"
                                 onClick={() => seekTo(targetMs)}
-                                className={`rounded-lg px-2 py-1 text-center text-xl leading-relaxed font-medium transition-opacity duration-200 md:text-2xl lg:text-left ${
+                                className={`rounded-md px-2 py-1 text-center text-xl leading-relaxed font-medium transition-opacity duration-200 md:text-2xl lg:text-left ${
                                   isActive
                                     ? "text-accent-strong opacity-100"
                                     : isPast
-                                      ? "text-ink-muted opacity-50 hover:opacity-90"
+                                      ? "text-ink-muted opacity-45 hover:opacity-90"
                                       : "text-ink opacity-70 hover:opacity-100"
                                 }`}
                               >
@@ -488,7 +518,8 @@ export function NowPlayingOverlay() {
             )}
           </AnimatePresence>
 
-          <div className="mx-auto flex w-full max-w-2xl shrink-0 flex-col gap-5 pb-2">
+          {/* Bottom transport console */}
+          <div className="relative z-10 mx-auto flex w-full max-w-2xl shrink-0 flex-col gap-5 pb-2">
             <div className="flex flex-col gap-1">
               <ScrubSlider
                 value={displayedPosMs}
@@ -500,19 +531,21 @@ export function NowPlayingOverlay() {
                   seekTo(val);
                 }}
               />
-              <div className="flex items-center justify-between font-mono text-xs tabular-nums text-ink-muted">
+              <div className="flex items-center justify-between text-xs tabular-nums text-ink-muted">
                 <span>{formatDuration(displayedPosMs)}</span>
                 <span>{formatDuration(durationMs)}</span>
               </div>
             </div>
 
-            <div className="flex items-center justify-center gap-6">
+            <div className="flex items-center justify-center gap-5">
               <button
                 type="button"
                 onClick={toggleShuffle}
                 aria-label="Ordem aleatória"
-                className={`btn-press rounded-full p-2 ${
-                  snapshot?.shuffle ? "text-accent" : "text-ink-muted hover:text-ink"
+                className={`btn-press rounded-md p-2 ${
+                  snapshot?.shuffle
+                    ? "bg-accent-soft text-accent-strong"
+                    : "text-ink-muted hover:bg-surface-hover hover:text-ink"
                 }`}
               >
                 <Shuffle className="h-5 w-5" />
@@ -522,7 +555,7 @@ export function NowPlayingOverlay() {
                 type="button"
                 onClick={previousTrack}
                 aria-label="Faixa anterior"
-                className="btn-press rounded-full p-2 text-ink hover:bg-surface-hover"
+                className="btn-press rounded-md p-2 text-ink hover:bg-surface-hover"
               >
                 <SkipBack className="h-6 w-6 fill-current" />
               </button>
@@ -531,9 +564,7 @@ export function NowPlayingOverlay() {
                 type="button"
                 onClick={togglePlayPause}
                 aria-label={isPlaying ? "Pausar" : "Tocar"}
-                className={`btn-press flex h-14 w-14 items-center justify-center bg-accent text-accent-ink transition-[border-radius,transform,background-color] duration-250 hover:bg-accent-strong ${
-                  isPlaying ? "rounded-2xl" : "rounded-full"
-                }`}
+                className="btn-press flex h-13 w-16 items-center justify-center rounded-lg bg-accent text-accent-ink hover:bg-accent-strong"
               >
                 <AnimatePresence mode="wait" initial={false}>
                   {isPlaying ? (
@@ -566,7 +597,7 @@ export function NowPlayingOverlay() {
                 type="button"
                 onClick={nextTrack}
                 aria-label="Próxima faixa"
-                className="btn-press rounded-full p-2 text-ink hover:bg-surface-hover"
+                className="btn-press rounded-md p-2 text-ink hover:bg-surface-hover"
               >
                 <SkipForward className="h-6 w-6 fill-current" />
               </button>
@@ -575,8 +606,10 @@ export function NowPlayingOverlay() {
                 type="button"
                 onClick={cycleRepeat}
                 aria-label="Modo de repetição"
-                className={`btn-press rounded-full p-2 ${
-                  snapshot?.repeat !== "off" ? "text-accent" : "text-ink-muted hover:text-ink"
+                className={`btn-press rounded-md p-2 ${
+                  snapshot?.repeat !== "off"
+                    ? "bg-accent-soft text-accent-strong"
+                    : "text-ink-muted hover:bg-surface-hover hover:text-ink"
                 }`}
               >
                 {snapshot?.repeat === "one" ? (
@@ -587,33 +620,33 @@ export function NowPlayingOverlay() {
               </button>
             </div>
 
-            <div className="flex items-center justify-center gap-3">
+            <div className="flex items-center justify-center gap-2.5">
               <button
                 type="button"
                 onClick={toggleRadio}
                 aria-label="Rádio infinita"
-                className={`btn-press flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium ${
+                className={`btn-press flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium ${
                   snapshot?.radio_enabled
-                    ? "bg-accent-soft text-accent-strong"
-                    : "text-ink-muted hover:bg-surface-hover hover:text-ink"
+                    ? "border-accent-border bg-accent-soft text-accent-strong"
+                    : "border-border-subtle bg-surface text-ink-muted hover:bg-surface-hover hover:text-ink"
                 }`}
               >
                 <Radio className="h-3.5 w-3.5" />
-                <span>Rádio infinita</span>
+                <span className="whitespace-nowrap">Rádio infinita</span>
               </button>
               <SleepTimerButton />
               <button
                 type="button"
                 onClick={() => setPartyOpen(true)}
                 aria-label="Modo Festa"
-                className={`btn-press flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium ${
+                className={`btn-press flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium ${
                   partyStatus?.active
-                    ? "bg-accent-soft text-accent-strong"
-                    : "text-ink-muted hover:bg-surface-hover hover:text-ink"
+                    ? "border-accent-border bg-accent-soft text-accent-strong"
+                    : "border-border-subtle bg-surface text-ink-muted hover:bg-surface-hover hover:text-ink"
                 }`}
               >
                 <PartyPopper className="h-3.5 w-3.5" />
-                <span>Festa</span>
+                <span className="whitespace-nowrap">Festa</span>
               </button>
             </div>
           </div>

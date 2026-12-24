@@ -57,7 +57,7 @@ export function FavoritesView() {
           <button
             type="button"
             onClick={() => playTracks(starred.tracks, 0)}
-            className="btn-press inline-flex items-center gap-2 rounded-full bg-accent px-5 py-2 text-sm font-semibold text-accent-ink hover:bg-accent-strong"
+            className="btn-press inline-flex items-center gap-2 rounded-[6px] bg-accent px-5 py-2 text-sm font-semibold whitespace-nowrap text-accent-ink hover:bg-accent-strong"
           >
             <Play className="h-4 w-4 fill-current" />
             <span>Tocar faixas</span>

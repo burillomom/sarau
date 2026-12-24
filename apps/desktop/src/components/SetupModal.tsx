@@ -549,9 +549,9 @@ export function SetupModal() {
                           }
                           className="rounded-lg border border-border bg-surface px-2.5 py-1.5 text-xs text-ink"
                         >
-                          <option value="top-center">Topo · Centro</option>
-                          <option value="top-left">Topo · Esquerda</option>
-                          <option value="top-right">Topo · Direita</option>
+                          <option value="top-center">Topo (centro)</option>
+                          <option value="top-left">Topo (esquerda)</option>
+                          <option value="top-right">Topo (direita)</option>
                           <option value="off">Desativada</option>
                         </select>
                       </label>

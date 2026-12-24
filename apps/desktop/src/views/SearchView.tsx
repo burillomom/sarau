@@ -222,27 +222,27 @@ export function SearchView({ initialQuery = "" }: { initialQuery?: string }) {
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Artistas, álbuns, faixas ou trechos de letra..."
-              className="w-full rounded-xl border border-border bg-surface py-3 pr-4 pl-10 text-sm text-ink placeholder:text-ink-subtle"
+              placeholder="Artistas, álbuns, faixas ou trechos de letra…"
+              className="w-full rounded-[6px] border border-border bg-surface py-3 pr-4 pl-10 text-sm text-ink placeholder:text-ink-subtle"
             />
           </div>
 
           <div className="flex items-center gap-2">
-            <span className="rounded-full border border-border-subtle bg-surface px-3 py-1 font-mono text-[11px] text-ink-subtle">
+            <span className="rounded-[4px] border border-border-subtle bg-surface px-3 py-1 text-[11px] tabular-nums text-ink-subtle">
               {indexStatus?.running
-                ? `Indexando ${indexStatus.processed_albums}/${indexStatus.total_albums || "…"} · ${indexedCount} letras`
+                ? `Indexando ${indexStatus.processed_albums}/${indexStatus.total_albums || "…"} (${indexedCount} letras)`
                 : `${indexedCount} letras indexadas`}
             </span>
             <button
               type="button"
               onClick={handleStartIndex}
               disabled={indexStatus?.running}
-              className="btn-press inline-flex items-center gap-1.5 rounded-full border border-border bg-surface px-3 py-1 text-xs font-medium text-ink hover:bg-surface-hover disabled:opacity-50"
+              className="btn-press inline-flex items-center gap-1.5 rounded-[6px] border border-border bg-surface px-3 py-1 text-xs font-medium whitespace-nowrap text-ink hover:bg-surface-hover disabled:opacity-50"
             >
               <RefreshCw
                 className={`h-3.5 w-3.5 text-accent ${indexStatus?.running ? "animate-spin" : ""}`}
               />
-              <span>{indexStatus?.running ? "Indexando..." : "Indexar letras"}</span>
+              <span>{indexStatus?.running ? "Indexando…" : "Indexar letras"}</span>
             </button>
           </div>
         </div>
@@ -274,7 +274,7 @@ export function SearchView({ initialQuery = "" }: { initialQuery?: string }) {
                       key={artist.id}
                       type="button"
                       onClick={() => navigate({ name: "artist", id: artist.id })}
-                      className="btn-press rounded-full border border-border bg-surface px-4 py-1.5 text-sm font-medium text-ink hover:bg-surface-hover"
+                      className="btn-press rounded-[6px] border border-border bg-surface px-3.5 py-1.5 text-sm font-medium text-ink hover:border-accent-border hover:bg-surface-hover"
                     >
                       {artist.name}
                     </button>

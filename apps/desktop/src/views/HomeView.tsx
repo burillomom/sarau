@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { motion } from "motion/react";
 import {
+  ArrowUpRight,
   Cloud,
   CloudDrizzle,
   CloudFog,
@@ -12,32 +13,38 @@ import {
   Moon,
   Play,
   RefreshCw,
-  Shuffle,
   Sun,
 } from "lucide-react";
-import type { Artist, HomeShelf } from "../types/protocol";
-import { getAlbums, getHome, getMix, type MixOptions } from "../lib/api";
+import type { Album, Artist, HomeShelf } from "../types/protocol";
+import { getAlbumDetail, getAlbums, getHome, getMix, type MixOptions } from "../lib/api";
 import { resolveLocale, useStrings } from "../lib/i18n";
 import { formatShortDate, useLiveClock } from "../lib/moment";
 import { useSarauStore } from "../store/useSarauStore";
-import { AlbumCard } from "../components/AlbumCard";
+import { AlbumCard, isLosslessFormat } from "../components/AlbumCard";
 import { Artwork } from "../components/Artwork";
 import { StateNotice } from "../components/StateNotice";
 
 function Shelf({
   title,
+  count,
   albums,
   action,
 }: {
   title: string;
-  albums: HomeShelf["recent"];
+  count?: number;
+  albums: Album[];
   action?: React.ReactNode;
 }) {
   if (albums.length === 0) return null;
   return (
-    <section className="flex flex-col gap-4">
+    <section className="flex flex-col gap-4 border-t border-border-subtle pt-7">
       <div className="flex items-center justify-between gap-3">
-        <h2 className="text-lg font-semibold tracking-tight text-ink">{title}</h2>
+        <div className="flex items-baseline gap-2.5">
+          <h2 className="text-xl font-bold tracking-tight text-ink">{title}</h2>
+          {typeof count === "number" && count > 0 && (
+            <span className="text-xs tabular-nums text-ink-subtle">{count}</span>
+          )}
+        </div>
         {action}
       </div>
       <div className="album-grid">
@@ -107,6 +114,7 @@ export function HomeView() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [leadPlaying, setLeadPlaying] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -149,8 +157,24 @@ export function HomeView() {
     }
   };
 
+  const playAlbumDirect = async (album: Album) => {
+    if (leadPlaying) return;
+    setLeadPlaying(true);
+    try {
+      const detail = await getAlbumDetail(config, album.id);
+      if (detail.tracks.length > 0) {
+        sendCommand({ action: "set_shuffle", enabled: false });
+        playTracks(detail.tracks, 0);
+      }
+    } catch {
+      navigate({ name: "album", id: album.id });
+    } finally {
+      setLeadPlaying(false);
+    }
+  };
+
   if (loading) {
-    return <StateNotice kind="loading" message="Carregando biblioteca..." />;
+    return <StateNotice kind="loading" message="Carregando acervo…" />;
   }
 
   if (error || !shelf) {
@@ -184,6 +208,8 @@ export function HomeView() {
     );
   }
 
+  const leadAlbum = shelf.recent[0] ?? shelf.newest[0] ?? shelf.frequent[0] ?? shelf.random[0];
+  const recentLedger = shelf.recent.slice(1, 5);
   const topArtists: Artist[] = shelf.top_artists ?? [];
   const topGenres = shelf.top_genres ?? [];
 
@@ -204,7 +230,7 @@ export function HomeView() {
     ...topGenres.slice(0, 2).map((g) => ({
       key: `genre-${g.name}`,
       title: g.name,
-      subtitle: "Mix",
+      subtitle: "Mix do gênero",
       opts: { kind: "genre" as const, genre: g.name },
     })),
     ...topArtists.slice(0, 2).map((a) => ({
@@ -217,25 +243,29 @@ export function HomeView() {
   ];
 
   return (
-    <div className="flex flex-col gap-10">
-      <header className="flex flex-wrap items-baseline justify-between gap-4 border-b border-border/50 pb-4">
-        <h1 className="text-3xl font-bold tracking-tight text-ink">{t.navHome}</h1>
+    <div className="flex flex-col gap-10 pb-8">
+      {/* Masthead with compact clock + weather (icon + temp + city only) */}
+      <header className="flex flex-wrap items-baseline justify-between gap-4 border-b border-border pb-4">
+        <div className="flex items-center gap-3">
+          <span className="sarau-square-dot" aria-hidden="true" />
+          <h1 className="text-3xl font-bold tracking-tight text-ink">Sala de escuta</h1>
+        </div>
         {config.showMomentCard && (
-          <div className="flex items-center gap-4 text-sm">
-            <span className="flex items-center gap-2">
-              <span className="font-semibold tabular-nums text-ink">{clock.timeText}</span>
+          <div className="flex items-center gap-3.5 text-sm">
+            <span className="flex items-baseline gap-2">
+              <span className="font-bold tabular-nums text-ink">{clock.timeText}</span>
               <span className="text-ink-subtle">{shortDate}</span>
             </span>
             {weather?.current ? (
               <>
-                <span className="h-3.5 w-px bg-border/60" />
+                <span className="sarau-datum-sep" aria-hidden="true" />
                 <button
                   type="button"
                   onClick={() => setSetupOpen(true)}
                   className="flex items-center gap-1.5 text-ink-muted hover:text-ink"
                 >
                   <WeatherIcon condition={weather.current.condition} hour={clock.hour} />
-                  <span className="font-semibold tabular-nums text-ink">
+                  <span className="font-bold tabular-nums text-ink">
                     {Math.round(weather.current.temperature_c)}°
                   </span>
                   {weather.location?.name && <span>{weather.location.name}</span>}
@@ -256,8 +286,265 @@ export function HomeView() {
         )}
       </header>
 
-      <Shelf title={t.recentlyPlayed} albums={shelf.recent} />
-      <Shelf title={t.recentlyAdded} albums={shelf.newest} />
+      {/* 1. Asymmetric Lead Gatefold + Recent Rotations Ledger */}
+      {leadAlbum && (
+        <section className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
+          <div className="flex flex-col gap-5 rounded-[8px] border border-border-subtle bg-surface p-5 sm:flex-row sm:items-center">
+            <button
+              type="button"
+              onClick={() => navigate({ name: "album", id: leadAlbum.id })}
+              className="aspect-square w-40 shrink-0 overflow-hidden rounded-[6px] bg-surface-elevated sm:w-48"
+              style={{ boxShadow: "var(--shadow-cover)" }}
+            >
+              <Artwork
+                coverId={leadAlbum.cover_art_id}
+                alt={leadAlbum.name}
+                size={600}
+                priority
+                className="h-full w-full"
+              />
+            </button>
+
+            <div className="flex min-w-0 flex-1 flex-col items-start gap-2">
+              <div className="flex items-center gap-2 text-xs font-medium text-ink-subtle">
+                <span className="sarau-square-dot" aria-hidden="true" />
+                <span>Na vitrola</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => navigate({ name: "album", id: leadAlbum.id })}
+                className="max-w-full text-left text-2xl font-bold tracking-tight text-ink hover:text-accent-strong"
+              >
+                {leadAlbum.name}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (leadAlbum.artist_id) navigate({ name: "artist", id: leadAlbum.artist_id });
+                }}
+                className="max-w-full truncate text-sm font-medium text-ink-muted hover:text-ink"
+              >
+                {leadAlbum.artist}
+              </button>
+
+              <div className="mt-0.5 flex flex-wrap items-center gap-2.5 text-xs text-ink-subtle tabular-nums">
+                {leadAlbum.year && <span>{leadAlbum.year}</span>}
+                {leadAlbum.year && leadAlbum.song_count > 0 && (
+                  <span className="sarau-datum-sep" aria-hidden="true" />
+                )}
+                {leadAlbum.song_count > 0 && (
+                  <span>
+                    {leadAlbum.song_count} {leadAlbum.song_count === 1 ? "faixa" : "faixas"}
+                  </span>
+                )}
+                {leadAlbum.audio_format && (
+                  <>
+                    <span className="sarau-datum-sep" aria-hidden="true" />
+                    <span
+                      className={
+                        isLosslessFormat(leadAlbum.audio_format)
+                          ? "font-semibold text-accent-strong"
+                          : "text-ink-muted"
+                      }
+                    >
+                      {leadAlbum.audio_format}
+                    </span>
+                  </>
+                )}
+              </div>
+
+              <div className="mt-3 flex flex-wrap items-center gap-2.5">
+                <button
+                  type="button"
+                  disabled={leadPlaying}
+                  onClick={() => void playAlbumDirect(leadAlbum)}
+                  className="btn-press inline-flex items-center gap-2 rounded-[6px] bg-accent px-4 py-2 text-sm font-semibold whitespace-nowrap text-accent-ink hover:bg-accent-strong"
+                >
+                  {leadPlaying ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Play className="h-4 w-4 translate-x-0.5 fill-current" />
+                  )}
+                  <span>Tocar disco</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigate({ name: "album", id: leadAlbum.id })}
+                  className="btn-press inline-flex items-center gap-1.5 rounded-[6px] border border-border bg-surface-elevated px-3.5 py-2 text-sm font-medium whitespace-nowrap text-ink hover:bg-surface-hover"
+                >
+                  <span>Abrir ficha</span>
+                  <ArrowUpRight className="h-3.5 w-3.5 text-ink-muted" />
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {recentLedger.length > 0 && (
+            <div className="flex flex-col justify-between rounded-[8px] border border-border-subtle bg-surface p-4">
+              <div className="mb-2 flex items-center justify-between border-b border-border-subtle pb-2">
+                <h2 className="text-sm font-semibold text-ink">Últimas rotações</h2>
+                <span className="text-xs tabular-nums text-ink-subtle">
+                  {String(recentLedger.length).padStart(2, "0")}
+                </span>
+              </div>
+              <div className="flex flex-1 flex-col divide-y divide-border-subtle/60">
+                {recentLedger.map((album, idx) => (
+                  <button
+                    key={album.id}
+                    type="button"
+                    onClick={() => navigate({ name: "album", id: album.id })}
+                    className="row-hover group flex items-center gap-3 py-2 text-left hover:bg-surface-hover"
+                  >
+                    <span className="w-5 text-xs tabular-nums text-ink-subtle">
+                      {String(idx + 2).padStart(2, "0")}
+                    </span>
+                    <Artwork
+                      coverId={album.cover_art_id}
+                      alt={album.name}
+                      size={120}
+                      className="h-10 w-10 shrink-0 rounded-[4px]"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-sm font-medium text-ink group-hover:text-accent-strong">
+                        {album.name}
+                      </div>
+                      <div className="truncate text-xs text-ink-muted">{album.artist}</div>
+                    </div>
+                    {album.year && (
+                      <span className="shrink-0 text-xs tabular-nums text-ink-subtle">
+                        {album.year}
+                      </span>
+                    )}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* 2. Curated Sessions Index (numbered architectural strips) */}
+      <section className="flex flex-col gap-4">
+        <div className="flex items-baseline justify-between">
+          <h2 className="text-xl font-bold tracking-tight text-ink">Sessões do acervo</h2>
+          <span className="text-xs tabular-nums text-ink-subtle">
+            {String(quickMixes.length).padStart(2, "0")} misturas
+          </span>
+        </div>
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+          {quickMixes.map((mix, idx) => {
+            const busy = busyKey === mix.key;
+            return (
+              <button
+                key={mix.key}
+                type="button"
+                disabled={busy}
+                onClick={() => void launchMix(mix.key, mix.opts, mix.disableShuffle)}
+                className="btn-press group relative flex items-center gap-3.5 overflow-hidden rounded-[6px] border border-border-subtle bg-surface px-4 py-3 text-left hover:border-accent-border hover:bg-surface-hover"
+              >
+                <span className="w-5 shrink-0 text-xs font-semibold tabular-nums text-ink-subtle group-hover:text-accent">
+                  {String(idx + 1).padStart(2, "0")}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-semibold text-ink">{mix.title}</p>
+                  <p className="truncate text-xs text-ink-muted">{mix.subtitle}</p>
+                </div>
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[5px] bg-surface-elevated text-accent group-hover:bg-accent group-hover:text-accent-ink">
+                  {busy ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Play className="h-3.5 w-3.5 translate-x-0.5 fill-current" />
+                  )}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* 3. Recently Added Sleeves */}
+      <Shelf
+        title={t.recentlyAdded}
+        count={shelf.newest.length}
+        albums={shelf.newest}
+      />
+
+      {/* 4. Asymmetric Split: Ranked Most Played Ledger + Top Artists Portraits */}
+      {(shelf.frequent.length > 0 || topArtists.length > 0) && (
+        <section className="grid grid-cols-1 gap-8 border-t border-border-subtle pt-7 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
+          {shelf.frequent.length > 0 && (
+            <div className="flex flex-col gap-3">
+              <h2 className="text-xl font-bold tracking-tight text-ink">{t.mostPlayed}</h2>
+              <div className="flex flex-col divide-y divide-border-subtle/60 border-t border-b border-border-subtle">
+                {shelf.frequent.slice(0, 6).map((album, idx) => (
+                  <button
+                    key={album.id}
+                    type="button"
+                    onClick={() => navigate({ name: "album", id: album.id })}
+                    className="row-hover group flex items-center gap-3.5 py-2.5 text-left hover:bg-surface-hover"
+                  >
+                    <span className="w-6 text-xs font-semibold tabular-nums text-ink-subtle group-hover:text-accent-strong">
+                      {String(idx + 1).padStart(2, "0")}
+                    </span>
+                    <Artwork
+                      coverId={album.cover_art_id}
+                      alt={album.name}
+                      size={120}
+                      className="h-11 w-11 shrink-0 rounded-[4px]"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-sm font-semibold text-ink group-hover:text-accent-strong">
+                        {album.name}
+                      </div>
+                      <div className="truncate text-xs text-ink-muted">{album.artist}</div>
+                    </div>
+                    {album.audio_format && (
+                      <span className="hidden rounded-[3px] border border-border-subtle bg-surface-elevated px-1.5 py-0.5 text-[10px] font-medium text-ink-muted sm:inline-block">
+                        {album.audio_format}
+                      </span>
+                    )}
+                    {album.year && (
+                      <span className="w-10 text-right text-xs tabular-nums text-ink-subtle">
+                        {album.year}
+                      </span>
+                    )}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {topArtists.length > 0 && (
+            <div className="flex flex-col gap-3">
+              <h2 className="text-xl font-bold tracking-tight text-ink">{t.topArtistsTitle}</h2>
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                {topArtists.slice(0, 6).map((artist) => (
+                  <button
+                    key={artist.id}
+                    type="button"
+                    onClick={() => navigate({ name: "artist", id: artist.id })}
+                    className="btn-press group flex flex-col items-start gap-2 text-left"
+                  >
+                    <div className="aspect-square w-full overflow-hidden rounded-[6px] border border-border-subtle bg-surface-elevated">
+                      <Artwork
+                        coverId={artist.cover_art_id}
+                        alt={artist.name}
+                        size={320}
+                        className="h-full w-full"
+                      />
+                    </div>
+                    <span className="w-full truncate text-xs font-semibold text-ink group-hover:text-accent-strong">
+                      {artist.name}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* 5. Random Digging Shelf */}
       <Shelf
         title={t.randomAlbums}
         albums={randomAlbums}
@@ -275,79 +562,19 @@ export function HomeView() {
                 setRerollingRandom(false);
               }
             }}
-            className="btn-press flex items-center gap-1.5 rounded-full border border-border bg-surface-elevated px-3 py-1 text-xs text-ink-muted hover:border-accent hover:text-ink disabled:opacity-60"
+            className="btn-press flex items-center gap-1.5 rounded-[6px] border border-border bg-surface-elevated px-3 py-1.5 text-xs font-medium whitespace-nowrap text-ink-muted hover:border-accent-border hover:text-ink disabled:opacity-60"
           >
             <motion.span
               animate={{ rotate: randomTurns * 360 }}
               transition={{ type: "spring", stiffness: 300, damping: 22 }}
               className="inline-flex"
             >
-              <RefreshCw className="h-3.5 w-3.5" />
+              <RefreshCw className="h-3.5 w-3.5 text-accent" />
             </motion.span>
             <span>{t.momentReroll}</span>
           </button>
         }
       />
-      <Shelf title={t.mostPlayed} albums={shelf.frequent} />
-
-      <section className="flex flex-col gap-4">
-        <h2 className="text-lg font-semibold tracking-tight text-ink">{t.mixesTitle}</h2>
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6">
-          {quickMixes.map((mix) => {
-            const busy = busyKey === mix.key;
-            return (
-              <button
-                key={mix.key}
-                type="button"
-                disabled={busy}
-                onClick={() => void launchMix(mix.key, mix.opts, mix.disableShuffle)}
-                className="btn-press flex flex-col justify-between gap-3 rounded-xl border border-border/60 bg-surface-elevated/85 p-4 text-left hover:border-accent/60 hover:bg-surface-hover"
-              >
-                <div className="flex w-full items-center justify-between">
-                  <Shuffle className="h-4 w-4 text-accent-strong" />
-                  {busy ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin text-accent-strong" />
-                  ) : (
-                    <Play className="h-3.5 w-3.5 fill-current text-accent" />
-                  )}
-                </div>
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-semibold text-ink">{mix.title}</p>
-                  <p className="truncate text-xs text-ink-muted">{mix.subtitle}</p>
-                </div>
-              </button>
-            );
-          })}
-        </div>
-      </section>
-
-      {topArtists.length > 0 && (
-        <section className="flex flex-col gap-4">
-          <h2 className="text-lg font-semibold tracking-tight text-ink">{t.topArtistsTitle}</h2>
-          <div className="grid grid-cols-3 gap-4 sm:grid-cols-4 md:grid-cols-6">
-            {topArtists.slice(0, 6).map((artist) => (
-              <button
-                key={artist.id}
-                type="button"
-                onClick={() => navigate({ name: "artist", id: artist.id })}
-                className="btn-press group flex flex-col items-center gap-2 text-center"
-              >
-                <div className="aspect-square w-full overflow-hidden rounded-full border border-border/50 bg-surface-elevated">
-                  <Artwork
-                    coverId={artist.cover_art_id}
-                    alt={artist.name}
-                    size={320}
-                    className="artwork-zoom h-full w-full"
-                  />
-                </div>
-                <span className="max-w-full truncate text-xs font-medium text-ink">
-                  {artist.name}
-                </span>
-              </button>
-            ))}
-          </div>
-        </section>
-      )}
     </div>
   );
 }

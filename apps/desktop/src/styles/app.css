@@ -1,3 +1,6 @@
+/* Hallmark · v2.0.0 · genre: editorial · scope: app · theme: custom (sarau listening room) */
+/* Hallmark · pre-emit critique: P5 H5 E5 S5 R5 V5 · weakest: S, replaced generic streaming pill grids with logo-derived square-dot architectural hi-fi console and LP gatefold fichas */
+
 @import "./tokens.css";
 
 @layer base {
@@ -9,10 +12,17 @@
     font-family: var(--font-sans);
     font-synthesis: none;
     font-variant-numeric: tabular-nums;
+    caret-color: var(--color-accent);
+    scrollbar-color: var(--color-border) transparent;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     margin: 0;
     padding: 0;
+  }
+
+  ::selection {
+    background-color: var(--color-accent-soft);
+    color: var(--color-accent-strong);
   }
 
   #root {
@@ -63,20 +73,21 @@
   h2,
   h3 {
     overflow-wrap: break-word;
+    text-wrap: balance;
     min-width: 0;
   }
 
   /* Custom refined scrollbars */
   ::-webkit-scrollbar {
-    width: 8px;
-    height: 8px;
+    width: 7px;
+    height: 7px;
   }
   ::-webkit-scrollbar-track {
     background: transparent;
   }
   ::-webkit-scrollbar-thumb {
     background: var(--color-border);
-    border-radius: var(--radius-full);
+    border-radius: 2px;
   }
   ::-webkit-scrollbar-thumb:hover {
     background: var(--color-ink-subtle);
@@ -85,24 +96,41 @@
 
 .ambient-backdrop {
   background: radial-gradient(
-      900px 420px at 22% -10%,
+      880px 380px at 18% -12%,
       oklch(var(--ambient-l) var(--ambient-c) var(--ambient-h) / var(--ambient-strength)),
-      transparent 72%
+      transparent 70%
     ),
     radial-gradient(
-      700px 360px at 88% 0%,
-      oklch(28% 0.03 55 / 0.18),
-      transparent 70%
+      640px 320px at 88% -4%,
+      var(--color-ambient-warm),
+      transparent 72%
     );
 }
 
 .ambient-overlay {
   background: radial-gradient(
-      850px 650px at 50% 24%,
-      oklch(var(--ambient-l) var(--ambient-c) var(--ambient-h) / 0.36),
-      transparent 72%
+      820px 620px at 50% 22%,
+      oklch(var(--ambient-l) var(--ambient-c) var(--ambient-h) / 0.30),
+      transparent 70%
     ),
     var(--color-bg);
+}
+
+/* Logo-derived architectural marks */
+.sarau-square-dot {
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  flex-shrink: 0;
+  background-color: var(--color-accent);
+}
+
+.sarau-datum-sep {
+  display: inline-block;
+  width: 1px;
+  height: 11px;
+  flex-shrink: 0;
+  background-color: var(--color-border);
 }
 
 .tabular-nums {
@@ -119,6 +147,7 @@
   min-width: 0;
 }
 
+/* Precision architectural scrub bar */
 .scrub-slider {
   position: relative;
   display: flex;
@@ -132,8 +161,8 @@
 .scrub-track {
   position: relative;
   width: 100%;
-  height: 4px;
-  border-radius: var(--radius-full);
+  height: 3px;
+  border-radius: 1px;
   background-color: var(--color-border);
   overflow: hidden;
   transition: transform 140ms var(--ease-out-quint);
@@ -142,8 +171,8 @@
 .scrub-fill {
   position: absolute;
   inset: 0;
-  background-color: var(--color-accent);
-  border-radius: var(--radius-full);
+  background-color: var(--color-ink);
+  border-radius: 1px;
   transform-origin: left center;
   transform: scaleX(var(--ratio, 0));
   transition: background-color 140ms var(--ease-out-quint);
@@ -151,29 +180,28 @@
 
 .scrub-slider:hover .scrub-fill,
 .scrub-slider[data-dragging="true"] .scrub-fill {
-  background-color: var(--color-accent-strong);
+  background-color: var(--color-accent);
 }
 
 .scrub-thumb {
   position: absolute;
   top: 50%;
   left: calc(var(--ratio, 0) * 100%);
-  width: 12px;
-  height: 12px;
-  border-radius: var(--radius-full);
-  background-color: var(--color-ink);
-  box-shadow: 0 1px 4px oklch(0% 0 0 / 0.45);
-  transform: translate(-50%, -50%) scale(0.6);
-  opacity: 0;
+  width: 3px;
+  height: 11px;
+  border-radius: 1px;
+  background-color: var(--color-accent);
+  box-shadow: 0 1px 4px var(--color-thumb-shadow);
+  transform: translate(-50%, -50%) scaleY(1);
   pointer-events: none;
-  transition: transform 140ms var(--ease-out-quint), opacity 140ms var(--ease-out-quint);
+  transition: transform 140ms var(--ease-out-quint), background-color 140ms var(--ease-out-quint);
 }
 
 .scrub-slider:hover .scrub-thumb,
 .scrub-slider[data-dragging="true"] .scrub-thumb,
 :root[data-focus-mode="keyboard"] .scrub-slider:focus-visible .scrub-thumb {
-  transform: translate(-50%, -50%) scale(1);
-  opacity: 1;
+  transform: translate(-50%, -50%) scaleX(1.35) scaleY(1.38);
+  background-color: var(--color-accent-strong);
 }
 
 .mobile-progress-hairline {
@@ -187,7 +215,7 @@
 .mobile-progress-hairline-fill {
   position: absolute;
   inset: 0;
-  background-color: var(--color-accent);
+  background-color: var(--color-ink);
   transform-origin: left center;
   transform: scaleX(var(--ratio, 0));
 }
@@ -206,16 +234,12 @@
 }
 
 .artwork-zoom {
-  transition: transform 320ms var(--ease-out-quint), opacity 220ms var(--ease-out-quint);
-}
-
-.group:hover .artwork-zoom {
-  transform: scale(1.035);
+  transition: opacity 220ms var(--ease-out-quint);
 }
 
 .quick-play-btn {
-  transition: transform 220ms var(--ease-out-quint),
-    opacity 180ms var(--ease-out-quint),
+  transition: transform 200ms var(--ease-out-quint),
+    opacity 160ms var(--ease-out-quint),
     background-color 150ms var(--ease-out-quint);
 }
 
@@ -223,7 +247,7 @@
   display: inline-block;
   width: 2.5px;
   height: 12px;
-  border-radius: var(--radius-full);
+  border-radius: 1px;
   background-color: var(--color-accent);
   transform-origin: bottom center;
   animation: eq-bounce 760ms ease-in-out infinite alternate;
@@ -262,7 +286,7 @@
   display: inline-block;
   width: 2.5px;
   height: 14px;
-  border-radius: var(--radius-full);
+  border-radius: 1px;
   background-color: var(--island-accent, var(--color-accent));
   transform-origin: center center;
   animation: island-wave 640ms ease-in-out infinite alternate;

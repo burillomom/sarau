@@ -336,12 +336,6 @@ fun TabletApp(container: SarauAppContainer) {
                             accentColor = colors.accent,
                             tileColor = colors.surfaceElevated,
                         )
-                        Box(
-                            modifier = Modifier
-                                .size(7.dp)
-                                .clip(CircleShape)
-                                .background(if (connection == ConnectionState.CONNECTED) colors.ok else colors.inkSubtle),
-                        )
                     } else {
                         SarauBrandMark(
                             size = 34.dp,
@@ -363,7 +357,7 @@ fun TabletApp(container: SarauAppContainer) {
                             itemSpacingDp = 6.dp,
                             accentColor = colors.accent,
                             accentStrong = colors.accentStrong,
-                            pillCornerDp = 12.dp,
+                            pillCornerDp = 8.dp,
                             pillAlpha = if (isDetail) 0.55f else 1f,
                         ),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -665,10 +659,10 @@ fun TabletApp(container: SarauAppContainer) {
                             .align(Alignment.TopStart)
                             .statusBarsPadding()
                             .padding(start = 18.dp, top = 14.dp)
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(colors.surfaceElevated.copy(alpha = 0.78f))
-                            .border(1.dp, colors.border.copy(alpha = 0.42f), CircleShape)
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(colors.surface.copy(alpha = 0.92f))
+                            .border(1.dp, colors.border.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
                             .bounceClickable(pressedScale = 0.90f, onClick = popScreen),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -676,12 +670,12 @@ fun TabletApp(container: SarauAppContainer) {
                             Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = stringResource(R.string.action_back),
                             tint = colors.ink,
-                            modifier = Modifier.size(20.dp),
+                            modifier = Modifier.size(19.dp),
                         )
                     }
                 }
 
-                // Wide floating bottom player bar
+                // Wide hi-fi console bottom player deck
                 androidx.compose.animation.AnimatedVisibility(
                     visible = currentTrack != null,
                     modifier = Modifier.align(Alignment.BottomCenter),
@@ -692,7 +686,7 @@ fun TabletApp(container: SarauAppContainer) {
                 ) {
                     val track = currentTrack ?: return@AnimatedVisibility
                     val isPlaying = snapshot?.status == PlaybackStatus.PLAYING
-                    val barShape = RoundedCornerShape(20.dp)
+                    val barShape = RoundedCornerShape(12.dp)
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -700,10 +694,11 @@ fun TabletApp(container: SarauAppContainer) {
                             .padding(horizontal = 20.dp, vertical = 14.dp)
                             .shadow(14.dp, barShape)
                             .clip(barShape)
-                            .background(lerp(colors.surfaceElevated, colors.accent, 0.10f).copy(alpha = 0.96f))
-                            .border(1.dp, colors.accent.copy(alpha = 0.25f), barShape)
+                            .background(colors.surface.copy(alpha = 0.98f))
+                            .border(1.dp, colors.border.copy(alpha = 0.65f), barShape)
                             .clickable { showNowPlaying = true },
                     ) {
+                        MiniPlayerProgressBar(container = container, durationMs = track.durationMs)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -711,10 +706,14 @@ fun TabletApp(container: SarauAppContainer) {
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            CoverThumb(container.api.coverUrl(config, track.coverArtId, 180), size = 48.dp)
+                            CoverThumb(container.api.coverUrl(config, track.coverArtId, 180), size = 46.dp)
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(track.title, color = colors.ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text("${track.artist} · ${track.album}", color = colors.inkMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(track.artist, color = colors.inkMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Box(modifier = Modifier.width(1.dp).height(9.dp).background(colors.border))
+                                    Text(track.album, color = colors.inkSubtle, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
                             }
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 IconButton(onClick = { container.previousTrack() }) {
@@ -722,10 +721,10 @@ fun TabletApp(container: SarauAppContainer) {
                                 }
                                 Box(
                                     modifier = Modifier
-                                        .size(42.dp)
-                                        .clip(CircleShape)
+                                        .size(width = 46.dp, height = 38.dp)
+                                        .clip(RoundedCornerShape(8.dp))
                                         .background(colors.accent)
-                                        .bounceClickable(pressedScale = 0.90f, haptic = true) { container.togglePlayPause() },
+                                        .bounceClickable(pressedScale = 0.92f, haptic = true) { container.togglePlayPause() },
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     AnimatedContent(
@@ -760,7 +759,6 @@ fun TabletApp(container: SarauAppContainer) {
                                 Icon(Icons.Default.OpenInFull, contentDescription = stringResource(R.string.action_fullscreen), tint = colors.inkMuted, modifier = Modifier.size(18.dp))
                             }
                         }
-                        MiniPlayerProgressBar(container = container, durationMs = track.durationMs)
                     }
                 }
             }
@@ -1878,7 +1876,7 @@ private fun TabletArtistDetailView(
                     model = rememberCoverRequest(container.api.coverUrl(config, d.artist.coverArtId, 480)),
                     contentDescription = d.artist.name,
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier.size(152.dp).clip(CircleShape).background(colors.surfaceElevated),
+                    modifier = Modifier.size(152.dp).clip(RoundedCornerShape(8.dp)).background(colors.surfaceElevated).border(1.dp, colors.ink.copy(alpha = 0.08f), RoundedCornerShape(8.dp)),
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(d.artist.name, color = colors.ink, fontSize = 32.sp, fontWeight = FontWeight.Bold)
@@ -1897,7 +1895,7 @@ private fun TabletArtistDetailView(
                         if (d.topTracks.isNotEmpty()) {
                             Button(
                                 onClick = { container.playTracks(d.topTracks, 0) },
-                                shape = CircleShape,
+                                shape = RoundedCornerShape(8.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.accentInk),
                             ) {
                                 Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -1920,7 +1918,7 @@ private fun TabletArtistDetailView(
                                     mixing = false
                                 }
                             },
-                            shape = CircleShape,
+                            shape = RoundedCornerShape(8.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = colors.surfaceElevated, contentColor = colors.ink),
                         ) {
                             Icon(Icons.Default.Shuffle, contentDescription = null, tint = colors.accent, modifier = Modifier.size(17.dp))
@@ -1929,7 +1927,7 @@ private fun TabletArtistDetailView(
                         }
                         Button(
                             onClick = { editingGenres = true },
-                            shape = CircleShape,
+                            shape = RoundedCornerShape(8.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = colors.surfaceElevated, contentColor = colors.ink),
                         ) {
                             Icon(Icons.Rounded.Edit, contentDescription = null, tint = colors.inkMuted, modifier = Modifier.size(16.dp))
@@ -2284,7 +2282,7 @@ private fun TabletNowPlayingFullscreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    val coverShape = if (visStyle == VisualizerStyle.VINYL) CircleShape else RoundedCornerShape(22.dp)
+                    val coverShape = if (visStyle == VisualizerStyle.VINYL) CircleShape else RoundedCornerShape(8.dp)
                     AsyncImage(
                         model = rememberCoverRequest(container.api.coverUrl(config, track.coverArtId, 1000)),
                         contentDescription = track.album,
@@ -2328,10 +2326,10 @@ private fun TabletNowPlayingFullscreen(
                         }
                         Box(
                             modifier = Modifier
-                                .size(62.dp)
-                                .clip(RoundedCornerShape(playCorner))
+                                .size(width = 72.dp, height = 56.dp)
+                                .clip(RoundedCornerShape(10.dp))
                                 .background(colors.accent)
-                                .bounceClickable(0.90f, haptic = true) { container.togglePlayPause() },
+                                .bounceClickable(0.92f, haptic = true) { container.togglePlayPause() },
                             contentAlignment = Alignment.Center,
                         ) {
                             AnimatedContent(

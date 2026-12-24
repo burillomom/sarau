@@ -8,9 +8,16 @@ interface ArtworkProps {
   alt: string;
   size?: number;
   className?: string;
+  priority?: boolean;
 }
 
-export function Artwork({ coverId, alt, size = 400, className = "" }: ArtworkProps) {
+export function Artwork({
+  coverId,
+  alt,
+  size = 400,
+  className = "",
+  priority = false,
+}: ArtworkProps) {
   const config = useSarauStore((s) => s.config);
   const [failed, setFailed] = useState(false);
   const url = failed ? null : buildCoverUrl(config, coverId, size);
@@ -30,7 +37,8 @@ export function Artwork({ coverId, alt, size = 400, className = "" }: ArtworkPro
     <img
       src={url}
       alt={alt}
-      loading="lazy"
+      loading={priority ? "eager" : "lazy"}
+      fetchPriority={priority ? "high" : undefined}
       decoding="async"
       onError={() => setFailed(true)}
       className={`object-cover bg-surface-elevated ${className}`}

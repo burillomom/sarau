@@ -672,6 +672,11 @@ fun MomentCompactStrip(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                Box(
+                    modifier = Modifier
+                        .size(5.dp)
+                        .background(colors.accent),
+                )
                 Text(
                     text = clock.timeText,
                     color = colors.ink,

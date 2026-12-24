@@ -14,6 +14,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -137,7 +138,7 @@ fun EqualizerBars(
         Canvas(modifier = modifier.size(14.dp)) {
             val barWidth = size.width * 0.22f
             val gap = (size.width - barWidth * 3f) / 2f
-            val radius = CornerRadius(barWidth / 2f, barWidth / 2f)
+            val radius = CornerRadius(1.dp.toPx(), 1.dp.toPx())
             val heights = if (isPlaying) floatArrayOf(0.55f, 0.90f, 0.65f) else floatArrayOf(0.32f, 0.50f, 0.28f)
             for (i in 0..2) {
                 val h = size.height * heights[i]
@@ -184,7 +185,7 @@ fun EqualizerBars(
     Canvas(modifier = modifier.size(14.dp)) {
         val barWidth = size.width * 0.22f
         val gap = (size.width - barWidth * 3f) / 2f
-        val radius = CornerRadius(barWidth / 2f, barWidth / 2f)
+        val radius = CornerRadius(1.dp.toPx(), 1.dp.toPx())
         val heights = floatArrayOf(bar1, bar2, bar3)
         for (i in 0..2) {
             val h = (size.height * heights[i]).coerceAtLeast(barWidth)
@@ -241,13 +242,15 @@ internal fun SlidingFloatingDock(
         }
     }
 
-    val dockShape = RoundedCornerShape(26.dp)
+    // Strictly concentric architectural console dock: 14dp outer - 6dp padding = 8dp inner
+    val dockShape = RoundedCornerShape(14.dp)
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .shadow(12.dp, dockShape)
+            .shadow(10.dp, dockShape)
             .clip(dockShape)
-            .background(colors.surfaceElevated.copy(alpha = 0.96f))
+            .background(colors.surface.copy(alpha = 0.97f))
+            .border(1.dp, colors.border.copy(alpha = 0.62f), dockShape)
             .pointerInput(items.size) {
                 detectHorizontalDragGestures(
                     onDragStart = { offset ->
@@ -293,7 +296,7 @@ internal fun SlidingFloatingDock(
                     },
                 )
             }
-            .padding(horizontal = 6.dp, vertical = 6.dp),
+            .padding(6.dp),
     ) {
         Row(
             modifier = Modifier
@@ -303,21 +306,25 @@ internal fun SlidingFloatingDock(
                     val stretch = if (reducedMotion) {
                         0f
                     } else {
-                        (abs(pillPos.velocity) * 0.016f).coerceIn(0f, 0.28f)
+                        (abs(pillPos.velocity) * 0.012f).coerceIn(0f, 0.18f)
                     }
                     val centerX = (pillPos.value + 0.5f) * slotWidth
-                    val insetH = 0.dp.toPx()
-                    val pillWidth = ((slotWidth - insetH * 2f) * (1f + stretch)).coerceAtMost(size.width)
-                    val pillHeight = size.height * (1f - stretch * 0.12f)
+                    val pillWidth = (slotWidth * (1f + stretch)).coerceAtMost(size.width)
                     val left = (centerX - pillWidth / 2f).coerceIn(0f, (size.width - pillWidth).coerceAtLeast(0f))
-                    val top = (size.height - pillHeight) / 2f
-                    val corner = CornerRadius(20.dp.toPx(), 20.dp.toPx())
+                    val corner = CornerRadius(8.dp.toPx(), 8.dp.toPx())
 
                     drawRoundRect(
-                        color = colors.accent.copy(alpha = 0.16f * pillAlpha),
-                        topLeft = Offset(left, top),
-                        size = Size(pillWidth, pillHeight),
+                        color = colors.surfaceActive.copy(alpha = 0.96f * pillAlpha),
+                        topLeft = Offset(left, 0f),
+                        size = Size(pillWidth, size.height),
                         cornerRadius = corner,
+                    )
+                    // Logo-derived square brass accent period at top of active slot
+                    val sq = 4.dp.toPx()
+                    drawRect(
+                        color = colors.accent.copy(alpha = pillAlpha),
+                        topLeft = Offset(left + (pillWidth - sq) / 2f, 3.dp.toPx()),
+                        size = Size(sq, sq),
                     )
                 },
             horizontalArrangement = Arrangement.SpaceEvenly,
@@ -325,39 +332,34 @@ internal fun SlidingFloatingDock(
         ) {
             items.forEachIndexed { idx, item ->
                 val isSelected = idx == clampedSelected
-                val itemTint by animateColorAsState(
+                val iconTint by animateColorAsState(
                     targetValue = if (isSelected) colors.accentStrong else colors.inkMuted,
                     animationSpec = tween(180),
                     label = "dockItemTint",
                 )
+                val labelTint by animateColorAsState(
+                    targetValue = if (isSelected) colors.ink else colors.inkMuted,
+                    animationSpec = tween(180),
+                    label = "dockLabelTint",
+                )
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .clip(RoundedCornerShape(20.dp))
-                        .bounceClickable(pressedScale = 0.92f, haptic = true) { onSelect(idx) }
-                        .padding(vertical = 8.dp),
+                        .clip(RoundedCornerShape(8.dp))
+                        .bounceClickable(pressedScale = 0.94f, haptic = true) { onSelect(idx) }
+                        .padding(top = 10.dp, bottom = 7.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     Icon(
                         item.icon,
                         contentDescription = item.label,
-                        tint = itemTint,
-                        modifier = Modifier
-                            .size(21.dp)
-                            .graphicsLayer {
-                                if (!reducedMotion) {
-                                    val prox = (1f - abs(pillPos.value - idx)).coerceIn(0f, 1f)
-                                    val s = 1f + 0.10f * prox
-                                    scaleX = s
-                                    scaleY = s
-                                    translationY = -1.5.dp.toPx() * prox
-                                }
-                            },
+                        tint = iconTint,
+                        modifier = Modifier.size(20.dp),
                     )
                     Text(
                         item.label,
-                        color = itemTint,
+                        color = labelTint,
                         fontSize = 10.sp,
                         fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                         maxLines = 1,
@@ -381,6 +383,7 @@ internal fun SlidingSegmentedPill(
     modifier: Modifier = Modifier,
 ) {
     if (options.isEmpty()) return
+    val colors = LocalSarauColors.current
     val reducedMotion = rememberReducedMotion()
     val clamped = selectedIndex.coerceIn(0, options.lastIndex)
     val pillPos = remember { Animatable(clamped.toFloat()) }
@@ -393,22 +396,25 @@ internal fun SlidingSegmentedPill(
         }
     }
 
+    // Concentric architectural switch: 8dp outer - 3dp padding = 5dp inner
+    val outerShape = RoundedCornerShape(8.dp)
     Row(
         modifier = modifier
-            .clip(CircleShape)
+            .clip(outerShape)
             .background(containerColor)
+            .border(1.dp, colors.border.copy(alpha = 0.55f), outerShape)
             .padding(3.dp)
             .drawBehind {
                 val slotWidth = size.width / options.size.coerceAtLeast(1)
                 val stretch = if (reducedMotion) {
                     0f
                 } else {
-                    (abs(pillPos.velocity) * 0.012f).coerceIn(0f, 0.18f)
+                    (abs(pillPos.velocity) * 0.010f).coerceIn(0f, 0.14f)
                 }
                 val centerX = (pillPos.value + 0.5f) * slotWidth
                 val pillWidth = (slotWidth * (1f + stretch)).coerceAtMost(size.width)
                 val left = (centerX - pillWidth / 2f).coerceIn(0f, (size.width - pillWidth).coerceAtLeast(0f))
-                val corner = CornerRadius(size.height / 2f, size.height / 2f)
+                val corner = CornerRadius(5.dp.toPx(), 5.dp.toPx())
                 drawRoundRect(
                     color = pillColor,
                     topLeft = Offset(left, 0f),
@@ -428,8 +434,8 @@ internal fun SlidingSegmentedPill(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .clip(CircleShape)
-                    .bounceClickable(pressedScale = 0.94f, haptic = true) { onSelect(idx) }
+                    .clip(RoundedCornerShape(5.dp))
+                    .bounceClickable(pressedScale = 0.95f, haptic = true) { onSelect(idx) }
                     .padding(horizontal = 10.dp, vertical = 6.dp),
                 contentAlignment = Alignment.Center,
             ) {
@@ -452,12 +458,13 @@ fun Modifier.slidingVerticalRailBackground(
     itemSpacingDp: Dp = 6.dp,
     accentColor: Color,
     accentStrong: Color,
-    pillCornerDp: Dp = 12.dp,
+    pillCornerDp: Dp = 8.dp,
     pillAlpha: Float = 1f,
-    barWidthDp: Dp = 3.5.dp,
+    barWidthDp: Dp = 3.dp,
     useFocusSpring: Boolean = false,
 ): Modifier = composed {
     if (itemCount <= 0) return@composed this
+    val colors = LocalSarauColors.current
     val reducedMotion = rememberReducedMotion()
     val clamped = activeIndex.coerceIn(0, itemCount - 1)
     val animPos = remember { Animatable(clamped.toFloat()) }
@@ -479,10 +486,16 @@ fun Modifier.slidingVerticalRailBackground(
         val corner = CornerRadius(pillCornerDp.toPx(), pillCornerDp.toPx())
 
         drawRoundRect(
-            color = accentColor.copy(alpha = 0.16f * pillAlpha),
+            color = colors.surfaceActive.copy(alpha = 0.92f * pillAlpha),
             topLeft = Offset(0f, top),
             size = Size(size.width, slotHeight),
             cornerRadius = corner,
+        )
+        val sq = 5.dp.toPx()
+        drawRect(
+            color = accentColor.copy(alpha = pillAlpha),
+            topLeft = Offset(size.width - sq - 10.dp.toPx(), top + (slotHeight - sq) / 2f),
+            size = Size(sq, sq),
         )
     }
 }

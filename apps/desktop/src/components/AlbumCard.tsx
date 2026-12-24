@@ -7,6 +7,7 @@ import { Artwork } from "./Artwork";
 interface AlbumCardProps {
   album: Album;
   hideArtist?: boolean;
+  priority?: boolean;
 }
 
 export function isLosslessFormat(label: string | null | undefined): boolean {
@@ -22,7 +23,7 @@ export function isLosslessFormat(label: string | null | undefined): boolean {
   );
 }
 
-export function AlbumCard({ album, hideArtist = false }: AlbumCardProps) {
+export function AlbumCard({ album, hideArtist = false, priority = false }: AlbumCardProps) {
   const navigate = useSarauStore((s) => s.navigate);
   const config = useSarauStore((s) => s.config);
   const playTracks = useSarauStore((s) => s.playTracks);
@@ -42,7 +43,7 @@ export function AlbumCard({ album, hideArtist = false }: AlbumCardProps) {
   const lossless = isLosslessFormat(album.audio_format);
 
   return (
-    <div className="group flex min-w-0 flex-col gap-2.5">
+    <div className="group flex min-w-0 flex-col gap-2">
       <div
         role="button"
         tabIndex={0}
@@ -53,30 +54,32 @@ export function AlbumCard({ album, hideArtist = false }: AlbumCardProps) {
             navigate({ name: "album", id: album.id });
           }
         }}
-        className="relative aspect-square w-full overflow-hidden rounded-lg bg-surface-elevated"
+        className="relative aspect-square w-full overflow-hidden rounded-[6px] bg-surface-elevated ring-1 ring-ink/10 transition-[box-shadow] duration-200 group-hover:ring-accent-border"
       >
         <Artwork
           coverId={album.cover_art_id}
           alt={album.name}
-          size={400}
-          className="artwork-zoom h-full w-full"
+          size={420}
+          priority={priority}
+          className="h-full w-full"
         />
         {album.audio_format && (
           <span
-            className={`pointer-events-none absolute top-2 left-2 rounded-md border px-1.5 py-0.5 font-mono text-[10px] font-semibold tracking-wide backdrop-blur-md ${
+            className={`pointer-events-none absolute top-2 left-2 inline-flex items-center gap-1 rounded-[3px] border px-1.5 py-0.5 text-[10px] font-semibold tabular-nums ${
               lossless
-                ? "border-accent/45 bg-bg/75 text-accent-strong"
-                : "border-white/15 bg-bg/72 text-ink-muted"
+                ? "border-accent-border bg-bg/85 text-accent-strong"
+                : "border-border bg-bg/82 text-ink-muted"
             }`}
           >
-            {album.audio_format}
+            {lossless && <span className="h-1 w-1 bg-accent" aria-hidden="true" />}
+            <span>{album.audio_format}</span>
           </span>
         )}
         <button
           type="button"
           onClick={handleQuickPlay}
           aria-label={`Tocar ${album.name}`}
-          className="quick-play-btn btn-press absolute right-2.5 bottom-2.5 flex h-10 w-10 translate-y-1.5 items-center justify-center rounded-full bg-accent text-accent-ink opacity-0 shadow-lg group-hover:translate-y-0 group-hover:opacity-100 hover:bg-accent-strong focus-visible:translate-y-0 focus-visible:opacity-100"
+          className="quick-play-btn btn-press absolute right-2 bottom-2 flex h-9 w-9 translate-y-1.5 items-center justify-center rounded-[6px] bg-accent text-accent-ink opacity-0 group-hover:translate-y-0 group-hover:opacity-100 hover:bg-accent-strong focus-visible:translate-y-0 focus-visible:opacity-100"
         >
           <Play className="h-4 w-4 translate-x-0.5 fill-current" />
         </button>
@@ -85,17 +88,18 @@ export function AlbumCard({ album, hideArtist = false }: AlbumCardProps) {
       <button
         type="button"
         onClick={() => navigate({ name: "album", id: album.id })}
-        className="flex min-w-0 flex-col items-start text-left"
+        className="flex min-w-0 flex-col items-start gap-0.5 text-left"
       >
-        <span className="w-full truncate text-sm font-medium text-ink group-hover:text-accent-strong">
+        <span className="w-full truncate text-sm font-semibold text-ink group-hover:text-accent-strong">
           {album.name}
         </span>
-        <span className="w-full truncate text-xs text-ink-muted tabular-nums">
-          {hideArtist
-            ? album.year
-              ? `${album.year}`
-              : "Álbum"
-            : `${album.artist}${album.year ? ` · ${album.year}` : ""}`}
+        <span className="flex w-full items-baseline justify-between gap-2 text-xs text-ink-muted">
+          <span className="min-w-0 flex-1 truncate">
+            {hideArtist ? (album.year ? `${album.year}` : "Álbum") : album.artist}
+          </span>
+          {!hideArtist && album.year ? (
+            <span className="shrink-0 text-[11px] tabular-nums text-ink-subtle">{album.year}</span>
+          ) : null}
         </span>
       </button>
     </div>

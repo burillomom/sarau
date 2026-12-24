@@ -1,5 +1,15 @@
 import { useEffect, useState } from "react";
-import { ArrowLeft, ChevronDown, ChevronUp, Disc3, Heart, ListPlus, Play, Share2, Shuffle, Tag } from "lucide-react";
+import {
+  ArrowLeft,
+  ChevronDown,
+  ChevronUp,
+  Heart,
+  ListPlus,
+  Play,
+  Share2,
+  Shuffle,
+  Tag,
+} from "lucide-react";
 import type { AlbumDetail, AlbumLinerNotes, Track } from "../types/protocol";
 import { getAlbumDetail, getAlbumNotes } from "../lib/api";
 import { formatTotalDuration } from "../lib/format";
@@ -65,7 +75,7 @@ export function AlbumDetailView({ id }: { id: string }) {
     };
   }, [config, id]);
 
-  if (loading) return <StateNotice kind="loading" message="Carregando álbum..." />;
+  if (loading) return <StateNotice kind="loading" message="Carregando disco…" />;
   if (error || !detail) {
     return <StateNotice kind="error" title="Álbum indisponível" message={error ?? "Erro"} />;
   }
@@ -97,44 +107,64 @@ export function AlbumDetailView({ id }: { id: string }) {
   };
 
   return (
-    <div className="flex flex-col gap-8">
+    <div className="flex flex-col gap-8 pb-10">
       <button
         type="button"
         onClick={goBack}
-        className="btn-press inline-flex w-fit items-center gap-2 rounded-md text-sm text-ink-muted hover:text-ink"
+        className="btn-press inline-flex w-fit items-center gap-2 rounded-md border border-border-subtle bg-surface px-3 py-1.5 text-xs font-medium whitespace-nowrap text-ink-muted hover:bg-surface-hover hover:text-ink"
       >
-        <ArrowLeft className="h-4 w-4" />
+        <ArrowLeft className="h-3.5 w-3.5" />
         <span>Voltar</span>
       </button>
 
-      <header className="flex flex-col gap-6 sm:flex-row sm:items-end">
+      {/* LP Gatefold Header */}
+      <header className="flex flex-col gap-6 border-b border-border pb-7 sm:flex-row sm:items-end">
         <div
-          className="aspect-square w-44 shrink-0 overflow-hidden rounded-xl bg-surface-elevated sm:w-52"
+          className="aspect-square w-48 shrink-0 overflow-hidden rounded-[8px] bg-surface-elevated sm:w-56"
           style={{ boxShadow: "var(--shadow-cover)" }}
         >
-          <Artwork coverId={album.cover_art_id} alt={album.name} size={600} className="h-full w-full" />
+          <Artwork
+            coverId={album.cover_art_id}
+            alt={album.name}
+            size={640}
+            priority
+            className="h-full w-full"
+          />
         </div>
 
-        <div className="flex min-w-0 flex-col gap-2">
-          <span className="text-xs font-medium text-ink-subtle">Álbum</span>
-          <h1 className="text-3xl font-semibold tracking-tight text-ink sm:text-4xl">
+        <div className="flex min-w-0 flex-1 flex-col items-start gap-2.5">
+          <h1 className="text-3xl font-bold tracking-tight text-ink sm:text-4xl">
             {album.name}
           </h1>
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-ink-muted">
+
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-ink-muted">
             <button
               type="button"
               onClick={() => {
                 if (album.artist_id) navigate({ name: "artist", id: album.artist_id });
               }}
-              className="font-medium text-ink hover:underline"
+              className="font-semibold text-ink hover:text-accent-strong hover:underline"
             >
               {album.artist}
             </button>
-            {album.year && <span className="tabular-nums">{album.year}</span>}
+            {album.year && (
+              <>
+                <span className="sarau-datum-sep" aria-hidden="true" />
+                <span className="tabular-nums">{album.year}</span>
+              </>
+            )}
+            <span className="sarau-datum-sep" aria-hidden="true" />
             <span className="tabular-nums">
               {tracks.length} {tracks.length === 1 ? "faixa" : "faixas"}
             </span>
+            <span className="sarau-datum-sep" aria-hidden="true" />
             <span className="tabular-nums">{formatTotalDuration(album.duration_ms)}</span>
+            {album.audio_format && (
+              <>
+                <span className="sarau-datum-sep" aria-hidden="true" />
+                <span className="font-medium text-accent-strong">{album.audio_format}</span>
+              </>
+            )}
           </div>
 
           <div className="mt-1 flex flex-wrap items-center gap-1.5">
@@ -143,48 +173,50 @@ export function AlbumDetailView({ id }: { id: string }) {
                 key={g}
                 type="button"
                 onClick={() => navigate({ name: "genre", genre: g })}
-                className="rounded-full bg-accent/14 px-2.5 py-0.5 text-xs font-medium text-accent-strong hover:bg-accent/24"
+                className="btn-press inline-flex items-center gap-1.5 rounded-[4px] border border-border-subtle bg-surface-elevated px-2.5 py-1 text-xs font-medium text-ink hover:border-accent-border hover:text-accent-strong"
               >
-                {g}
+                <span className="h-1 w-1 bg-accent" aria-hidden="true" />
+                <span>{g}</span>
               </button>
             ))}
             <button
               type="button"
               onClick={() => setGenreTarget({ kind: "album", album, trackCount: tracks.length })}
-              className="inline-flex items-center gap-1 rounded-full bg-surface-elevated px-2.5 py-0.5 text-xs text-ink-muted hover:text-ink"
+              className="btn-press inline-flex items-center gap-1.5 rounded-[4px] border border-dashed border-border px-2.5 py-1 text-xs font-medium whitespace-nowrap text-ink-muted hover:border-accent-border hover:text-ink"
             >
-              <Tag className="h-3 w-3" />
-              <span>{genreList.length === 0 ? "Adicionar gêneros" : "Editar"}</span>
+              <Tag className="h-3 w-3 text-accent" />
+              <span>{genreList.length === 0 ? "Adicionar gêneros" : "Editar gêneros"}</span>
             </button>
           </div>
+
           {genreNotice && (
             <button
               type="button"
               onClick={() => setGenreNotice(null)}
-              className="w-fit rounded-full bg-emerald-500/12 px-3 py-0.5 text-xs text-emerald-300"
+              className="w-fit rounded-[4px] bg-ok-soft px-3 py-1 text-xs font-medium text-ok"
             >
               {genreNotice}
             </button>
           )}
 
-          <div className="mt-3 flex flex-wrap items-center gap-2.5">
+          <div className="mt-3 flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => playTracks(tracks, 0)}
               disabled={tracks.length === 0}
-              className="btn-press inline-flex items-center gap-2 rounded-full bg-accent px-5 py-2.5 text-sm font-semibold text-accent-ink hover:bg-accent-strong"
+              className="btn-press inline-flex items-center gap-2 rounded-[6px] bg-accent px-5 py-2.5 text-sm font-semibold whitespace-nowrap text-accent-ink hover:bg-accent-strong"
             >
-              <Play className="h-4 w-4 fill-current" />
-              <span>Tocar</span>
+              <Play className="h-4 w-4 translate-x-0.5 fill-current" />
+              <span>Tocar disco</span>
             </button>
 
             <button
               type="button"
               onClick={handleShufflePlay}
               disabled={tracks.length === 0}
-              className="btn-press inline-flex items-center gap-2 rounded-full border border-border bg-surface px-4 py-2.5 text-sm font-medium text-ink hover:bg-surface-hover"
+              className="btn-press inline-flex items-center gap-2 rounded-[6px] border border-border bg-surface px-4 py-2.5 text-sm font-medium whitespace-nowrap text-ink hover:bg-surface-hover"
             >
-              <Shuffle className="h-4 w-4" />
+              <Shuffle className="h-4 w-4 text-accent" />
               <span>Aleatório</span>
             </button>
 
@@ -194,7 +226,7 @@ export function AlbumDetailView({ id }: { id: string }) {
               disabled={tracks.length === 0}
               aria-label="Adicionar álbum à fila"
               title="Adicionar à fila"
-              className="btn-press inline-flex h-10 w-10 items-center justify-center rounded-full border border-border bg-surface text-ink-muted hover:bg-surface-hover hover:text-ink"
+              className="btn-press inline-flex h-10 w-10 items-center justify-center rounded-[6px] border border-border bg-surface text-ink-muted hover:bg-surface-hover hover:text-ink"
             >
               <ListPlus className="h-4 w-4" />
             </button>
@@ -203,8 +235,10 @@ export function AlbumDetailView({ id }: { id: string }) {
               type="button"
               onClick={handleStar}
               aria-label={starred ? "Remover álbum dos favoritos" : "Favoritar álbum"}
-              className={`btn-press inline-flex h-10 w-10 items-center justify-center rounded-full border border-border bg-surface hover:bg-surface-hover ${
-                starred ? "text-accent" : "text-ink-muted hover:text-ink"
+              className={`btn-press inline-flex h-10 w-10 items-center justify-center rounded-[6px] border hover:bg-surface-hover ${
+                starred
+                  ? "border-accent-border bg-accent-soft text-accent"
+                  : "border-border bg-surface text-ink-muted hover:text-ink"
               }`}
             >
               <Heart className={`h-4 w-4 ${starred ? "fill-current" : ""}`} />
@@ -215,7 +249,7 @@ export function AlbumDetailView({ id }: { id: string }) {
               onClick={() => setShareOpen(true)}
               aria-label="Compartilhar álbum nos Stories"
               title="Compartilhar Story"
-              className="btn-press inline-flex h-10 w-10 items-center justify-center rounded-full border border-border bg-surface text-ink-muted hover:bg-surface-hover hover:text-ink"
+              className="btn-press inline-flex h-10 w-10 items-center justify-center rounded-[6px] border border-border bg-surface text-ink-muted hover:bg-surface-hover hover:text-ink"
             >
               <Share2 className="h-4 w-4" />
             </button>
@@ -223,15 +257,16 @@ export function AlbumDetailView({ id }: { id: string }) {
         </div>
       </header>
 
+      {/* Tracklist Ledger */}
       <div className="flex flex-col">
-        <div className="grid grid-cols-[2rem_minmax(0,1fr)_auto_auto_3.5rem] gap-3 border-b border-border-subtle px-3 pb-2 text-xs font-medium text-ink-subtle">
+        <div className="grid grid-cols-[2rem_minmax(0,1fr)_auto_auto_3.5rem] gap-3 border-b border-border px-3 pb-2 text-xs font-medium text-ink-subtle">
           <span className="text-center">#</span>
-          <span>Título</span>
+          <span>Faixa</span>
           <span className="hidden lg:block">Formato</span>
           <span />
           <span className="text-right">Duração</span>
         </div>
-        <div className="mt-1 flex flex-col">
+        <div className="flex flex-col">
           {tracks.map((track, idx) => (
             <TrackRow
               key={track.id}
@@ -239,76 +274,86 @@ export function AlbumDetailView({ id }: { id: string }) {
               index={idx}
               allTracks={tracks}
               showAlbum={false}
-              onEditGenres={(t: Track) => setGenreTarget({ kind: "track", track: t })}
+              onEditGenres={(tr: Track) => setGenreTarget({ kind: "track", track: tr })}
             />
           ))}
         </div>
       </div>
 
+      {/* Editorial Liner Notes Insert */}
       {notes &&
         (notes.notes || notes.label || notes.catalog_number || notes.credits.length > 0) && (
-          <section className="relative overflow-hidden rounded-2xl border border-accent-border/40 bg-surface/90 p-6">
-            <div className="relative flex flex-col gap-4">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle pb-3">
-                <h2 className="flex items-center gap-2 text-sm font-semibold text-accent">
-                  <Disc3 className="h-4 w-4" />
-                  <span>Encarte &amp; Ficha Técnica</span>
-                </h2>
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11px] text-ink-subtle">
-                  {notes.label && <span>{notes.label}</span>}
-                  {notes.catalog_number && <span>CAT {notes.catalog_number}</span>}
-                  {notes.country && <span>{notes.country}</span>}
-                  {notes.release_date && <span>{notes.release_date}</span>}
-                </div>
+          <section className="flex flex-col gap-5 border-t-2 border-border pt-6">
+            <div className="flex flex-wrap items-baseline justify-between gap-3">
+              <h2 className="flex items-center gap-2.5 text-lg font-bold tracking-tight text-ink">
+                <span className="sarau-square-dot" aria-hidden="true" />
+                <span>Encarte e ficha técnica</span>
+              </h2>
+              <div className="flex flex-wrap items-center gap-2.5 text-xs tabular-nums text-ink-subtle">
+                {notes.label && <span className="text-ink-muted">{notes.label}</span>}
+                {notes.label && notes.catalog_number && (
+                  <span className="sarau-datum-sep" aria-hidden="true" />
+                )}
+                {notes.catalog_number && <span>Catálogo {notes.catalog_number}</span>}
+                {notes.country && (
+                  <>
+                    <span className="sarau-datum-sep" aria-hidden="true" />
+                    <span>{notes.country}</span>
+                  </>
+                )}
+                {notes.release_date && (
+                  <>
+                    <span className="sarau-datum-sep" aria-hidden="true" />
+                    <span>{notes.release_date}</span>
+                  </>
+                )}
               </div>
-
-              {notes.notes && (
-                <div className="max-w-3xl">
-                  <p
-                    className={`font-serif text-[15px] leading-relaxed whitespace-pre-line text-ink-muted ${
-                      notesExpanded ? "" : "line-clamp-4"
-                    }`}
-                  >
-                    {notes.notes}
-                  </p>
-                  {notes.notes.length > 260 && (
-                    <button
-                      type="button"
-                      onClick={() => setNotesExpanded((v) => !v)}
-                      className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-accent hover:underline"
-                    >
-                      {notesExpanded ? (
-                        <>
-                          <span>Mostrar menos</span>
-                          <ChevronUp className="h-3.5 w-3.5" />
-                        </>
-                      ) : (
-                        <>
-                          <span>Ler encarte completo</span>
-                          <ChevronDown className="h-3.5 w-3.5" />
-                        </>
-                      )}
-                    </button>
-                  )}
-                </div>
-              )}
-
-              {notes.credits.length > 0 && (
-                <div className="flex flex-wrap gap-2 pt-1">
-                  {notes.credits.map((credit, idx) => (
-                    <div
-                      key={`${credit.role}-${credit.name}-${idx}`}
-                      className="inline-flex items-center gap-1.5 rounded-full border border-border-subtle bg-bg/60 px-3 py-1 text-xs"
-                    >
-                      <span className="text-xs text-ink-subtle">
-                        {credit.role}
-                      </span>
-                      <span className="font-medium text-ink">{credit.name}</span>
-                    </div>
-                  ))}
-                </div>
-              )}
             </div>
+
+            {notes.notes && (
+              <div className="max-w-[65ch]">
+                <p
+                  className={`text-[15px] leading-relaxed whitespace-pre-line text-ink-muted ${
+                    notesExpanded ? "" : "line-clamp-4"
+                  }`}
+                >
+                  {notes.notes}
+                </p>
+                {notes.notes.length > 260 && (
+                  <button
+                    type="button"
+                    onClick={() => setNotesExpanded((v) => !v)}
+                    className="mt-2.5 inline-flex items-center gap-1 text-xs font-semibold whitespace-nowrap text-accent-strong hover:underline"
+                  >
+                    {notesExpanded ? (
+                      <>
+                        <span>Recolher</span>
+                        <ChevronUp className="h-3.5 w-3.5" />
+                      </>
+                    ) : (
+                      <>
+                        <span>Ler encarte</span>
+                        <ChevronDown className="h-3.5 w-3.5" />
+                      </>
+                    )}
+                  </button>
+                )}
+              </div>
+            )}
+
+            {notes.credits.length > 0 && (
+              <div className="grid grid-cols-1 gap-x-8 gap-y-2 border-t border-border-subtle pt-4 sm:grid-cols-2 lg:grid-cols-3">
+                {notes.credits.map((credit, idx) => (
+                  <div
+                    key={`${credit.role}-${credit.name}-${idx}`}
+                    className="flex items-baseline justify-between gap-3 border-b border-border-subtle/50 pb-1.5 text-xs"
+                  >
+                    <span className="shrink-0 text-ink-subtle">{credit.role}</span>
+                    <span className="truncate font-medium text-ink">{credit.name}</span>
+                  </div>
+                ))}
+              </div>
+            )}
           </section>
         )}
 

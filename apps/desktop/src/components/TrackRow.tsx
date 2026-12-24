@@ -37,6 +37,7 @@ export function TrackRow({
   const isCurrent = currentTrack?.id === track.id;
   const isPlaying = isCurrent && snapshot?.status === "playing";
   const spec = formatAudioSpec(track.suffix, track.bit_rate);
+  const trackNum = String(track.track_number ?? index + 1).padStart(2, "0");
 
   const handleStar = async (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -59,13 +60,24 @@ export function TrackRow({
           playTracks(allTracks, index);
         }
       }}
-      className={`row-hover group grid items-center gap-3 rounded-lg px-3 py-2.5 text-sm ${
+      className={`row-hover group relative grid items-center gap-3 border-b border-border-subtle/55 px-3 py-2.5 text-sm ${
         showAlbum
           ? "grid-cols-[2rem_minmax(0,2fr)_minmax(0,1.2fr)_auto_auto_3.5rem]"
           : "grid-cols-[2rem_minmax(0,1fr)_auto_auto_3.5rem]"
-      } ${isCurrent ? "bg-surface-active text-accent-strong" : "hover:bg-surface-hover"}`}
+      } ${
+        isCurrent
+          ? "bg-surface-active text-accent-strong"
+          : "hover:bg-surface-hover"
+      }`}
     >
-      <div className="flex w-8 items-center justify-center tabular-nums text-xs text-ink-subtle">
+      {isCurrent && (
+        <span
+          className="pointer-events-none absolute top-0 bottom-0 left-0 w-[2px] bg-accent"
+          aria-hidden="true"
+        />
+      )}
+
+      <div className="flex w-8 items-center justify-center text-xs tabular-nums text-ink-subtle">
         {isCurrent ? (
           <span
             className={`inline-flex h-3 items-end gap-[2px] ${isPlaying ? "" : "eq-paused"}`}
@@ -77,8 +89,8 @@ export function TrackRow({
           </span>
         ) : (
           <>
-            <span className="group-hover:hidden">{track.track_number ?? index + 1}</span>
-            <Play className="hidden h-3.5 w-3.5 fill-current text-ink group-hover:block" />
+            <span className="group-hover:hidden">{trackNum}</span>
+            <Play className="hidden h-3.5 w-3.5 fill-current text-accent-strong group-hover:block" />
           </>
         )}
       </div>
@@ -106,7 +118,7 @@ export function TrackRow({
 
       <div className="hidden items-center gap-1 lg:flex">
         {spec && (
-          <span className="rounded bg-surface-elevated px-1.5 py-0.5 font-mono text-[11px] text-ink-subtle">
+          <span className="rounded-[3px] border border-border-subtle bg-surface-elevated px-1.5 py-0.5 text-[11px] tabular-nums text-ink-subtle">
             {spec}
           </span>
         )}
@@ -122,7 +134,7 @@ export function TrackRow({
             }}
             aria-label={`Editar gêneros de ${track.title}`}
             title="Editar gêneros"
-            className="btn-press hidden rounded p-1 text-ink-subtle opacity-0 group-hover:opacity-100 hover:bg-surface-elevated hover:text-ink focus-visible:opacity-100 sm:inline-flex"
+            className="btn-press hidden rounded-[4px] p-1 text-ink-subtle opacity-0 group-hover:opacity-100 hover:bg-surface-elevated hover:text-ink focus-visible:opacity-100 sm:inline-flex"
           >
             <Tag className="h-3.5 w-3.5" />
           </button>
@@ -135,7 +147,7 @@ export function TrackRow({
           }}
           aria-label={`Tocar ${track.title} a seguir`}
           title="Tocar a seguir"
-          className="btn-press hidden rounded p-1 text-ink-subtle opacity-0 group-hover:opacity-100 hover:bg-surface-elevated hover:text-ink focus-visible:opacity-100 sm:inline-flex"
+          className="btn-press hidden rounded-[4px] p-1 text-ink-subtle opacity-0 group-hover:opacity-100 hover:bg-surface-elevated hover:text-ink focus-visible:opacity-100 sm:inline-flex"
         >
           <ListEnd className="h-3.5 w-3.5" />
         </button>
@@ -147,7 +159,7 @@ export function TrackRow({
           }}
           aria-label={`Adicionar ${track.title} à fila`}
           title="Adicionar à fila"
-          className="btn-press hidden rounded p-1 text-ink-subtle opacity-0 group-hover:opacity-100 hover:bg-surface-elevated hover:text-ink focus-visible:opacity-100 sm:inline-flex"
+          className="btn-press hidden rounded-[4px] p-1 text-ink-subtle opacity-0 group-hover:opacity-100 hover:bg-surface-elevated hover:text-ink focus-visible:opacity-100 sm:inline-flex"
         >
           <ListPlus className="h-3.5 w-3.5" />
         </button>
@@ -155,7 +167,7 @@ export function TrackRow({
           type="button"
           onClick={handleStar}
           aria-label={starred ? `Remover ${track.title} dos favoritos` : `Favoritar ${track.title}`}
-          className={`btn-press rounded p-1 hover:bg-surface-elevated ${
+          className={`btn-press rounded-[4px] p-1 hover:bg-surface-elevated ${
             starred
               ? "text-accent opacity-100"
               : "text-ink-subtle opacity-0 group-hover:opacity-100 hover:text-ink focus-visible:opacity-100"
@@ -163,7 +175,7 @@ export function TrackRow({
         >
           <motion.span
             key={heartPopKey}
-            initial={heartPopKey > 0 ? { scale: 1.28 } : false}
+            initial={heartPopKey > 0 ? { scale: 1.24 } : false}
             animate={{ scale: 1 }}
             transition={{ type: "spring", stiffness: 520, damping: 18 }}
             className="inline-flex"
@@ -173,7 +185,7 @@ export function TrackRow({
         </button>
       </div>
 
-      <div className="text-right font-mono text-xs tabular-nums text-ink-muted">
+      <div className="text-right text-xs tabular-nums text-ink-muted">
         {formatDuration(track.duration_ms)}
       </div>
     </div>

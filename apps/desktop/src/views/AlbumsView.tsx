@@ -11,7 +11,7 @@ const SORT_OPTIONS: Array<{ id: SortKind; label: string }> = [
   { id: "newest", label: "Recentes" },
   { id: "recent", label: "Tocados" },
   { id: "frequent", label: "Mais ouvidos" },
-  { id: "alphabetical_name", label: "A–Z" },
+  { id: "alphabetical_name", label: "A-Z" },
   { id: "random", label: "Aleatório" },
 ];
 
@@ -45,16 +45,23 @@ export function AlbumsView() {
   }, [config, kind]);
 
   return (
-    <div className="flex flex-col gap-6">
-      <header className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+    <div className="flex flex-col gap-6 pb-8">
+      <header className="flex flex-col justify-between gap-4 border-b border-border pb-4 sm:flex-row sm:items-end">
         <div>
-          <h1 className="text-3xl font-semibold tracking-tight text-ink">Álbuns</h1>
-          <p className="mt-1 text-sm text-ink-muted tabular-nums">
-            {loading ? "Carregando..." : `${albums.length} exibidos`}
+          <div className="flex items-center gap-2.5">
+            <span className="sarau-square-dot" aria-hidden="true" />
+            <h1 className="text-3xl font-bold tracking-tight text-ink">Álbuns</h1>
+          </div>
+          <p className="mt-1 text-sm tabular-nums text-ink-muted">
+            {loading ? "Carregando…" : `${albums.length} discos no acervo`}
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Ordenação de álbuns">
+        <div
+          className="flex flex-wrap items-center gap-1 rounded-[8px] border border-border-subtle bg-surface p-1"
+          role="tablist"
+          aria-label="Ordenação de álbuns"
+        >
           {SORT_OPTIONS.map((opt) => (
             <button
               key={opt.id}
@@ -62,10 +69,10 @@ export function AlbumsView() {
               role="tab"
               aria-selected={kind === opt.id}
               onClick={() => setKind(opt.id)}
-              className={`btn-press rounded-full px-3.5 py-1.5 text-xs font-medium ${
+              className={`btn-press rounded-[5px] px-3 py-1.5 text-xs font-medium whitespace-nowrap ${
                 kind === opt.id
                   ? "bg-accent text-accent-ink"
-                  : "bg-surface text-ink-muted hover:bg-surface-hover hover:text-ink"
+                  : "text-ink-muted hover:bg-surface-hover hover:text-ink"
               }`}
             >
               {opt.label}
@@ -75,15 +82,15 @@ export function AlbumsView() {
       </header>
 
       {loading ? (
-        <StateNotice kind="loading" message="Carregando álbuns..." />
+        <StateNotice kind="loading" message="Carregando álbuns…" />
       ) : error ? (
         <StateNotice kind="error" title="Falha ao listar álbuns" message={error} showConfigure />
       ) : albums.length === 0 ? (
         <StateNotice kind="empty" message="Nenhum álbum encontrado." />
       ) : (
         <div className="album-grid">
-          {albums.map((album) => (
-            <AlbumCard key={album.id} album={album} />
+          {albums.map((album, idx) => (
+            <AlbumCard key={album.id} album={album} priority={idx < 4} />
           ))}
         </div>
       )}

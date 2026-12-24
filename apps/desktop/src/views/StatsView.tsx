@@ -126,7 +126,7 @@ export function StatsView() {
               value={selectedMonth}
               onChange={(e) => setSelectedMonth(e.target.value)}
               aria-label="Selecionar mês"
-              className="rounded-full border border-border bg-surface px-3 py-1.5 text-xs font-medium text-ink"
+              className="rounded-[6px] border border-border bg-surface px-3 py-1.5 text-xs font-medium text-ink"
             >
               {months.map((m) => (
                 <option key={m} value={m} className="bg-surface text-ink">
@@ -137,7 +137,7 @@ export function StatsView() {
           )}
 
           <LayoutGroup id="stats-range">
-            <div className="flex items-center gap-1 rounded-full border border-border bg-surface p-1">
+            <div className="flex items-center gap-1 rounded-[8px] border border-border bg-surface p-1">
               {RANGES.map((opt) => {
                 const active = range === opt.id;
                 return (
@@ -145,15 +145,15 @@ export function StatsView() {
                     key={opt.id}
                     type="button"
                     onClick={() => setRange(opt.id)}
-                    className={`btn-press relative rounded-full px-3 py-1 text-xs font-medium ${
+                    className={`btn-press relative rounded-[5px] px-3 py-1 text-xs font-medium whitespace-nowrap ${
                       active ? "text-accent-ink" : "text-ink-muted hover:text-ink"
                     }`}
                   >
                     {active && (
                       <motion.span
                         layoutId="stats-range-pill"
-                        transition={{ type: "spring", stiffness: 500, damping: 36 }}
-                        className="pointer-events-none absolute inset-0 rounded-full bg-accent"
+                        transition={{ type: "spring", stiffness: 520, damping: 36 }}
+                        className="pointer-events-none absolute inset-0 rounded-[5px] bg-accent"
                       />
                     )}
                     <span className="relative z-10">{opt.label}</span>
@@ -167,7 +167,7 @@ export function StatsView() {
             type="button"
             onClick={handleOpenCard}
             disabled={!stats || stats.total_plays === 0}
-            className="btn-press inline-flex items-center gap-1.5 rounded-full bg-accent px-3.5 py-1.5 text-xs font-semibold text-accent-ink hover:bg-accent-strong disabled:opacity-40"
+            className="btn-press inline-flex items-center gap-1.5 rounded-[6px] bg-accent px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap text-accent-ink hover:bg-accent-strong disabled:opacity-40"
           >
             <Share2 className="h-3.5 w-3.5" />
             <span>{range === "month" ? "Gerar Card Mensal" : "Gerar Card"}</span>
@@ -199,42 +199,42 @@ export function StatsView() {
           <>
             {/* Hero KPIs */}
             <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-              <div className="rounded-2xl border border-border bg-surface p-4">
+              <div className="rounded-[8px] border border-border bg-surface p-4">
                 <div className="flex items-center gap-2 text-xs text-ink-subtle">
                   <Clock className="h-3.5 w-3.5 text-accent" />
                   <span>Tempo ouvido</span>
                 </div>
-                <div className="mt-2 text-2xl font-semibold tracking-tight text-ink tabular-nums">
+                <div className="mt-2 text-2xl font-bold tracking-tight text-ink tabular-nums">
                   {formatHoursMinutes(stats.total_listened_ms)}
                 </div>
               </div>
-              <div className="rounded-2xl border border-border bg-surface p-4">
+              <div className="rounded-[8px] border border-border bg-surface p-4">
                 <div className="flex items-center gap-2 text-xs text-ink-subtle">
                   <Headphones className="h-3.5 w-3.5 text-accent" />
                   <span>Reproduções</span>
                 </div>
-                <div className="mt-2 text-2xl font-semibold tracking-tight text-ink tabular-nums">
+                <div className="mt-2 text-2xl font-bold tracking-tight text-ink tabular-nums">
                   {stats.total_plays}
                 </div>
               </div>
-              <div className="rounded-2xl border border-border bg-surface p-4">
+              <div className="rounded-[8px] border border-border bg-surface p-4">
                 <div className="flex items-center gap-2 text-xs text-ink-subtle">
                   <Disc3 className="h-3.5 w-3.5 text-accent" />
                   <span>Álbuns únicos</span>
                 </div>
-                <div className="mt-2 text-2xl font-semibold tracking-tight text-ink tabular-nums">
+                <div className="mt-2 text-2xl font-bold tracking-tight text-ink tabular-nums">
                   {stats.unique_albums}
                 </div>
               </div>
-              <div className="rounded-2xl border border-border bg-surface p-4">
+              <div className="rounded-[8px] border border-border bg-surface p-4">
                 <div className="flex items-center gap-2 text-xs text-ink-subtle">
                   <Mic2 className="h-3.5 w-3.5 text-accent" />
                   <span>Horário favorito</span>
                 </div>
-                <div className="mt-2 text-2xl font-semibold tracking-tight text-ink tabular-nums">
+                <div className="mt-2 text-2xl font-bold tracking-tight text-ink tabular-nums">
                   {stats.peak_hour !== null
                     ? `${String(stats.peak_hour).padStart(2, "0")}h`
-                    : "—"}
+                    : "-"}
                 </div>
               </div>
             </div>
@@ -251,24 +251,25 @@ export function StatsView() {
                       onClick={() => {
                         if (a.album_id) navigate({ name: "album", id: a.album_id });
                       }}
-                      className="group flex flex-col gap-2 rounded-xl border border-border-subtle bg-surface p-2.5 text-left hover:bg-surface-hover"
+                      className="group flex flex-col gap-2 rounded-[8px] border border-border-subtle bg-surface p-2.5 text-left hover:border-accent-border hover:bg-surface-hover"
                     >
-                      <div className="relative aspect-square w-full overflow-hidden rounded-lg bg-surface-elevated">
+                      <div className="relative aspect-square w-full overflow-hidden rounded-[5px] bg-surface-elevated">
                         <Artwork
                           coverId={a.cover_art_id}
                           alt={a.album}
                           size={300}
-                          className="artwork-zoom h-full w-full"
+                          className="h-full w-full"
                         />
-                        <span className="absolute top-1.5 left-1.5 rounded-full bg-bg/85 px-2 py-0.5 font-mono text-[10px] font-semibold text-ink">
-                          #{idx + 1}
+                        <span className="absolute top-1.5 left-1.5 rounded-[3px] bg-bg/90 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-ink">
+                          {String(idx + 1).padStart(2, "0")}
                         </span>
                       </div>
                       <div className="min-w-0">
                         <div className="truncate text-xs font-semibold text-ink">{a.album}</div>
                         <div className="truncate text-[11px] text-ink-muted">{a.artist}</div>
-                        <div className="mt-0.5 font-mono text-[10px] text-accent">
-                          {a.plays} plays · {formatHoursMinutes(a.listened_ms)}
+                        <div className="mt-1 flex items-center justify-between text-[11px] tabular-nums text-accent-strong">
+                          <span>{a.plays}x</span>
+                          <span className="text-ink-subtle">{formatHoursMinutes(a.listened_ms)}</span>
                         </div>
                       </div>
                     </button>
@@ -341,9 +342,9 @@ export function StatsView() {
 
             {/* Top Artists + Top Genres */}
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-              <div className="rounded-2xl border border-border bg-surface p-5">
+              <div className="rounded-[8px] border border-border bg-surface p-5">
                 <h2 className="mb-3 text-sm font-semibold text-ink">Artistas mais ouvidos</h2>
-                <div className="flex flex-col gap-2">
+                <div className="flex flex-col gap-1.5">
                   {stats.top_artists.slice(0, 8).map((ar, i) => (
                     <button
                       key={`${ar.artist_id ?? ar.artist}-${i}`}
@@ -351,25 +352,27 @@ export function StatsView() {
                       onClick={() => {
                         if (ar.artist_id) navigate({ name: "artist", id: ar.artist_id });
                       }}
-                      className="flex items-center gap-3 rounded-lg px-2 py-1.5 text-left hover:bg-surface-hover"
+                      className="flex items-center gap-3 rounded-[6px] px-2 py-1.5 text-left hover:bg-surface-hover"
                     >
-                      <span className="w-5 font-mono text-xs text-ink-subtle">{i + 1}</span>
+                      <span className="w-5 text-xs tabular-nums text-ink-subtle">
+                        {String(i + 1).padStart(2, "0")}
+                      </span>
                       <Artwork
                         coverId={ar.cover_art_id}
                         alt={ar.artist}
                         size={80}
-                        className="h-9 w-9 shrink-0 rounded-full"
+                        className="h-9 w-9 shrink-0 rounded-[4px]"
                       />
                       <span className="min-w-0 flex-1 truncate text-sm font-medium text-ink">
                         {ar.artist}
                       </span>
-                      <span className="font-mono text-xs text-ink-muted">{ar.plays} plays</span>
+                      <span className="text-xs tabular-nums text-ink-muted">{ar.plays}x</span>
                     </button>
                   ))}
                 </div>
               </div>
 
-              <div className="rounded-2xl border border-border bg-surface p-5">
+              <div className="rounded-[8px] border border-border bg-surface p-5">
                 <h2 className="mb-3 text-sm font-semibold text-ink">Gêneros dominantes</h2>
                 {stats.top_genres.length === 0 ? (
                   <p className="text-xs text-ink-subtle">Sem gêneros nos registros ainda.</p>
@@ -381,13 +384,13 @@ export function StatsView() {
                         <div key={g.genre} className="flex flex-col gap-1">
                           <div className="flex items-center justify-between text-xs">
                             <span className="font-medium text-ink">{g.genre}</span>
-                            <span className="font-mono text-[11px] text-ink-muted">
-                              {g.plays} plays
+                            <span className="text-[11px] tabular-nums text-ink-muted">
+                              {g.plays}x
                             </span>
                           </div>
-                          <div className="h-1.5 overflow-hidden rounded-full bg-surface-elevated">
+                          <div className="h-1.5 overflow-hidden rounded-[2px] bg-surface-elevated">
                             <div
-                              className="h-full rounded-full bg-accent"
+                              className="h-full rounded-[2px] bg-accent"
                               style={{ width: `${pct}%` }}
                             />
                           </div>

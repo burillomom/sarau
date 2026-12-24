@@ -154,13 +154,13 @@ export function WrappedShareModal({
       setFeedbackErr(null);
       const ok = await copyWrappedPng(canvas);
       if (!ok) {
-        setFeedbackErr("Seu navegador não permite copiar imagens — use Baixar PNG.");
+        setFeedbackErr("Seu navegador não permite copiar imagens, use Baixar PNG.");
         return;
       }
       setCopied(true);
       window.setTimeout(() => setCopied(false), 2000);
     } catch {
-      setFeedbackErr("Falha ao copiar imagem — use Baixar PNG.");
+      setFeedbackErr("Falha ao copiar imagem, use Baixar PNG.");
     }
   };
 
@@ -173,7 +173,7 @@ export function WrappedShareModal({
           exit={{ opacity: 0 }}
           transition={{ duration: 0.18 }}
           onClick={onClose}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-backdrop p-4"
         >
           <motion.div
             initial={{ opacity: 0, scale: 0.97, y: 10 }}
@@ -181,15 +181,17 @@ export function WrappedShareModal({
             exit={{ opacity: 0, scale: 0.985, y: 4 }}
             transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
             onClick={(e) => e.stopPropagation()}
-            className="flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-border bg-surface shadow-2xl md:flex-row"
+            className="flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-[10px] bg-surface md:flex-row"
+            style={{ boxShadow: "var(--shadow-popover)" }}
           >
             {/* Preview Column */}
             <div className="flex flex-1 items-center justify-center bg-bg/90 p-5 md:p-6">
-              <div className="relative flex aspect-[9/16] max-h-[68vh] w-auto max-w-full items-center justify-center overflow-hidden rounded-2xl border border-border-subtle shadow-2xl">
+              <div className="relative flex aspect-[9/16] max-h-[68vh] w-auto max-w-full items-center justify-center overflow-hidden rounded-[10px] border border-border-subtle">
                 <canvas
                   ref={canvasRef}
                   width={STORY_WIDTH}
                   height={STORY_HEIGHT}
+                  aria-label="Prévia do card de resumo para compartilhamento"
                   className="h-full w-full object-contain"
                 />
                 {loadingCovers && (

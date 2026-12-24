@@ -1170,8 +1170,9 @@ pub fn build_tree(
         nodes: &HashMap<String, (String, u32, u32)>,
         children_of: &HashMap<String, Vec<String>>,
         visited: &mut HashSet<String>,
+        rolled_counts: &mut HashMap<String, (u32, u32)>,
     ) -> GenreTreeNode {
-        let (name, album_count, song_count) = nodes[key].clone();
+        let (name, raw_albums, raw_songs) = nodes[key].clone();
         visited.insert(key.to_owned());
         let mut children = Vec::new();
         if let Some(kids) = children_of.get(key) {
@@ -1184,10 +1185,32 @@ pub fn build_tree(
                         nodes,
                         children_of,
                         visited,
+                        rolled_counts,
                     ));
                 }
             }
         }
+        children.sort_by(|a, b| {
+            b.album_count
+                .cmp(&a.album_count)
+                .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+        });
+
+        let children_album_sum: u32 = children.iter().map(|c| c.album_count).sum();
+        let children_song_sum: u32 = children.iter().map(|c| c.song_count).sum();
+        let max_child_albums: u32 = children.iter().map(|c| c.album_count).max().unwrap_or(0);
+        let max_child_songs: u32 = children.iter().map(|c| c.song_count).max().unwrap_or(0);
+
+        let (album_count, song_count) = if raw_albums == 0 && !children.is_empty() {
+            (children_album_sum, children_song_sum)
+        } else {
+            (
+                raw_albums.max(max_child_albums),
+                raw_songs.max(max_child_songs),
+            )
+        };
+        rolled_counts.insert(key.to_owned(), (album_count, song_count));
+
         GenreTreeNode {
             name,
             parent,
@@ -1199,25 +1222,45 @@ pub fn build_tree(
     }
 
     let mut visited = HashSet::new();
-    let roots: Vec<GenreTreeNode> = root_keys
+    let mut rolled_counts: HashMap<String, (u32, u32)> = HashMap::new();
+    let mut roots: Vec<GenreTreeNode> = root_keys
         .iter()
-        .map(|k| build_node(k, None, 0, &nodes, &children_of, &mut visited))
+        .map(|k| {
+            build_node(
+                k,
+                None,
+                0,
+                &nodes,
+                &children_of,
+                &mut visited,
+                &mut rolled_counts,
+            )
+        })
         .collect();
+    roots.sort_by(|a, b| {
+        b.album_count
+            .cmp(&a.album_count)
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+    });
 
     let mut flat: Vec<GenreFlatItem> = nodes
         .iter()
-        .map(|(k, (name, album_count, song_count))| {
+        .map(|(k, (name, raw_albums, raw_songs))| {
             let ancestors = ancestors_of(name, &canonical_parent_map);
             let parent = ancestors.last().cloned();
             let depth = ancestors.len();
             let child_count = children_of.get(k).map(|v| v.len()).unwrap_or(0);
+            let (album_count, song_count) = rolled_counts
+                .get(k)
+                .copied()
+                .unwrap_or((*raw_albums, *raw_songs));
             GenreFlatItem {
                 name: name.clone(),
                 parent,
                 ancestors,
                 depth,
-                album_count: *album_count,
-                song_count: *song_count,
+                album_count,
+                song_count,
                 child_count,
             }
         })
@@ -1467,5 +1510,44 @@ mod tests {
         // Sorted by album_count desc, so Navidrome's "Post-hardcore" (14) comes before "Shoegaze" (0).
         assert_eq!(alt.children[0].name, "Post-hardcore");
         assert_eq!(alt.children[1].name, "Shoegaze");
+    }
+
+    #[test]
+    fn rolls_up_counts_for_virtual_umbrella_parents() {
+        let mut data = GenreHierarchyData {
+            parent_map: BTreeMap::new(),
+            custom_genres: BTreeSet::new(),
+            locked_albums: BTreeSet::new(),
+        };
+        data.custom_genres.insert("Brasilidades".into());
+        data.parent_map.insert("MPB".into(), "Brasilidades".into());
+        data.parent_map
+            .insert("Samba".into(), "Brasilidades".into());
+
+        let live = vec![
+            Genre {
+                name: "MPB".into(),
+                album_count: 12,
+                song_count: 140,
+            },
+            Genre {
+                name: "Samba".into(),
+                album_count: 5,
+                song_count: 55,
+            },
+        ];
+
+        let resp = build_tree(&live, &data, true);
+        assert_eq!(resp.roots.len(), 1);
+        assert_eq!(resp.roots[0].name, "Brasilidades");
+        assert_eq!(resp.roots[0].album_count, 17);
+        assert_eq!(resp.roots[0].song_count, 195);
+        let flat_br = resp
+            .flat
+            .iter()
+            .find(|g| g.name == "Brasilidades")
+            .expect("flat item present");
+        assert_eq!(flat_br.album_count, 17);
+        assert_eq!(flat_br.song_count, 195);
     }
 }

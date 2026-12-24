@@ -36,7 +36,7 @@ export function QueueDrawer() {
             transition={{ duration: 0.26, ease: [0.22, 1, 0.36, 1] }}
             role="dialog"
             aria-label={t.queue}
-            className="fixed top-0 right-0 bottom-20 z-40 flex w-full max-w-sm flex-col border-l border-border bg-surface"
+            className="fixed top-0 right-0 bottom-[82px] z-40 flex w-full max-w-sm flex-col border-l border-border bg-surface"
           >
             <div className="flex items-center justify-between border-b border-border-subtle px-5 py-4">
               <div>
@@ -80,12 +80,12 @@ export function QueueDrawer() {
                       <div className="mb-1.5 text-xs font-medium text-ink-subtle">
                         Tocando agora
                       </div>
-                      <div className="flex items-center gap-3 rounded-lg bg-surface-active p-2.5">
+                      <div className="flex items-center gap-3 rounded-md border-l-2 border-accent bg-surface-active p-2.5">
                         <Artwork
                           coverId={currentTrack.cover_art_id}
                           alt={currentTrack.album}
                           size={120}
-                          className="h-11 w-11 shrink-0 rounded-md"
+                          className="h-11 w-11 shrink-0 rounded-[4px]"
                         />
                         <div className="min-w-0 flex-1">
                           <div className="truncate text-sm font-medium text-accent-strong">
@@ -95,7 +95,7 @@ export function QueueDrawer() {
                             {currentTrack.artist}
                           </div>
                         </div>
-                        <span className="font-mono text-xs tabular-nums text-ink-muted">
+                        <span className="text-xs tabular-nums text-ink-muted">
                           {formatDuration(currentTrack.duration_ms)}
                         </span>
                       </div>
@@ -121,7 +121,7 @@ export function QueueDrawer() {
                             coverId={track.cover_art_id}
                             alt={track.album}
                             size={120}
-                            className="h-9 w-9 shrink-0 rounded"
+                            className="h-9 w-9 shrink-0 rounded-[4px]"
                           />
                           <div className="min-w-0 flex-1">
                             <div className="truncate text-sm font-medium text-ink">
@@ -132,7 +132,7 @@ export function QueueDrawer() {
                             </div>
                           </div>
                         </button>
-                        <span className="font-mono text-xs tabular-nums text-ink-subtle group-hover:hidden">
+                        <span className="text-xs tabular-nums text-ink-subtle group-hover:hidden">
                           {formatDuration(track.duration_ms)}
                         </span>
                         <div className="hidden items-center gap-0.5 group-hover:flex focus-within:flex">

@@ -47,13 +47,13 @@ export function PlaylistsView() {
               onClick={() => navigate({ name: "playlist", id: pl.id })}
               className="group flex min-w-0 flex-col gap-2.5 text-left"
             >
-              <div className="aspect-square w-full overflow-hidden rounded-lg bg-surface-elevated">
+              <div className="aspect-square w-full overflow-hidden rounded-[6px] border border-border-subtle bg-surface-elevated group-hover:border-accent-border">
                 {pl.cover_art_id ? (
                   <Artwork
                     coverId={pl.cover_art_id}
                     alt={pl.name}
                     size={400}
-                    className="artwork-zoom h-full w-full"
+                    className="h-full w-full"
                   />
                 ) : (
                   <div className="flex h-full w-full items-center justify-center text-ink-subtle">

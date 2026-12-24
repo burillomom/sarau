@@ -100,7 +100,7 @@ export function DownloadsView() {
 
         <div className="flex items-center gap-2.5">
           {activeCount > 0 && (
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-accent/35 bg-accent-soft px-3 py-1 font-mono text-xs text-accent-strong">
+            <span className="inline-flex items-center gap-1.5 rounded-[4px] border border-accent-border bg-accent-soft px-3 py-1 text-xs tabular-nums text-accent-strong">
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
               <span>{activeCount} ativo{activeCount > 1 ? "s" : ""}</span>
             </span>
@@ -109,7 +109,7 @@ export function DownloadsView() {
             <button
               type="button"
               onClick={() => handleAction(() => clearFinishedDownloads(config))}
-              className="btn-press inline-flex items-center gap-1.5 rounded-full border border-border bg-surface px-3.5 py-1.5 text-xs font-medium text-ink-muted hover:bg-surface-hover hover:text-ink"
+              className="btn-press inline-flex items-center gap-1.5 rounded-[6px] border border-border bg-surface px-3.5 py-1.5 text-xs font-medium whitespace-nowrap text-ink-muted hover:bg-surface-hover hover:text-ink"
             >
               <Trash2 className="h-3.5 w-3.5" />
               <span>Limpar concluídos</span>
@@ -145,10 +145,10 @@ export function DownloadsView() {
             return (
               <div
                 key={job.id}
-                className="flex flex-col gap-3 rounded-2xl border border-border-subtle bg-surface p-4 sm:flex-row sm:items-center"
+                className="flex flex-col gap-3 rounded-[8px] border border-border-subtle bg-surface p-4 sm:flex-row sm:items-center"
               >
                 <div className="flex min-w-0 flex-1 items-center gap-3.5">
-                  <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-border-subtle bg-surface-elevated">
+                  <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-[6px] border border-border-subtle bg-surface-elevated">
                     {job.cover_url ? (
                       <img
                         src={job.cover_url}
@@ -164,20 +164,30 @@ export function DownloadsView() {
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="truncate text-sm font-semibold text-ink">{job.album}</span>
                       <span
-                        className={`rounded-full border px-2 py-0.5 font-mono text-[11px] font-medium ${badge.className}`}
+                        className={`rounded-[3px] border px-2 py-0.5 text-[11px] font-medium ${badge.className}`}
                       >
                         {badge.label}
                       </span>
                       {job.attempt > 0 && job.total_candidates > 0 && active && (
-                        <span className="font-mono text-[10px] text-ink-subtle">
+                        <span className="text-[11px] tabular-nums text-ink-subtle">
                           fonte {job.attempt}/{job.total_candidates}
                         </span>
                       )}
                     </div>
-                    <div className="mt-0.5 truncate text-xs text-ink-muted">
-                      {job.artist}
-                      {job.year ? ` · ${job.year}` : ""}
-                      {job.current_peer && active ? ` · peer: ${job.current_peer}` : ""}
+                    <div className="mt-0.5 flex flex-wrap items-center gap-2 truncate text-xs text-ink-muted">
+                      <span>{job.artist}</span>
+                      {job.year && (
+                        <>
+                          <span className="sarau-datum-sep" aria-hidden="true" />
+                          <span className="tabular-nums">{job.year}</span>
+                        </>
+                      )}
+                      {job.current_peer && active && (
+                        <>
+                          <span className="sarau-datum-sep" aria-hidden="true" />
+                          <span>peer {job.current_peer}</span>
+                        </>
+                      )}
                     </div>
                     <div className="mt-1 flex items-center gap-1.5 text-xs text-ink-subtle">
                       {job.status === "completed" && (
@@ -189,19 +199,18 @@ export function DownloadsView() {
 
                     {(job.status === "downloading" || job.status === "processing") && (
                       <div className="mt-2 flex items-center gap-2.5">
-                        <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-elevated">
+                        <div className="h-1.5 flex-1 overflow-hidden rounded-[2px] bg-surface-elevated">
                           <div
-                            className={`h-full w-full origin-left rounded-full transition-transform duration-300 ${
+                            className={`h-full w-full origin-left rounded-[2px] transition-transform duration-300 ${
                               job.status === "processing" ? "bg-accent-strong" : "bg-accent"
                             }`}
                             style={{ transform: `scaleX(${Math.max(0.04, Math.min(1, job.percent / 100))})` }}
                           />
                         </div>
-                        <span className="shrink-0 font-mono text-[11px] text-ink-muted tabular-nums">
+                        <span className="shrink-0 text-[11px] tabular-nums text-ink-muted">
                           {job.total_tracks > 0
-                            ? `${job.completed_tracks}/${job.total_tracks} · `
-                            : ""}
-                          {job.percent}%
+                            ? `${job.completed_tracks}/${job.total_tracks} (${job.percent}%)`
+                            : `${job.percent}%`}
                         </span>
                       </div>
                     )}
@@ -213,7 +222,7 @@ export function DownloadsView() {
                     <button
                       type="button"
                       onClick={() => navigate({ name: "album", id: job.navidrome_album_id! })}
-                      className="btn-press inline-flex items-center gap-1.5 rounded-full bg-accent px-3.5 py-1.5 text-xs font-semibold text-accent-ink hover:bg-accent-strong"
+                      className="btn-press inline-flex items-center gap-1.5 rounded-[6px] bg-accent px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap text-accent-ink hover:bg-accent-strong"
                     >
                       <ExternalLink className="h-3.5 w-3.5" />
                       <span>Abrir álbum</span>
@@ -224,7 +233,7 @@ export function DownloadsView() {
                     <button
                       type="button"
                       onClick={() => handleAction(() => nextDownloadSource(config, job.id))}
-                      className="btn-press inline-flex items-center gap-1 rounded-full border border-border bg-surface-elevated px-3 py-1.5 text-xs font-medium text-ink hover:bg-surface-hover"
+                      className="btn-press inline-flex items-center gap-1 rounded-[6px] border border-border bg-surface-elevated px-3 py-1.5 text-xs font-medium whitespace-nowrap text-ink hover:bg-surface-hover"
                     >
                       <SkipForward className="h-3.5 w-3.5" />
                       <span>Trocar fonte</span>
@@ -235,7 +244,7 @@ export function DownloadsView() {
                     <button
                       type="button"
                       onClick={() => handleAction(() => cancelDownload(config, job.id))}
-                      className="btn-press inline-flex items-center gap-1 rounded-full border border-border bg-surface-elevated px-3 py-1.5 text-xs font-medium text-ink-muted hover:bg-danger-soft hover:text-danger"
+                      className="btn-press inline-flex items-center gap-1 rounded-[6px] border border-border bg-surface-elevated px-3 py-1.5 text-xs font-medium whitespace-nowrap text-ink-muted hover:bg-danger-soft hover:text-danger"
                     >
                       <X className="h-3.5 w-3.5" />
                       <span>Cancelar</span>
@@ -246,7 +255,7 @@ export function DownloadsView() {
                     <button
                       type="button"
                       onClick={() => handleAction(() => retryDownload(config, job.id))}
-                      className="btn-press inline-flex items-center gap-1 rounded-full border border-border bg-surface-elevated px-3 py-1.5 text-xs font-medium text-ink hover:bg-surface-hover"
+                      className="btn-press inline-flex items-center gap-1 rounded-[6px] border border-border bg-surface-elevated px-3 py-1.5 text-xs font-medium whitespace-nowrap text-ink hover:bg-surface-hover"
                     >
                       <RotateCcw className="h-3.5 w-3.5" />
                       <span>Tentar novamente</span>

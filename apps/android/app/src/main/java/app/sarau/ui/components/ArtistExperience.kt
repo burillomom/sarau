@@ -83,17 +83,35 @@ fun AudioFormatBadge(
     if (format.isNullOrBlank()) return
     val colors = LocalSarauColors.current
     val lossless = isLosslessFormat(format)
-    Text(
-        text = format,
-        fontSize = 9.sp,
-        fontWeight = FontWeight.Bold,
-        color = if (lossless) colors.accentStrong else colors.inkMuted,
-        maxLines = 1,
+    val badgeShape = RoundedCornerShape(3.dp)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
         modifier = modifier
-            .clip(RoundedCornerShape(6.dp))
-            .background(colors.bg.copy(alpha = 0.78f))
+            .clip(badgeShape)
+            .background(colors.bg.copy(alpha = 0.86f))
+            .border(
+                0.75.dp,
+                if (lossless) colors.accent.copy(alpha = 0.45f) else colors.border.copy(alpha = 0.6f),
+                badgeShape,
+            )
             .padding(horizontal = 5.dp, vertical = 2.dp),
-    )
+    ) {
+        if (lossless) {
+            Box(
+                modifier = Modifier
+                    .size(4.dp)
+                    .background(colors.accent),
+            )
+        }
+        Text(
+            text = format,
+            fontSize = 9.sp,
+            fontWeight = FontWeight.Bold,
+            color = if (lossless) colors.accentStrong else colors.inkMuted,
+            maxLines = 1,
+        )
+    }
 }
 
 @Composable
@@ -107,29 +125,40 @@ fun ArtistBioCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(colors.surface.copy(alpha = 0.78f))
             .clickable { expanded = !expanded }
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+            .padding(top = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(
-            text = "Sobre",
-            color = colors.inkSubtle,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Medium,
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(colors.border.copy(alpha = 0.6f)),
         )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(top = 6.dp),
+        ) {
+            Box(modifier = Modifier.size(5.dp).background(colors.accent))
+            Text(
+                text = "Sobre o artista",
+                color = colors.ink,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+            )
+        }
         Text(
             text = biography,
             color = colors.inkMuted,
             fontSize = 13.sp,
-            lineHeight = 19.sp,
+            lineHeight = 20.sp,
             maxLines = if (expanded) Int.MAX_VALUE else 3,
             overflow = TextOverflow.Ellipsis,
         )
         if (biography.length > 180) {
             Text(
-                text = if (expanded) "Mostrar menos" else "Ler mais",
+                text = if (expanded) "Recolher" else "Ler biografia",
                 color = colors.accentStrong,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -181,11 +210,19 @@ fun ArtistTopTracksSection(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .background(colors.surface.copy(alpha = 0.68f))
-                .border(1.dp, colors.border.copy(alpha = 0.28f), RoundedCornerShape(16.dp)),
+                .clip(RoundedCornerShape(8.dp))
+                .background(colors.surface)
+                .border(1.dp, colors.border.copy(alpha = 0.55f), RoundedCornerShape(8.dp)),
         ) {
             visible.forEachIndexed { idx, track ->
+                if (idx > 0) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(1.dp)
+                            .background(colors.border.copy(alpha = 0.35f)),
+                    )
+                }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -195,11 +232,11 @@ fun ArtistTopTracksSection(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Text(
-                        text = "${idx + 1}",
+                        text = String.format("%02d", idx + 1),
                         color = colors.inkSubtle,
                         fontSize = 12.sp,
-                        modifier = Modifier.width(18.dp),
-                        textAlign = TextAlign.Center,
+                        modifier = Modifier.width(22.dp),
+                        textAlign = TextAlign.Start,
                     )
                     AsyncImage(
                         model = container.api.coverUrl(config, track.coverArtId, 96),
@@ -207,7 +244,7 @@ fun ArtistTopTracksSection(
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .size(40.dp)
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(RoundedCornerShape(4.dp))
                             .background(colors.surfaceElevated),
                     )
                     Column(modifier = Modifier.weight(1f)) {
@@ -219,16 +256,32 @@ fun ArtistTopTracksSection(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        Text(
-                            text = buildString {
-                                append(track.album)
-                                track.year?.takeIf { it > 0 }?.let { append(" · $it") }
-                            },
-                            color = colors.inkMuted,
-                            fontSize = 11.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                text = track.album,
+                                color = colors.inkMuted,
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                            track.year?.takeIf { it > 0 }?.let { y ->
+                                Box(
+                                    modifier = Modifier
+                                        .width(1.dp)
+                                        .height(9.dp)
+                                        .background(colors.border),
+                                )
+                                Text(
+                                    text = y.toString(),
+                                    color = colors.inkSubtle,
+                                    fontSize = 11.sp,
+                                )
+                            }
+                        }
                     }
                     track.suffix?.takeIf { it.isNotBlank() }?.uppercase()?.let { fmt ->
                         AudioFormatBadge(format = fmt)
@@ -259,7 +312,7 @@ fun ArtistMissingDiscographyRow(
     if (missingAlbums.isEmpty()) return
     val colors = LocalSarauColors.current
     val horizontalPad = if (edgeToEdge) 16.dp else 0.dp
-    val shape = RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(6.dp)
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(
@@ -292,10 +345,10 @@ fun ArtistMissingDiscographyRow(
                     fontSize = 11.sp,
                     color = colors.inkMuted,
                     modifier = Modifier
-                        .clip(CircleShape)
+                        .clip(RoundedCornerShape(4.dp))
                         .background(colors.surfaceElevated)
-                        .border(1.dp, colors.border.copy(alpha = 0.4f), CircleShape)
-                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                        .border(1.dp, colors.border.copy(alpha = 0.55f), RoundedCornerShape(4.dp))
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
                 )
             }
         }
@@ -309,14 +362,14 @@ fun ArtistMissingDiscographyRow(
                         it.album.equals(m.title, ignoreCase = true)
                 }
                 val badgeLabel = when {
-                    job == null && slskdEnabled -> "BAIXAR"
-                    job == null -> "FALTANDO"
-                    job.status == "searching" -> "BUSCANDO..."
+                    job == null && slskdEnabled -> "Baixar"
+                    job == null -> "Faltando"
+                    job.status == "searching" -> "Buscando…"
                     job.status == "downloading" -> "${job.qualityLabel ?: "FLAC"} ${job.percent}%"
-                    job.status == "processing" -> "TAGS..."
-                    job.status == "completed" -> "PRONTO!"
-                    job.status == "failed" -> "TENTAR DNV"
-                    else -> "BAIXAR"
+                    job.status == "processing" -> "Tags…"
+                    job.status == "completed" -> "Pronto"
+                    job.status == "failed" -> "Tentar de novo"
+                    else -> "Baixar"
                 }
                 val badgeColor = when {
                     job?.status == "completed" -> colors.ok
@@ -422,7 +475,7 @@ fun ExternalAlbumsSection(
 ) {
     if (!loading && albums.isEmpty()) return
     val colors = LocalSarauColors.current
-    val shape = RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(6.dp)
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
@@ -491,12 +544,12 @@ fun ExternalAlbumsSection(
                         it.album.equals(ext.title, ignoreCase = true)
                 }
                 val badgeText = when {
-                    job == null -> "BAIXAR"
-                    job.status == "searching" -> "BUSCANDO..."
+                    job == null -> "Baixar"
+                    job.status == "searching" -> "Buscando…"
                     job.status == "downloading" -> "${job.qualityLabel ?: "FLAC"} ${job.percent}%"
-                    job.status == "processing" -> "TAGS..."
-                    job.status == "completed" -> "PRONTO!"
-                    else -> "TENTAR DNV"
+                    job.status == "processing" -> "Tags…"
+                    job.status == "completed" -> "Pronto"
+                    else -> "Tentar de novo"
                 }
                 val badgeColor = when (job?.status) {
                     "completed" -> colors.ok
@@ -624,8 +677,9 @@ fun ArtistSimilarRow(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(80.dp)
-                            .clip(CircleShape)
+                            .size(84.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .border(1.dp, colors.border.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
                             .background(colors.surfaceElevated),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -672,33 +726,43 @@ fun AlbumLinerNotesCard(
 
     val colors = LocalSarauColors.current
     var expanded by remember(notes.albumId) { mutableStateOf(false) }
-    val catalogLine = listOfNotNull(
+    val catalogParts = listOfNotNull(
         notes.label?.takeIf { it.isNotBlank() },
-        notes.catalogNumber?.takeIf { it.isNotBlank() }?.let { "CAT $it" },
+        notes.catalogNumber?.takeIf { it.isNotBlank() }?.let { "Catálogo $it" },
         notes.country?.takeIf { it.isNotBlank() },
         notes.releaseDate?.takeIf { it.isNotBlank() },
-    ).joinToString(" · ")
+    )
 
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(colors.surface.copy(alpha = 0.85f))
             .clickable { if (!notes.notes.isNullOrBlank()) expanded = !expanded }
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+            .padding(top = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(colors.border.copy(alpha = 0.7f)),
+        )
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                text = "Encarte & Ficha Técnica",
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = colors.accentStrong,
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(modifier = Modifier.size(5.dp).background(colors.accent))
+                Text(
+                    text = "Encarte e ficha técnica",
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.ink,
+                )
+            }
             Icon(
                 Icons.Rounded.Album,
                 contentDescription = null,
@@ -706,18 +770,37 @@ fun AlbumLinerNotesCard(
                 modifier = Modifier.size(16.dp),
             )
         }
-        if (catalogLine.isNotEmpty()) {
-            Text(
-                text = catalogLine,
-                fontSize = 11.sp,
-                color = colors.inkSubtle,
-            )
+        if (catalogParts.isNotEmpty()) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                catalogParts.forEachIndexed { idx, part ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (idx > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .width(1.dp)
+                                    .height(10.dp)
+                                    .background(colors.border),
+                            )
+                        }
+                        Text(
+                            text = part,
+                            fontSize = 11.sp,
+                            color = colors.inkSubtle,
+                        )
+                    }
+                }
+            }
         }
         notes.notes?.takeIf { it.isNotBlank() }?.let { body ->
             Text(
                 text = body,
                 color = colors.inkMuted,
-                fontFamily = FontFamily.Serif,
                 fontSize = 13.sp,
                 lineHeight = 20.sp,
                 maxLines = if (expanded) Int.MAX_VALUE else 4,
@@ -725,7 +808,7 @@ fun AlbumLinerNotesCard(
             )
             if (body.length > 220) {
                 Text(
-                    text = if (expanded) "Mostrar menos" else "Ler encarte completo",
+                    text = if (expanded) "Recolher" else "Ler encarte completo",
                     color = colors.accentStrong,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -733,30 +816,42 @@ fun AlbumLinerNotesCard(
             }
         }
         if (notes.credits.isNotEmpty()) {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(colors.surface)
+                    .border(1.dp, colors.border.copy(alpha = 0.5f), RoundedCornerShape(8.dp)),
             ) {
-                notes.credits.forEach { credit ->
+                notes.credits.forEachIndexed { idx, credit ->
+                    if (idx > 0) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(1.dp)
+                                .background(colors.border.copy(alpha = 0.35f)),
+                        )
+                    }
                     Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
                         modifier = Modifier
-                            .clip(CircleShape)
-                            .background(colors.bg.copy(alpha = 0.6f))
-                            .border(0.75.dp, colors.border.copy(alpha = 0.4f), CircleShape)
-                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
                             text = credit.role,
                             fontSize = 11.sp,
                             color = colors.inkSubtle,
+                            modifier = Modifier.padding(end = 12.dp),
                         )
                         Text(
                             text = credit.name,
-                            fontSize = 11.sp,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
                             color = colors.ink,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }

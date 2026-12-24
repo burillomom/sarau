@@ -51,17 +51,17 @@ val SarauTypography = Typography(
 
 @Immutable
 data class SarauColors(
-    val bg: Color = Color(0xFF0E0E11),
-    val surface: Color = Color(0xFF16161A),
-    val surfaceElevated: Color = Color(0xFF1F1F25),
-    val surfaceActive: Color = Color(0xFF292931),
-    val border: Color = Color(0xFF31313B),
-    val ink: Color = Color(0xFFF3F3F6),
-    val inkMuted: Color = Color(0xFFA6A6B2),
-    val inkSubtle: Color = Color(0xFF757582),
+    val bg: Color = Color(0xFF0E0C0A),
+    val surface: Color = Color(0xFF161310),
+    val surfaceElevated: Color = Color(0xFF1E1A16),
+    val surfaceActive: Color = Color(0xFF28221C),
+    val border: Color = Color(0xFF332C25),
+    val ink: Color = Color(0xFFF3EEE7),
+    val inkMuted: Color = Color(0xFFABA297),
+    val inkSubtle: Color = Color(0xFF7C7369),
     val accent: Color = Color(0xFFE0AA60),
     val accentStrong: Color = Color(0xFFF0BE75),
-    val accentInk: Color = Color(0xFF1B1713),
+    val accentInk: Color = Color(0xFF191511),
     val danger: Color = Color(0xFFE0645C),
     val ok: Color = Color(0xFF68B884),
 )
@@ -99,18 +99,18 @@ fun SarauTheme(
         label = "sarauAccentStrong",
     )
 
-    val bgTintAmount = if (tint == AccentTint.DYNAMIC) 0.03f else 0.02f
-    val surfaceTintAmount = if (tint == AccentTint.DYNAMIC) 0.04f else 0.03f
+    val bgTintAmount = if (tint == AccentTint.DYNAMIC) 0.03f else 0.015f
+    val surfaceTintAmount = if (tint == AccentTint.DYNAMIC) 0.04f else 0.025f
 
     val palette = SarauColors(
-        bg = lerp(Color(0xFF0E0E11), accent, bgTintAmount),
-        surface = lerp(Color(0xFF16161A), accent, surfaceTintAmount),
-        surfaceElevated = lerp(Color(0xFF1F1F25), accent, surfaceTintAmount + 0.01f),
-        surfaceActive = lerp(Color(0xFF292931), accent, 0.05f),
-        border = lerp(Color(0xFF31313B), accent, 0.03f),
-        ink = lerp(Color(0xFFF3F3F6), accent, 0.03f),
-        inkMuted = lerp(Color(0xFFA6A6B2), accent, 0.06f),
-        inkSubtle = lerp(Color(0xFF757582), accent, 0.07f),
+        bg = lerp(Color(0xFF0E0C0A), accent, bgTintAmount),
+        surface = lerp(Color(0xFF161310), accent, surfaceTintAmount),
+        surfaceElevated = lerp(Color(0xFF1E1A16), accent, surfaceTintAmount + 0.01f),
+        surfaceActive = lerp(Color(0xFF28221C), accent, 0.045f),
+        border = lerp(Color(0xFF332C25), accent, 0.03f),
+        ink = lerp(Color(0xFFF3EEE7), accent, 0.025f),
+        inkMuted = lerp(Color(0xFFABA297), accent, 0.05f),
+        inkSubtle = lerp(Color(0xFF7C7369), accent, 0.06f),
         accent = accent,
         accentStrong = accentStrong,
         accentInk = accentInk,

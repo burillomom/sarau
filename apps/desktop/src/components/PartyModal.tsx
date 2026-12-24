@@ -151,15 +151,15 @@ export function PartyModal() {
                   {matrix ? (
                     <QrMatrixSvg matrix={matrix} size={208} />
                   ) : (
-                    <div className="flex h-[208px] w-[208px] items-center justify-center rounded-xl bg-surface-elevated text-xs text-ink-subtle">
-                      Gerando QR...
+                    <div className="flex h-[208px] w-[208px] items-center justify-center rounded-lg bg-surface-elevated text-xs text-ink-subtle">
+                      Gerando QR…
                     </div>
                   )}
-                  <div className="flex items-center gap-2 text-xs">
-                    <span className="inline-flex items-center gap-1 rounded-full bg-ok-soft px-2.5 py-0.5 font-medium text-ok">
+                  <div className="flex items-center gap-2.5 text-xs">
+                    <span className="inline-flex items-center gap-1 rounded-[4px] bg-ok-soft px-2 py-0.5 font-medium text-ok">
                       <Radio className="h-3 w-3" /> Ativo
                     </span>
-                    <span className="font-mono font-semibold tracking-widest text-ink">
+                    <span className="text-base font-bold tabular-nums text-ink">
                       {status.code}
                     </span>
                   </div>
@@ -208,8 +208,10 @@ export function PartyModal() {
                           />
                           <div className="min-w-0 flex-1">
                             <div className="truncate text-xs font-medium text-ink">{item.title}</div>
-                            <div className="truncate text-[11px] text-ink-muted">
-                              {item.artist} · por {item.guest_name}
+                            <div className="flex items-center gap-1.5 truncate text-[11px] text-ink-muted">
+                              <span className="truncate">{item.artist}</span>
+                              <span className="sarau-datum-sep" aria-hidden="true" />
+                              <span>por {item.guest_name}</span>
                             </div>
                           </div>
                         </div>
@@ -225,23 +227,23 @@ export function PartyModal() {
                   className="btn-press inline-flex w-full items-center justify-center gap-2 rounded-xl bg-danger-soft px-4 py-2.5 text-sm font-semibold text-danger hover:opacity-90"
                 >
                   <Power className="h-4 w-4" />
-                  <span>{busy ? "Encerrando..." : "Encerrar Modo Festa"}</span>
+                  <span>{busy ? "Encerrando…" : "Encerrar Modo Festa"}</span>
                 </button>
               </div>
             ) : (
               <div className="flex flex-col items-center gap-4 py-4 text-center">
                 <p className="max-w-xs text-sm leading-relaxed text-ink-muted">
                   Seus convidados acessam uma página leve direto no celular para buscar e adicionar
-                  faixas na fila — sem acesso às configurações ou senha do Navidrome.
+                  faixas na fila, sem acesso às configurações ou senha do Navidrome.
                 </p>
                 <button
                   type="button"
                   disabled={busy}
                   onClick={handleToggle}
-                  className="btn-press inline-flex items-center gap-2 rounded-xl bg-accent px-5 py-2.5 text-sm font-semibold text-accent-ink hover:bg-accent-strong"
+                  className="btn-press inline-flex items-center gap-2 rounded-[6px] bg-accent px-5 py-2.5 text-sm font-semibold whitespace-nowrap text-accent-ink hover:bg-accent-strong"
                 >
                   <PartyPopper className="h-4 w-4" />
-                  <span>{busy ? "Iniciando..." : "Iniciar Modo Festa"}</span>
+                  <span>{busy ? "Iniciando…" : "Iniciar Modo Festa"}</span>
                 </button>
               </div>
             )}

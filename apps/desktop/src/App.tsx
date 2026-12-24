@@ -1,6 +1,19 @@
 import { useEffect } from "react";
 import { AnimatePresence, LayoutGroup, MotionConfig, motion } from "motion/react";
-import { AlertCircle, BarChart3, Disc3, Download, Heart, Home, MonitorSpeaker, PartyPopper, Search, Settings, X } from "lucide-react";
+import {
+  AlertCircle,
+  BarChart3,
+  Disc3,
+  Download,
+  Home,
+  Mic2,
+  MonitorSpeaker,
+  PartyPopper,
+  Search,
+  Settings,
+  Tags,
+  X,
+} from "lucide-react";
 import { useSarauStore } from "./store/useSarauStore";
 import { useStrings } from "./lib/i18n";
 import { BrandMark, BrandWordmark } from "./components/BrandMark";
@@ -142,19 +155,24 @@ export function App() {
           <Sidebar />
 
           <div className="ambient-backdrop relative flex min-w-0 flex-1 flex-col">
-            {/* Mobile compact top bar */}
-            <header className="flex items-center justify-between border-b border-border-subtle bg-surface/80 px-4 py-3 md:hidden">
-              <div className="flex items-center gap-2.5">
-                <BrandMark size={26} />
-                <BrandWordmark height={16} />
-              </div>
-              <div className="flex items-center gap-1">
+            {/* Mobile architectural masthead */}
+            <header className="flex items-center justify-between border-b border-border-subtle bg-surface px-4 py-3 md:hidden">
+              <button
+                type="button"
+                onClick={() => navigate({ name: "home" })}
+                className="flex items-center gap-2.5"
+                aria-label="Sarau início"
+              >
+                <BrandMark size={25} />
+                <BrandWordmark height={15} />
+              </button>
+              <div className="flex items-center gap-0.5 rounded-md border border-border-subtle bg-surface-elevated p-0.5">
                 {slskdEnabled && (
                   <button
                     type="button"
                     onClick={() => navigate({ name: "downloads" })}
                     aria-label="Downloads"
-                    className="btn-press rounded-lg p-2 text-ink-muted hover:bg-surface-hover hover:text-ink"
+                    className="btn-press rounded-[4px] p-1.5 text-ink-muted hover:bg-surface-hover hover:text-ink"
                   >
                     <Download className="h-4 w-4" />
                   </button>
@@ -163,7 +181,7 @@ export function App() {
                   type="button"
                   onClick={() => navigate({ name: "stats" })}
                   aria-label="Resumo"
-                  className="btn-press rounded-lg p-2 text-ink-muted hover:bg-surface-hover hover:text-ink"
+                  className="btn-press rounded-[4px] p-1.5 text-ink-muted hover:bg-surface-hover hover:text-ink"
                 >
                   <BarChart3 className="h-4 w-4" />
                 </button>
@@ -171,7 +189,7 @@ export function App() {
                   type="button"
                   onClick={() => setPartyOpen(true)}
                   aria-label="Modo Festa"
-                  className="btn-press rounded-lg p-2 text-ink-muted hover:bg-surface-hover hover:text-ink"
+                  className="btn-press rounded-[4px] p-1.5 text-ink-muted hover:bg-surface-hover hover:text-ink"
                 >
                   <PartyPopper className="h-4 w-4" />
                 </button>
@@ -179,7 +197,7 @@ export function App() {
                   type="button"
                   onClick={() => setDevicePickerOpen(!devicePickerOpen)}
                   aria-label={t.connectedDevices}
-                  className="btn-press rounded-lg p-2 text-ink-muted hover:bg-surface-hover hover:text-ink"
+                  className="btn-press rounded-[4px] p-1.5 text-ink-muted hover:bg-surface-hover hover:text-ink"
                 >
                   <MonitorSpeaker className="h-4 w-4" />
                 </button>
@@ -187,7 +205,7 @@ export function App() {
                   type="button"
                   onClick={() => setSetupOpen(true)}
                   aria-label={t.configureHub}
-                  className="btn-press rounded-lg p-2 text-ink-muted hover:bg-surface-hover hover:text-ink"
+                  className="btn-press rounded-[4px] p-1.5 text-ink-muted hover:bg-surface-hover hover:text-ink"
                 >
                   <Settings className="h-4 w-4" />
                 </button>
@@ -197,7 +215,7 @@ export function App() {
             <main className="flex-1 overflow-y-auto px-5 py-6 md:px-10 md:py-8">
               <motion.div
                 key={"id" in view ? `${view.name}-${view.id}` : view.name}
-                initial={{ opacity: 0, y: 8 }}
+                initial={{ opacity: 0, y: 6 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
                 className="mx-auto w-full max-w-6xl"
@@ -206,40 +224,43 @@ export function App() {
               </motion.div>
             </main>
 
-            {/* Mobile floating dock */}
+            {/* Mobile concentric architectural console dock (12px outer, 4px pad, 8px inner) */}
             <LayoutGroup id="mobile-dock">
               <nav
                 aria-label={t.mainNavLabel}
-                className="mx-3 mb-2 grid grid-cols-4 rounded-full border border-border bg-surface-elevated/95 p-1 shadow-lg backdrop-blur md:hidden"
+                className="mx-3 mb-2 grid grid-cols-5 rounded-xl border border-border bg-surface-elevated p-1 md:hidden"
               >
                 {[
                   { name: "home" as const, label: t.navHome, icon: Home },
-                  { name: "search" as const, label: t.navSearch, icon: Search },
                   { name: "albums" as const, label: t.navAlbums, icon: Disc3 },
-                  { name: "favorites" as const, label: t.navFavorites, icon: Heart },
+                  { name: "artists" as const, label: t.navArtists, icon: Mic2 },
+                  { name: "genres" as const, label: "Gêneros", icon: Tags },
+                  { name: "search" as const, label: t.navSearch, icon: Search },
                 ].map(({ name, label, icon: Icon }) => {
                   const active =
                     view.name === name ||
-                    (name === "albums" && view.name === "album");
+                    (name === "albums" && view.name === "album") ||
+                    (name === "artists" && view.name === "artist") ||
+                    (name === "genres" && view.name === "genre");
                   return (
                     <button
                       key={name}
                       type="button"
                       onClick={() => navigate({ name })}
-                      className={`btn-press relative flex flex-col items-center gap-0.5 rounded-full py-1.5 text-[11px] font-medium ${
-                        active ? "text-accent-strong" : "text-ink-muted"
+                      className={`btn-press relative flex flex-col items-center gap-0.5 rounded-lg py-1.5 text-[11px] font-medium ${
+                        active ? "text-ink" : "text-ink-muted"
                       }`}
                     >
                       {active && (
                         <motion.span
-                          layoutId="mobile-dock-pill"
-                          transition={{ type: "spring", stiffness: 480, damping: 34 }}
-                          className="pointer-events-none absolute inset-0 rounded-full border border-accent-border/40 bg-accent-soft"
+                          layoutId="mobile-dock-well"
+                          transition={{ type: "spring", stiffness: 520, damping: 36 }}
+                          className="pointer-events-none absolute inset-0 rounded-lg bg-surface-active"
                         />
                       )}
                       <span className="relative z-10 flex flex-col items-center gap-0.5">
-                        <Icon className="h-4 w-4" />
-                        <span>{label}</span>
+                        <Icon className={`h-4 w-4 ${active ? "text-accent-strong" : ""}`} />
+                        <span className="whitespace-nowrap">{label}</span>
                       </span>
                     </button>
                   );
@@ -264,7 +285,7 @@ export function App() {
               exit={{ opacity: 0, y: 8, scale: 0.98 }}
               transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
               role="status"
-              className="fixed top-4 right-4 z-50 flex max-w-sm items-center gap-2.5 rounded-xl border border-border bg-surface-elevated px-4 py-3 text-xs text-ink"
+              className="fixed top-4 right-4 z-50 flex max-w-sm items-center gap-2.5 rounded-lg bg-surface-elevated px-4 py-3 text-xs text-ink"
               style={{ boxShadow: "var(--shadow-popover)" }}
             >
               <AlertCircle className="h-4 w-4 shrink-0 text-danger" />

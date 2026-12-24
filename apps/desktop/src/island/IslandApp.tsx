@@ -217,7 +217,7 @@ export function IslandApp() {
             boxShadow: shellShadow,
           }}
           transition={SHELL_SPRING}
-          className={`relative shrink-0 overflow-hidden border bg-[#09090d]/95 text-ink backdrop-blur-xl will-change-[width,height,border-radius] ${
+          className={`relative shrink-0 overflow-hidden border bg-[var(--color-island-bg)] text-ink backdrop-blur-xl will-change-[width,height,border-radius] ${
             expanded ? "" : "cursor-pointer"
           }`}
           style={{ borderColor }}
@@ -323,7 +323,7 @@ export function IslandApp() {
                 </div>
                 {state.deviceName && (
                   <div
-                    className="mt-1 inline-flex max-w-full items-center truncate rounded-full bg-white/8 px-2 py-[1px] text-[9px] font-semibold tracking-wider uppercase"
+                    className="mt-1 inline-flex max-w-full items-center truncate rounded-[3px] bg-white/8 px-2 py-[1px] text-[10px] font-medium"
                     style={{ color: "var(--island-accent, var(--color-accent))" }}
                   >
                     <span className="truncate">{state.deviceName}</span>

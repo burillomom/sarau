@@ -270,7 +270,7 @@ internal fun formatAudioBadge(track: Track): String {
         rate != null -> parts.add(formatSampleRate(rate))
     }
     track.bitRate?.takeIf { it > 0 }?.let { parts.add("$it kbps") }
-    return parts.joinToString(" · ")
+    return parts.joinToString("  |  ")
 }
 
 internal fun formatAlbumDuration(durationMs: Long): String {
@@ -348,7 +348,7 @@ internal fun formatAlbumQuality(tracks: List<Track>): String {
         rate != null -> parts.add(formatSampleRate(rate))
     }
     avgBitRate?.let { parts.add("$it kbps") }
-    return parts.joinToString(" · ")
+    return parts.joinToString("  |  ")
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -567,7 +567,7 @@ fun PhoneApp(container: SarauAppContainer) {
             }
         }
 
-        // Seamless floating translucent gradient top header
+        // Architectural masthead top header
         Row(
             modifier = Modifier
                 .align(Alignment.TopCenter)
@@ -575,8 +575,8 @@ fun PhoneApp(container: SarauAppContainer) {
                 .background(
                     Brush.verticalGradient(
                         colorStops = arrayOf(
-                            0f to colors.bg.copy(alpha = if (isDetailScreen) 0.56f else 0.90f),
-                            0.62f to colors.bg.copy(alpha = if (isDetailScreen) 0.22f else 0.58f),
+                            0f to colors.bg.copy(alpha = if (isDetailScreen) 0.78f else 0.96f),
+                            0.72f to colors.bg.copy(alpha = if (isDetailScreen) 0.34f else 0.72f),
                             1f to Color.Transparent,
                         ),
                     ),
@@ -587,21 +587,36 @@ fun PhoneApp(container: SarauAppContainer) {
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             if (isDetailScreen) {
-                TopHeaderGlassButton(onClick = popScreen) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(colors.surface.copy(alpha = 0.92f))
+                        .border(1.dp, colors.border.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+                        .bounceClickable(pressedScale = 0.92f, onClick = popScreen)
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                ) {
                     Icon(
                         Icons.AutoMirrored.Filled.ArrowBack,
                         contentDescription = stringResource(R.string.action_back),
                         tint = colors.ink,
-                        modifier = Modifier.size(20.dp),
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        stringResource(R.string.action_back),
+                        color = colors.ink,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
                     )
                 }
             } else {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(start = 4.dp),
+                    modifier = Modifier.padding(start = 2.dp),
                 ) {
                     SarauBrandLockup(
-                        iconSize = 22.dp,
+                        iconSize = 23.dp,
                         wordmarkHeight = 14.dp,
                         spacing = 7.dp,
                         inkColor = colors.ink,
@@ -611,7 +626,16 @@ fun PhoneApp(container: SarauAppContainer) {
                 }
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            // Unified architectural console trigger cluster
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(colors.surface.copy(alpha = 0.92f))
+                    .border(1.dp, colors.border.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+                    .padding(3.dp),
+            ) {
                 if (slskdEnabled) {
                     TopHeaderGlassButton(
                         highlighted = activeDownloadCount > 0,
@@ -622,14 +646,13 @@ fun PhoneApp(container: SarauAppContainer) {
                                 Icons.Rounded.Download,
                                 contentDescription = "Downloads",
                                 tint = if (activeDownloadCount > 0) colors.accentStrong else colors.ink,
-                                modifier = Modifier.size(19.dp),
+                                modifier = Modifier.size(18.dp),
                             )
                             if (activeDownloadCount > 0) {
                                 Box(
                                     modifier = Modifier
                                         .align(Alignment.TopEnd)
-                                        .size(7.dp)
-                                        .clip(CircleShape)
+                                        .size(5.dp)
                                         .background(colors.accent),
                                 )
                             }
@@ -641,7 +664,7 @@ fun PhoneApp(container: SarauAppContainer) {
                         Icons.Rounded.BarChart,
                         contentDescription = "Resumo",
                         tint = colors.ink,
-                        modifier = Modifier.size(19.dp),
+                        modifier = Modifier.size(18.dp),
                     )
                 }
                 TopHeaderGlassButton(onClick = { showParty = true }) {
@@ -649,7 +672,7 @@ fun PhoneApp(container: SarauAppContainer) {
                         Icons.Rounded.Celebration,
                         contentDescription = "Modo Festa",
                         tint = colors.ink,
-                        modifier = Modifier.size(19.dp),
+                        modifier = Modifier.size(18.dp),
                     )
                 }
                 TopHeaderGlassButton(
@@ -660,7 +683,7 @@ fun PhoneApp(container: SarauAppContainer) {
                         Icons.Default.Cast,
                         contentDescription = stringResource(R.string.action_devices),
                         tint = if (isPlayingElsewhere) colors.accentStrong else colors.ink,
-                        modifier = Modifier.size(19.dp),
+                        modifier = Modifier.size(18.dp),
                     )
                 }
                 TopHeaderGlassButton(onClick = { showSettings = true }) {
@@ -668,20 +691,20 @@ fun PhoneApp(container: SarauAppContainer) {
                         Icons.Default.Settings,
                         contentDescription = stringResource(R.string.nav_settings),
                         tint = colors.ink,
-                        modifier = Modifier.size(19.dp),
+                        modifier = Modifier.size(18.dp),
                     )
                 }
             }
         }
 
-            // Floating mini Now Playing pill + Floating navigation dock
+            // Unified Split-Horizon Bottom Console (Mini-Player + Concentric Navigation Dock)
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .navigationBarsPadding()
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 AnimatedVisibility(
                     visible = currentTrack != null,
@@ -691,7 +714,7 @@ fun PhoneApp(container: SarauAppContainer) {
                     else slideOutVertically(tween(170, easing = FastOutSlowInEasing)) { it / 2 } + fadeOut(tween(120)),
                 ) {
                     val track = currentTrack ?: return@AnimatedVisibility
-                    val miniShape = RoundedCornerShape(20.dp)
+                    val miniShape = RoundedCornerShape(12.dp)
                     val miniScope = rememberCoroutineScope()
                     val miniDensity = LocalDensity.current
                     val miniDragX = remember { Animatable(0f) }
@@ -708,7 +731,8 @@ fun PhoneApp(container: SarauAppContainer) {
                             }
                             .shadow(10.dp, miniShape)
                             .clip(miniShape)
-                            .background(colors.surfaceElevated)
+                            .background(colors.surface.copy(alpha = 0.98f))
+                            .border(1.dp, colors.border.copy(alpha = 0.65f), miniShape)
                             .pointerInput(track.id) {
                                 var lastX = 0f
                                 detectHorizontalDragGestures(
@@ -760,23 +784,32 @@ fun PhoneApp(container: SarauAppContainer) {
                             }
                             .clickable { showNowPlaying = true },
                     ) {
+                        // Top razor datum progress line
+                        MiniPlayerProgressBar(container = container, durationMs = track.durationMs)
+
                         if (isPlayingElsewhere && activeDevice != null) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .background(colors.accent.copy(alpha = 0.18f))
-                                    .padding(horizontal = 14.dp, vertical = 5.dp),
+                                    .background(colors.accent.copy(alpha = 0.16f))
+                                    .padding(horizontal = 12.dp, vertical = 5.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Text(
-                                    "Tocando em ${activeDevice.name}",
-                                    color = colors.accentStrong,
-                                    fontSize = 11.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     modifier = Modifier.weight(1f),
-                                )
+                                ) {
+                                    Box(modifier = Modifier.size(4.dp).background(colors.accent))
+                                    Text(
+                                        "Tocando em ${activeDevice.name}",
+                                        color = colors.accentStrong,
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                                 Text(
                                     "Ouvir aqui",
                                     color = colors.accentStrong,
@@ -794,11 +827,11 @@ fun PhoneApp(container: SarauAppContainer) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(start = 10.dp, end = 8.dp, top = 8.dp, bottom = 7.dp),
+                                .padding(start = 10.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             CoverThumb(cover, size = 42.dp)
-                            Spacer(Modifier.width(12.dp))
+                            Spacer(Modifier.width(10.dp))
                             AnimatedContent(
                                 targetState = track.id,
                                 transitionSpec = {
@@ -818,7 +851,7 @@ fun PhoneApp(container: SarauAppContainer) {
                                         track.title,
                                         color = colors.ink,
                                         fontSize = 14.sp,
-                                        fontWeight = FontWeight.Medium,
+                                        fontWeight = FontWeight.SemiBold,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
@@ -831,11 +864,13 @@ fun PhoneApp(container: SarauAppContainer) {
                                     )
                                 }
                             }
+                            Spacer(Modifier.width(6.dp))
                             Box(
                                 modifier = Modifier
-                                    .size(38.dp)
-                                    .clip(CircleShape)
-                                    .bounceClickable(pressedScale = 0.88f, haptic = true) { container.togglePlayPause() },
+                                    .size(width = 38.dp, height = 34.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(colors.accent)
+                                    .bounceClickable(pressedScale = 0.90f, haptic = true) { container.togglePlayPause() },
                                 contentAlignment = Alignment.Center,
                             ) {
                                 AnimatedContent(
@@ -849,28 +884,29 @@ fun PhoneApp(container: SarauAppContainer) {
                                     Icon(
                                         if (playing) Icons.Default.Pause else Icons.Default.PlayArrow,
                                         contentDescription = if (playing) "Pausar" else "Tocar",
-                                        tint = colors.accent,
-                                        modifier = Modifier.graphicsLayer {
-                                            translationX = if (!playing) 1.dp.toPx() else 0f
-                                        },
+                                        tint = colors.accentInk,
+                                        modifier = Modifier
+                                            .size(20.dp)
+                                            .graphicsLayer {
+                                                translationX = if (!playing) 1.dp.toPx() else 0f
+                                            },
                                     )
                                 }
                             }
+                            Spacer(Modifier.width(4.dp))
                             Box(
                                 modifier = Modifier
-                                    .size(38.dp)
-                                    .clip(CircleShape)
-                                    .bounceClickable(pressedScale = 0.88f, haptic = true) {
+                                    .size(34.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .bounceClickable(pressedScale = 0.90f, haptic = true) {
                                         miniSwipeDir = 1
                                         container.nextTrack()
                                     },
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Icon(Icons.Default.SkipNext, contentDescription = "Próxima", tint = colors.ink)
+                                Icon(Icons.Default.SkipNext, contentDescription = "Próxima", tint = colors.ink, modifier = Modifier.size(21.dp))
                             }
                         }
-
-                        MiniPlayerProgressBar(container = container, durationMs = track.durationMs)
                     }
                 }
 
@@ -1081,11 +1117,11 @@ internal fun TopHeaderGlassButton(
     val colors = LocalSarauColors.current
     Box(
         modifier = Modifier
-            .size(40.dp)
-            .clip(CircleShape)
+            .size(34.dp)
+            .clip(RoundedCornerShape(5.dp))
             .background(
-                if (highlighted) colors.accent.copy(alpha = 0.20f)
-                else colors.surfaceElevated.copy(alpha = 0.78f),
+                if (highlighted) colors.accent.copy(alpha = 0.18f)
+                else Color.Transparent,
             )
             .bounceClickable(pressedScale = 0.90f, onClick = onClick),
         contentAlignment = Alignment.Center,
@@ -1114,106 +1150,297 @@ internal fun MixHeroCard(
     onClick: () -> Unit,
 ) {
     val colors = LocalSarauColors.current
-    val shape = RoundedCornerShape(16.dp)
-    val startColor = lerp(colors.surfaceElevated, colors.accent, spec.tintFactor)
-    val endColor = lerp(colors.surface, colors.accentStrong, (spec.tintFactor * 0.65f).coerceAtMost(0.45f))
+    val shape = RoundedCornerShape(8.dp)
 
-    Box(
+    Row(
         modifier = Modifier
-            .width(172.dp)
-            .height(108.dp)
+            .width(204.dp)
             .clip(shape)
-            .background(Brush.linearGradient(listOf(startColor, endColor)))
-            .bounceClickable(pressedScale = 0.95f) { if (!busy) onClick() },
+            .background(colors.surface)
+            .border(1.dp, colors.border.copy(alpha = 0.55f), shape)
+            .bounceClickable(pressedScale = 0.96f) { if (!busy) onClick() }
+            .padding(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        val coverUrl = container.api.coverUrl(config, spec.coverArtId, 280)
-        if (coverUrl != null) {
-            AsyncImage(
-                model = rememberCoverRequest(coverUrl),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .size(92.dp)
-                    .align(Alignment.BottomEnd)
-                    .graphicsLayer {
-                        translationX = 18f
-                        translationY = 18f
-                        rotationZ = 10f
-                        alpha = 0.42f
-                    }
-                    .clip(RoundedCornerShape(12.dp)),
+        val coverUrl = container.api.coverUrl(config, spec.coverArtId, 160)
+        Box(
+            modifier = Modifier
+                .size(44.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .background(colors.surfaceElevated),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (coverUrl != null) {
+                AsyncImage(
+                    model = rememberCoverRequest(coverUrl),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                Icon(
+                    Icons.Default.Shuffle,
+                    contentDescription = null,
+                    tint = colors.accent,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                spec.title,
+                color = colors.ink,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
-        } else {
-            Icon(
-                Icons.Default.Shuffle,
-                contentDescription = null,
-                tint = colors.accent.copy(alpha = 0.22f),
-                modifier = Modifier
-                    .size(64.dp)
-                    .align(Alignment.BottomEnd)
-                    .graphicsLayer {
-                        translationX = 10f
-                        translationY = 10f
-                    },
+            Text(
+                spec.subtitle,
+                color = colors.inkMuted,
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
 
-        Column(
+        Box(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.SpaceBetween,
+                .size(28.dp)
+                .clip(RoundedCornerShape(5.dp))
+                .background(colors.accent.copy(alpha = 0.16f)),
+            contentAlignment = Alignment.Center,
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    stringResource(R.string.action_mix),
+            if (busy) {
+                CircularProgressIndicator(
                     color = colors.accentStrong,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    strokeWidth = 2.dp,
+                    modifier = Modifier.size(13.dp),
                 )
-                Box(
-                    modifier = Modifier
-                        .size(26.dp)
-                        .clip(CircleShape)
-                        .background(colors.accent.copy(alpha = 0.92f)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (busy) {
-                        CircularProgressIndicator(
-                            color = colors.accentInk,
-                            strokeWidth = 2.dp,
-                            modifier = Modifier.size(13.dp),
-                        )
-                    } else {
-                        Icon(
-                            Icons.Default.PlayArrow,
-                            contentDescription = stringResource(R.string.action_play),
-                            tint = colors.accentInk,
-                            modifier = Modifier.size(16.dp),
-                        )
+            } else {
+                Icon(
+                    Icons.Default.PlayArrow,
+                    contentDescription = stringResource(R.string.action_play),
+                    tint = colors.accentStrong,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun HomeLeadGatefoldCard(
+    album: Album,
+    container: SarauAppContainer,
+    config: SarauConfig,
+    onOpenAlbum: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalSarauColors.current
+    val scope = rememberCoroutineScope()
+    var playingLead by remember(album.id) { mutableStateOf(false) }
+    val shape = RoundedCornerShape(10.dp)
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(colors.surface)
+            .border(1.dp, colors.border.copy(alpha = 0.6f), shape)
+            .bounceClickable(pressedScale = 0.98f) { onOpenAlbum(album.id) }
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(104.dp)
+                .clip(RoundedCornerShape(6.dp))
+                .background(colors.surfaceElevated)
+                .border(1.dp, colors.ink.copy(alpha = 0.08f), RoundedCornerShape(6.dp)),
+        ) {
+            AsyncImage(
+                model = rememberCoverRequest(container.api.coverUrl(config, album.coverArtId, 480)),
+                contentDescription = album.name,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Box(modifier = Modifier.size(5.dp).background(colors.accent))
+                Text(
+                    "Na vitrola",
+                    color = colors.inkSubtle,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+            }
+            Text(
+                album.name,
+                color = colors.ink,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                album.artist,
+                color = colors.inkMuted,
+                fontSize = 13.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                modifier = Modifier.padding(top = 2.dp),
+            ) {
+                album.year?.takeIf { it > 0 }?.let { y ->
+                    Text(y.toString(), color = colors.inkSubtle, fontSize = 11.sp)
+                }
+                album.audioFormat?.takeIf { it.isNotBlank() }?.let { fmt ->
+                    if (album.year != null && album.year > 0) {
+                        Box(modifier = Modifier.width(1.dp).height(9.dp).background(colors.border))
                     }
+                    Text(
+                        fmt,
+                        color = colors.accentStrong,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
                 }
             }
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Spacer(Modifier.height(4.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(colors.accent)
+                    .bounceClickable(pressedScale = 0.94f, haptic = true) {
+                        if (!playingLead) {
+                            playingLead = true
+                            scope.launch {
+                                runCatching { container.api.getAlbumDetail(config, album.id) }
+                                    .onSuccess { d ->
+                                        if (d.tracks.isNotEmpty()) {
+                                            container.sendCommand(ClientCommand.SetShuffle(false))
+                                            container.playTracks(d.tracks, 0)
+                                        }
+                                    }
+                                playingLead = false
+                            }
+                        }
+                    }
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+            ) {
+                if (playingLead) {
+                    CircularProgressIndicator(
+                        color = colors.accentInk,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(13.dp),
+                    )
+                } else {
+                    Icon(
+                        Icons.Default.PlayArrow,
+                        contentDescription = null,
+                        tint = colors.accentInk,
+                        modifier = Modifier.size(15.dp),
+                    )
+                }
                 Text(
-                    spec.title,
-                    color = colors.ink,
-                    fontSize = 15.sp,
+                    "Tocar disco",
+                    color = colors.accentInk,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
-                Text(
-                    spec.subtitle,
-                    color = colors.inkMuted,
-                    fontSize = 11.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun HomeRankedLedger(
+    title: String,
+    albums: List<Album>,
+    container: SarauAppContainer,
+    config: SarauConfig,
+    onOpenAlbum: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (albums.isEmpty()) return
+    val colors = LocalSarauColors.current
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(
+            title,
+            color = colors.ink,
+            fontSize = 19.sp,
+            fontWeight = FontWeight.Bold,
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(8.dp))
+                .background(colors.surface)
+                .border(1.dp, colors.border.copy(alpha = 0.55f), RoundedCornerShape(8.dp)),
+        ) {
+            albums.take(5).forEachIndexed { idx, album ->
+                if (idx > 0) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(1.dp)
+                            .background(colors.border.copy(alpha = 0.35f)),
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onOpenAlbum(album.id) }
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        String.format(Locale.US, "%02d", idx + 1),
+                        color = if (idx == 0) colors.accentStrong else colors.inkSubtle,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.width(22.dp),
+                    )
+                    CoverThumb(container.api.coverUrl(config, album.coverArtId, 160), size = 44.dp)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            album.name,
+                            color = colors.ink,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            album.artist,
+                            color = colors.inkMuted,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    album.year?.takeIf { it > 0 }?.let { y ->
+                        Text(y.toString(), color = colors.inkSubtle, fontSize = 11.sp)
+                    }
+                }
             }
         }
     }
@@ -1232,21 +1459,22 @@ internal fun TopArtistsCarousel(
         Text(
             title,
             color = colors.ink,
-            fontSize = 20.sp,
-            fontWeight = FontWeight.SemiBold,
+            fontSize = 19.sp,
+            fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(horizontal = 16.dp),
         )
         LazyRow(
             contentPadding = PaddingValues(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             items(artists, key = { it.id }) { artist ->
+                val portraitShape = RoundedCornerShape(8.dp)
                 Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                    horizontalAlignment = Alignment.Start,
                     modifier = Modifier
-                        .width(118.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .bounceClickable(pressedScale = 0.95f) { onOpenArtist(artist.id) }
+                        .width(114.dp)
+                        .clip(portraitShape)
+                        .bounceClickable(pressedScale = 0.96f) { onOpenArtist(artist.id) }
                         .padding(vertical = 2.dp),
                 ) {
                     val coverUrl = container.api.coverUrl(config, artist.coverArtId, 400)
@@ -1256,33 +1484,34 @@ internal fun TopArtistsCarousel(
                             contentDescription = artist.name,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
-                                .size(118.dp)
-                                .clip(CircleShape)
-                                .background(colors.surfaceElevated),
+                                .size(114.dp)
+                                .clip(portraitShape)
+                                .background(colors.surfaceElevated)
+                                .border(1.dp, colors.border.copy(alpha = 0.5f), portraitShape),
                         )
                     } else {
                         Box(
                             modifier = Modifier
-                                .size(118.dp)
-                                .clip(CircleShape)
-                                .background(lerp(colors.surfaceElevated, colors.accent, 0.16f)),
+                                .size(114.dp)
+                                .clip(portraitShape)
+                                .background(colors.surfaceElevated)
+                                .border(1.dp, colors.border.copy(alpha = 0.5f), portraitShape),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
                                 artist.name.firstOrNull()?.uppercaseChar()?.toString() ?: "?",
                                 color = colors.accentStrong,
-                                fontSize = 32.sp,
-                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 30.sp,
+                                fontWeight = FontWeight.Bold,
                             )
                         }
                     }
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(7.dp))
                     Text(
                         artist.name,
                         color = colors.ink,
                         fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
-                        textAlign = TextAlign.Center,
+                        fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -1649,9 +1878,12 @@ private fun HomeTab(
                     }
                 }
 
+                val leadAlbum = s.recent.firstOrNull() ?: s.newest.firstOrNull()
+                val recentShelf = if (s.recent.size > 1) s.recent.drop(1) else emptyList()
+
                 LazyColumn(
-                    contentPadding = PaddingValues(top = topInset + 8.dp, bottom = 186.dp),
-                    verticalArrangement = Arrangement.spacedBy(26.dp),
+                    contentPadding = PaddingValues(top = topInset + 6.dp, bottom = 190.dp),
+                    verticalArrangement = Arrangement.spacedBy(24.dp),
                 ) {
                     if (config.showMomentCard) {
                         item {
@@ -1663,11 +1895,47 @@ private fun HomeTab(
                             )
                         }
                     }
-                    if (s.recent.isNotEmpty()) {
+                    if (leadAlbum != null) {
+                        item {
+                            HomeLeadGatefoldCard(
+                                album = leadAlbum,
+                                container = container,
+                                config = config,
+                                onOpenAlbum = onOpenAlbum,
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                            )
+                        }
+                    }
+                    item {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(
+                                "Sessões do acervo",
+                                color = colors.ink,
+                                fontSize = 19.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                            )
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                items(mixCards, key = { it.key }) { spec ->
+                                    MixHeroCard(
+                                        spec = spec,
+                                        container = container,
+                                        config = config,
+                                        busy = busyMixKey == spec.key,
+                                        onClick = { playMix(spec) },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    if (recentShelf.isNotEmpty()) {
                         item {
                             AlbumCarousel(
                                 title = stringResource(R.string.section_recently_played),
-                                albums = s.recent,
+                                albums = recentShelf,
                                 container = container,
                                 config = config,
                                 onOpenAlbum = onOpenAlbum,
@@ -1687,6 +1955,18 @@ private fun HomeTab(
                             )
                         }
                     }
+                    if (s.frequent.isNotEmpty()) {
+                        item {
+                            HomeRankedLedger(
+                                title = stringResource(R.string.section_most_played),
+                                albums = s.frequent,
+                                container = container,
+                                config = config,
+                                onOpenAlbum = onOpenAlbum,
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                            )
+                        }
+                    }
                     if (randomAlbums.isNotEmpty()) {
                         item {
                             AlbumCarousel(
@@ -1699,11 +1979,12 @@ private fun HomeTab(
                                 trailingAction = {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
                                         modifier = Modifier
-                                            .clip(CircleShape)
-                                            .background(colors.surfaceElevated.copy(alpha = 0.85f))
-                                            .bounceClickable(pressedScale = 0.92f, haptic = true) {
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(colors.surface)
+                                            .border(1.dp, colors.border.copy(alpha = 0.6f), RoundedCornerShape(6.dp))
+                                            .bounceClickable(pressedScale = 0.94f, haptic = true) {
                                                 if (!rerolling) {
                                                     rerollTurns += 1
                                                     rerolling = true
@@ -1735,43 +2016,6 @@ private fun HomeTab(
                             )
                         }
                     }
-                    if (s.frequent.isNotEmpty()) {
-                        item {
-                            AlbumCarousel(
-                                title = stringResource(R.string.section_most_played),
-                                albums = s.frequent,
-                                container = container,
-                                config = config,
-                                onOpenAlbum = onOpenAlbum,
-                                edgeToEdge = true,
-                            )
-                        }
-                    }
-                    item {
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Text(
-                                stringResource(R.string.section_mixes),
-                                color = colors.ink,
-                                fontSize = 20.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(horizontal = 16.dp),
-                            )
-                            LazyRow(
-                                contentPadding = PaddingValues(horizontal = 16.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                items(mixCards, key = { it.key }) { spec ->
-                                    MixHeroCard(
-                                        spec = spec,
-                                        container = container,
-                                        config = config,
-                                        busy = busyMixKey == spec.key,
-                                        onClick = { playMix(spec) },
-                                    )
-                                }
-                            }
-                        }
-                    }
                     if (s.topArtists.isNotEmpty()) {
                         item {
                             TopArtistsCarousel(
@@ -1790,17 +2034,24 @@ private fun HomeTab(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 items(s.topGenres, key = { it.name }) { genre ->
-                                    Text(
-                                        genre.name,
-                                        color = colors.inkMuted,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Medium,
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                                         modifier = Modifier
-                                            .clip(CircleShape)
-                                            .background(colors.surfaceElevated.copy(alpha = 0.72f))
-                                            .bounceClickable(pressedScale = 0.94f) { onOpenGenre(genre.name) }
-                                            .padding(horizontal = 14.dp, vertical = 7.dp),
-                                    )
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(colors.surface)
+                                            .border(1.dp, colors.border.copy(alpha = 0.55f), RoundedCornerShape(6.dp))
+                                            .bounceClickable(pressedScale = 0.95f) { onOpenGenre(genre.name) }
+                                            .padding(horizontal = 11.dp, vertical = 7.dp),
+                                    ) {
+                                        Box(modifier = Modifier.size(4.dp).background(colors.accent))
+                                        Text(
+                                            genre.name,
+                                            color = colors.ink,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Medium,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1852,7 +2103,7 @@ internal fun AlbumCarousel(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(title, color = colors.ink, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+            Text(title, color = colors.ink, fontSize = 19.sp, fontWeight = FontWeight.Bold)
             trailingAction?.invoke()
         }
         LazyRow(
@@ -1860,10 +2111,10 @@ internal fun AlbumCarousel(
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             items(albums, key = { it.id }) { album ->
-                val shape = RoundedCornerShape(14.dp)
+                val shape = RoundedCornerShape(6.dp)
                 Column(
                     modifier = Modifier
-                        .width(174.dp)
+                        .width(164.dp)
                         .clip(shape)
                         .bounceClickable(pressedScale = 0.96f) { onOpenAlbum(album.id) },
                 ) {
@@ -1872,7 +2123,8 @@ internal fun AlbumCarousel(
                             .fillMaxWidth()
                             .aspectRatio(1f)
                             .clip(shape)
-                            .background(colors.surfaceElevated),
+                            .background(colors.surfaceElevated)
+                            .border(1.dp, colors.ink.copy(alpha = 0.08f), shape),
                     ) {
                         AsyncImage(
                             model = rememberCoverRequest(container.api.coverUrl(config, album.coverArtId, 480)),
@@ -1885,22 +2137,34 @@ internal fun AlbumCarousel(
                                 format = fmt,
                                 modifier = Modifier
                                     .align(Alignment.TopStart)
-                                    .padding(7.dp),
+                                    .padding(6.dp),
                             )
                         }
                     }
-                    Spacer(Modifier.height(8.dp))
-                    Text(album.name, color = colors.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(
-                        buildString {
-                            append(album.artist)
-                            album.year?.takeIf { it > 0 }?.let { append(" · $it") }
-                        },
-                        color = colors.inkMuted,
-                        fontSize = 12.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    Spacer(Modifier.height(7.dp))
+                    Text(album.name, color = colors.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            album.artist,
+                            color = colors.inkMuted,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f).padding(end = 6.dp),
+                        )
+                        album.year?.takeIf { it > 0 }?.let { y ->
+                            Text(
+                                y.toString(),
+                                color = colors.inkSubtle,
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -1931,10 +2195,10 @@ internal fun AlbumCatalogGrid(
 ) {
     val colors = LocalSarauColors.current
     val coverSize = if (columns <= 2) 600 else 400
-    val shape = RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(6.dp)
     LazyVerticalGrid(
         columns = GridCells.Fixed(columns),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = topPadding, bottom = 186.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = topPadding, bottom = 190.dp),
         horizontalArrangement = Arrangement.spacedBy(if (columns <= 2) 14.dp else 12.dp),
         verticalArrangement = Arrangement.spacedBy(if (columns <= 2) 20.dp else 18.dp),
     ) {
@@ -1954,7 +2218,8 @@ internal fun AlbumCatalogGrid(
                         .fillMaxWidth()
                         .aspectRatio(1f)
                         .clip(shape)
-                        .background(colors.surfaceElevated),
+                        .background(colors.surfaceElevated)
+                        .border(1.dp, colors.ink.copy(alpha = 0.08f), shape),
                 ) {
                     AsyncImage(
                         model = rememberCoverRequest(container.api.coverUrl(config, album.coverArtId, coverSize)),
@@ -1967,7 +2232,7 @@ internal fun AlbumCatalogGrid(
                             format = fmt,
                             modifier = Modifier
                                 .align(Alignment.TopStart)
-                                .padding(7.dp),
+                                .padding(6.dp),
                         )
                     }
                 }
@@ -1976,24 +2241,31 @@ internal fun AlbumCatalogGrid(
                     album.name,
                     color = colors.ink,
                     fontSize = if (columns <= 2) 14.sp else 12.sp,
-                    fontWeight = FontWeight.Medium,
+                    fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Text(
-                    album.artist,
-                    color = colors.inkMuted,
-                    fontSize = if (columns <= 2) 12.sp else 11.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (album.year != null && album.year > 0) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Text(
-                        album.year.toString(),
-                        color = colors.inkSubtle,
-                        fontSize = if (columns <= 2) 11.sp else 10.sp,
+                        album.artist,
+                        color = colors.inkMuted,
+                        fontSize = if (columns <= 2) 12.sp else 11.sp,
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f).padding(end = 4.dp),
                     )
+                    if (album.year != null && album.year > 0) {
+                        Text(
+                            album.year.toString(),
+                            color = colors.inkSubtle,
+                            fontSize = if (columns <= 2) 11.sp else 10.sp,
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
         }
@@ -2061,8 +2333,9 @@ private fun AlbumsTab(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                     modifier = Modifier
-                        .clip(CircleShape)
+                        .clip(RoundedCornerShape(6.dp))
                         .background(colors.accent.copy(alpha = 0.16f))
+                        .border(1.dp, colors.accent.copy(alpha = 0.4f), RoundedCornerShape(6.dp))
                         .bounceClickable(pressedScale = 0.94f) {
                             if (!mixing) {
                                 mixing = true
@@ -2078,7 +2351,7 @@ private fun AlbumsTab(
                                 }
                             }
                         }
-                        .padding(horizontal = 13.dp, vertical = 7.dp),
+                        .padding(horizontal = 11.dp, vertical = 7.dp),
                 ) {
                     if (mixing) {
                         CircularProgressIndicator(color = colors.accentStrong, strokeWidth = 2.dp, modifier = Modifier.size(13.dp))
@@ -2103,10 +2376,11 @@ private fun AlbumsTab(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     modifier = Modifier
-                        .clip(CircleShape)
-                        .background(colors.surfaceElevated.copy(alpha = 0.85f))
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(colors.surface)
+                        .border(1.dp, colors.border.copy(alpha = 0.55f), RoundedCornerShape(6.dp))
                         .bounceClickable(pressedScale = 0.94f) { gridColumns = if (gridColumns == 2) 3 else 2 }
-                        .padding(horizontal = 11.dp, vertical = 7.dp),
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
                 ) {
                     Icon(
                         if (gridColumns == 2) Icons.Default.GridView else Icons.Default.ViewModule,
@@ -2128,12 +2402,17 @@ private fun AlbumsTab(
                     label,
                     color = if (selected) colors.accentInk else colors.inkMuted,
                     fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                     modifier = Modifier
-                        .clip(CircleShape)
+                        .clip(RoundedCornerShape(6.dp))
                         .background(if (selected) colors.accent else colors.surface)
+                        .border(
+                            1.dp,
+                            if (selected) colors.accent else colors.border.copy(alpha = 0.55f),
+                            RoundedCornerShape(6.dp),
+                        )
                         .bounceClickable(pressedScale = 0.94f) { sortKind = kind }
-                        .padding(horizontal = 13.dp, vertical = 7.dp),
+                        .padding(horizontal = 11.dp, vertical = 7.dp),
                 )
             }
         }
@@ -2207,12 +2486,13 @@ private fun ArtistsTab(
                 verticalArrangement = Arrangement.spacedBy(18.dp),
             ) {
                 items(artists, key = { it.id }) { artist ->
+                    val portraitShape = RoundedCornerShape(8.dp)
                     Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
+                        horizontalAlignment = Alignment.Start,
                         modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(portraitShape)
                             .bounceClickable(pressedScale = 0.95f) { onOpenArtist(artist.id) }
-                            .padding(vertical = 4.dp),
+                            .padding(vertical = 2.dp),
                     ) {
                         val coverUrl = container.api.coverUrl(config, artist.coverArtId, 280)
                         if (coverUrl != null) {
@@ -2221,35 +2501,36 @@ private fun ArtistsTab(
                                 contentDescription = artist.name,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
-                                    .fillMaxWidth(0.94f)
+                                    .fillMaxWidth()
                                     .aspectRatio(1f)
-                                    .clip(CircleShape)
-                                    .background(colors.surfaceElevated),
+                                    .clip(portraitShape)
+                                    .background(colors.surfaceElevated)
+                                    .border(1.dp, colors.border.copy(alpha = 0.5f), portraitShape),
                             )
                         } else {
                             Box(
                                 modifier = Modifier
-                                    .fillMaxWidth(0.94f)
+                                    .fillMaxWidth()
                                     .aspectRatio(1f)
-                                    .clip(CircleShape)
-                                    .background(lerp(colors.surfaceElevated, colors.accent, 0.14f)),
+                                    .clip(portraitShape)
+                                    .background(colors.surfaceElevated)
+                                    .border(1.dp, colors.border.copy(alpha = 0.5f), portraitShape),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Text(
                                     artist.name.firstOrNull()?.uppercaseChar()?.toString() ?: "?",
                                     color = colors.accentStrong,
-                                    fontSize = 26.sp,
-                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 24.sp,
+                                    fontWeight = FontWeight.Bold,
                                 )
                             }
                         }
-                        Spacer(Modifier.height(7.dp))
+                        Spacer(Modifier.height(6.dp))
                         Text(
                             artist.name,
                             color = colors.ink,
                             fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            textAlign = TextAlign.Center,
+                            fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -2762,75 +3043,92 @@ private fun ArtistDetailScreen(
         ) {
             item {
                 Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                    horizontalAlignment = Alignment.Start,
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(
                             Brush.verticalGradient(
-                                listOf(lerp(colors.bg, animatedGlow, 0.34f), colors.bg),
+                                listOf(lerp(colors.bg, animatedGlow, 0.22f), colors.bg),
                             ),
                         )
-                        .padding(top = topInset + 8.dp, start = 16.dp, end = 16.dp, bottom = 8.dp),
+                        .padding(top = topInset + 10.dp, start = 16.dp, end = 16.dp, bottom = 10.dp),
                 ) {
-                    AsyncImage(
-                        model = rememberCoverRequest(container.api.coverUrl(config, d.artist.coverArtId, 520)),
-                        contentDescription = d.artist.name,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(176.dp)
-                            .shadow(
-                                elevation = 22.dp,
-                                shape = CircleShape,
-                                ambientColor = animatedGlow.copy(alpha = 0.45f),
-                                spotColor = animatedGlow.copy(alpha = 0.45f),
-                            )
-                            .clip(CircleShape)
-                            .background(colors.surfaceElevated),
-                    )
-                    Spacer(Modifier.height(14.dp))
-                    Text(d.artist.name, color = colors.ink, fontSize = 27.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        buildString {
-                            append("${d.albums.size} ${if (d.albums.size == 1) "álbum" else "álbuns"}")
-                            if (totalTracks > 0) append(" · $totalTracks faixas")
-                            era?.let { append(" · $it") }
-                        },
-                        color = colors.inkMuted,
-                        fontSize = 13.sp,
-                    )
-                    discography?.takeIf { it.totalStudioAlbums > 0 }?.let { disc ->
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            "${disc.ownedStudioAlbums} de ${disc.totalStudioAlbums} álbuns de estúdio",
-                            fontSize = 11.sp,
-                            color = colors.accentStrong,
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        AsyncImage(
+                            model = rememberCoverRequest(container.api.coverUrl(config, d.artist.coverArtId, 520)),
+                            contentDescription = d.artist.name,
+                            contentScale = ContentScale.Crop,
                             modifier = Modifier
-                                .clip(CircleShape)
-                                .background(colors.accent.copy(alpha = 0.14f))
-                                .padding(horizontal = 10.dp, vertical = 3.dp),
+                                .size(116.dp)
+                                .shadow(16.dp, RoundedCornerShape(8.dp))
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(colors.surfaceElevated)
+                                .border(1.dp, colors.ink.copy(alpha = 0.08f), RoundedCornerShape(8.dp)),
                         )
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                d.artist.name,
+                                color = colors.ink,
+                                fontSize = 25.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                            ) {
+                                Text(
+                                    "${d.albums.size} ${if (d.albums.size == 1) "álbum" else "álbuns"}",
+                                    color = colors.inkMuted,
+                                    fontSize = 12.sp,
+                                )
+                                if (totalTracks > 0) {
+                                    Box(modifier = Modifier.width(1.dp).height(9.dp).background(colors.border))
+                                    Text("$totalTracks faixas", color = colors.inkMuted, fontSize = 12.sp)
+                                }
+                                era?.let {
+                                    Box(modifier = Modifier.width(1.dp).height(9.dp).background(colors.border))
+                                    Text(it, color = colors.inkSubtle, fontSize = 12.sp)
+                                }
+                            }
+                            discography?.takeIf { it.totalStudioAlbums > 0 }?.let { disc ->
+                                Text(
+                                    "${disc.ownedStudioAlbums}/${disc.totalStudioAlbums} de estúdio",
+                                    fontSize = 11.sp,
+                                    color = colors.accentStrong,
+                                    modifier = Modifier
+                                        .padding(top = 2.dp)
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .background(colors.accent.copy(alpha = 0.14f))
+                                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                                )
+                            }
+                        }
                     }
                     Spacer(Modifier.height(14.dp))
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         if (d.topTracks.isNotEmpty()) {
                             Button(
                                 onClick = { container.playTracks(d.topTracks, 0) },
-                                shape = CircleShape,
+                                shape = RoundedCornerShape(8.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.accentInk),
-                                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
                             ) {
                                 Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(5.dp))
-                                Text("Populares")
+                                Text("Populares", fontWeight = FontWeight.SemiBold)
                             }
                         }
                         OutlinedButton(
                             enabled = !mixing,
-                            shape = CircleShape,
+                            shape = RoundedCornerShape(8.dp),
                             onClick = {
                                 mixing = true
                                 scope.launch {
@@ -2854,30 +3152,44 @@ private fun ArtistDetailScreen(
                             Spacer(Modifier.width(6.dp))
                             Text(stringResource(R.string.action_mix), color = colors.ink)
                         }
-                        IconButton(
-                            onClick = {
-                                val next = !starred
-                                starred = next
-                                scope.launch {
-                                    runCatching { container.api.setStarred(config, d.artist.id, next) }
-                                        .onFailure { starred = !next }
-                                }
-                            },
+                        Box(
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (starred) colors.accent.copy(alpha = 0.16f) else colors.surface)
+                                .border(1.dp, if (starred) colors.accent.copy(alpha = 0.5f) else colors.border.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+                                .bounceClickable(pressedScale = 0.92f) {
+                                    val next = !starred
+                                    starred = next
+                                    scope.launch {
+                                        runCatching { container.api.setStarred(config, d.artist.id, next) }
+                                            .onFailure { starred = !next }
+                                    }
+                                },
+                            contentAlignment = Alignment.Center,
                         ) {
                             AnimatedHeartIcon(
                                 starred = starred,
                                 contentDescription = "Favoritar artista",
                                 activeTint = colors.accent,
                                 inactiveTint = colors.inkMuted,
-                                modifier = Modifier.size(22.dp),
+                                modifier = Modifier.size(20.dp),
                             )
                         }
-                        IconButton(onClick = { editingGenres = true }) {
+                        Box(
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(colors.surface)
+                                .border(1.dp, colors.border.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+                                .bounceClickable(pressedScale = 0.92f) { editingGenres = true },
+                            contentAlignment = Alignment.Center,
+                        ) {
                             Icon(
                                 Icons.Rounded.Edit,
                                 contentDescription = "Editar gêneros do artista",
                                 tint = colors.inkMuted,
-                                modifier = Modifier.size(20.dp),
+                                modifier = Modifier.size(18.dp),
                             )
                         }
                     }
@@ -3051,11 +3363,11 @@ private fun AlbumDetailScreen(
             trackCount > 1 -> stringResource(R.string.album_tracks_many, trackCount)
             else -> ""
         }
-        val metaLine = listOfNotNull(
+        val metaParts = listOfNotNull(
             releaseLabel?.takeIf { it.isNotBlank() },
             trackCountLabel.takeIf { it.isNotBlank() },
             durationLabel.takeIf { it.isNotBlank() },
-        ).joinToString(" · ")
+        )
         val qualityBadge = remember(d.tracks) { formatAlbumQuality(d.tracks) }
         val genreList = remember(d.album.genres, d.album.genre) {
             d.album.genres.ifEmpty { listOfNotNull(d.album.genre?.takeIf { it.isNotBlank() }) }
@@ -3065,27 +3377,28 @@ private fun AlbumDetailScreen(
         val reducedMotion = rememberReducedMotion()
         LazyColumn(
             state = listState,
-            contentPadding = PaddingValues(bottom = 186.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            contentPadding = PaddingValues(bottom = 190.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             item {
+                // Left-Aligned Asymmetric LP Gatefold Header
                 Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                    horizontalAlignment = Alignment.Start,
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(
                             Brush.verticalGradient(
-                                listOf(lerp(colors.bg, animatedGlow, 0.34f), colors.bg),
+                                listOf(lerp(colors.bg, animatedGlow, 0.26f), colors.bg),
                             ),
                         )
-                        .padding(top = topInset + 4.dp, start = 16.dp, end = 16.dp, bottom = 14.dp),
+                        .padding(top = topInset + 8.dp, start = 16.dp, end = 16.dp, bottom = 16.dp),
                 ) {
                     AsyncImage(
                         model = rememberCoverRequest(container.api.coverUrl(config, d.album.coverArtId, 1000)),
                         contentDescription = d.album.name,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
-                            .fillMaxWidth(0.90f)
+                            .fillMaxWidth()
                             .widthIn(max = 390.dp)
                             .aspectRatio(1f)
                             .graphicsLayer {
@@ -3096,89 +3409,112 @@ private fun AlbumDetailScreen(
                                         900f
                                     }
                                     val progress = (offset / 760f).coerceIn(0f, 1f)
-                                    val s = 1f - 0.10f * progress
+                                    val s = 1f - 0.08f * progress
                                     scaleX = s
                                     scaleY = s
-                                    translationY = offset * 0.20f
-                                    alpha = 1f - 0.55f * progress
+                                    translationY = offset * 0.18f
+                                    alpha = 1f - 0.50f * progress
                                 }
                             }
                             .shadow(
-                                elevation = 24.dp,
-                                shape = RoundedCornerShape(20.dp),
-                                ambientColor = animatedGlow.copy(alpha = 0.48f),
-                                spotColor = animatedGlow.copy(alpha = 0.48f),
+                                elevation = 22.dp,
+                                shape = RoundedCornerShape(8.dp),
+                                ambientColor = animatedGlow.copy(alpha = 0.36f),
+                                spotColor = animatedGlow.copy(alpha = 0.36f),
                             )
-                            .clip(RoundedCornerShape(20.dp))
-                            .background(colors.surfaceElevated),
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(colors.surfaceElevated)
+                            .border(1.dp, colors.ink.copy(alpha = 0.08f), RoundedCornerShape(8.dp)),
                     )
                     Spacer(Modifier.height(18.dp))
-                    Text(d.album.name, color = colors.ink, fontSize = 24.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+                    Text(
+                        d.album.name,
+                        color = colors.ink,
+                        fontSize = 26.sp,
+                        lineHeight = 31.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Spacer(Modifier.height(3.dp))
                     Text(
                         d.album.artist,
                         color = colors.inkMuted,
-                        fontSize = 15.sp,
+                        fontSize = 16.sp,
                         fontWeight = FontWeight.Medium,
                         modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(RoundedCornerShape(4.dp))
                             .clickable(enabled = d.album.artistId != null) {
                                 d.album.artistId?.let(onOpenArtist)
                             }
-                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                            .padding(vertical = 2.dp),
                     )
-                    if (metaLine.isNotEmpty()) {
+                    if (metaParts.isNotEmpty()) {
                         Spacer(Modifier.height(6.dp))
-                        Text(
-                            metaLine,
-                            color = colors.inkSubtle,
-                            fontSize = 12.sp,
-                            textAlign = TextAlign.Center,
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            metaParts.forEachIndexed { idx, part ->
+                                if (idx > 0) {
+                                    Box(modifier = Modifier.width(1.dp).height(10.dp).background(colors.border))
+                                }
+                                Text(part, color = colors.inkSubtle, fontSize = 12.sp)
+                            }
+                        }
                     }
                     if (qualityBadge.isNotEmpty()) {
                         Spacer(Modifier.height(8.dp))
-                        Text(
-                            qualityBadge,
-                            color = colors.inkMuted,
-                            fontSize = 11.sp,
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                             modifier = Modifier
-                                .clip(CircleShape)
-                                .background(colors.surfaceElevated.copy(alpha = 0.78f))
-                                .border(1.dp, colors.border.copy(alpha = 0.42f), CircleShape)
-                                .padding(horizontal = 12.dp, vertical = 5.dp),
-                        )
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(colors.surface)
+                                .border(1.dp, colors.border.copy(alpha = 0.55f), RoundedCornerShape(4.dp))
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                        ) {
+                            Box(modifier = Modifier.size(4.dp).background(colors.accent))
+                            Text(qualityBadge, color = colors.inkMuted, fontSize = 11.sp)
+                        }
                     }
                     Spacer(Modifier.height(10.dp))
                     FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         genreList.forEach { genre ->
-                            Text(
-                                genre,
-                                color = colors.accentStrong,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium,
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
                                 modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(colors.accent.copy(alpha = 0.14f))
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(colors.surface)
+                                    .border(1.dp, colors.border.copy(alpha = 0.55f), RoundedCornerShape(4.dp))
                                     .bounceClickable(pressedScale = 0.94f) { onOpenGenre(genre) }
-                                    .padding(horizontal = 12.dp, vertical = 5.dp),
-                            )
+                                    .padding(horizontal = 9.dp, vertical = 5.dp),
+                            ) {
+                                Box(modifier = Modifier.size(4.dp).background(colors.accent))
+                                Text(
+                                    genre,
+                                    color = colors.ink,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                            }
                         }
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                             modifier = Modifier
-                                .clip(CircleShape)
+                                .clip(RoundedCornerShape(4.dp))
                                 .background(colors.surfaceElevated)
+                                .border(1.dp, colors.border.copy(alpha = 0.55f), RoundedCornerShape(4.dp))
                                 .bounceClickable(pressedScale = 0.94f) { editingAlbumGenres = true }
-                                .padding(horizontal = 11.dp, vertical = 5.dp),
+                                .padding(horizontal = 9.dp, vertical = 5.dp),
                         ) {
-                            Icon(Icons.Rounded.Edit, contentDescription = null, tint = colors.inkMuted, modifier = Modifier.size(12.dp))
+                            Icon(Icons.Rounded.Edit, contentDescription = null, tint = colors.accent, modifier = Modifier.size(12.dp))
                             Text(
-                                if (genreList.isEmpty()) "Adicionar gêneros" else "Editar",
+                                if (genreList.isEmpty()) "Adicionar gêneros" else "Editar gêneros",
                                 color = colors.inkMuted,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Medium,
@@ -3192,15 +3528,16 @@ private fun AlbumDetailScreen(
                             color = colors.ok,
                             fontSize = 12.sp,
                             modifier = Modifier
-                                .clip(CircleShape)
+                                .clip(RoundedCornerShape(4.dp))
                                 .background(colors.ok.copy(alpha = 0.14f))
                                 .clickable { genreNotice = null }
-                                .padding(horizontal = 12.dp, vertical = 4.dp),
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
                         )
                     }
                     Spacer(Modifier.height(16.dp))
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Button(
@@ -3210,32 +3547,33 @@ private fun AlbumDetailScreen(
                                     container.playTracks(d.tracks, 0)
                                 }
                             },
-                            shape = CircleShape,
+                            shape = RoundedCornerShape(8.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.accentInk),
-                            contentPadding = PaddingValues(horizontal = 28.dp, vertical = 12.dp),
+                            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 11.dp),
+                            modifier = Modifier.weight(1f).height(44.dp),
                         ) {
                             Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
-                            Spacer(Modifier.width(7.dp))
+                            Spacer(Modifier.width(6.dp))
                             Text(
                                 stringResource(R.string.action_play),
-                                fontSize = 15.sp,
+                                fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
                             )
                         }
                         Box(
                             modifier = Modifier
-                                .size(46.dp)
-                                .clip(CircleShape)
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(8.dp))
                                 .background(
-                                    if (starred) colors.accent.copy(alpha = 0.18f)
-                                    else colors.surfaceElevated.copy(alpha = 0.78f),
+                                    if (starred) colors.accent.copy(alpha = 0.16f)
+                                    else colors.surface,
                                 )
                                 .border(
                                     1.dp,
-                                    if (starred) colors.accent.copy(alpha = 0.50f)
-                                    else colors.border.copy(alpha = 0.45f),
-                                    CircleShape,
+                                    if (starred) colors.accent.copy(alpha = 0.55f)
+                                    else colors.border.copy(alpha = 0.6f),
+                                    RoundedCornerShape(8.dp),
                                 )
                                 .bounceClickable(pressedScale = 0.90f, haptic = true) {
                                     val next = !starred
@@ -3252,22 +3590,22 @@ private fun AlbumDetailScreen(
                                 contentDescription = stringResource(R.string.action_favorite_album),
                                 activeTint = colors.accent,
                                 inactiveTint = colors.inkMuted,
-                                modifier = Modifier.size(22.dp),
+                                modifier = Modifier.size(20.dp),
                             )
                         }
                         Box(
                             modifier = Modifier
-                                .size(46.dp)
-                                .clip(CircleShape)
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(8.dp))
                                 .background(
-                                    if (isOffline) colors.ok.copy(alpha = 0.16f)
-                                    else colors.surfaceElevated.copy(alpha = 0.78f),
+                                    if (isOffline) colors.ok.copy(alpha = 0.15f)
+                                    else colors.surface,
                                 )
                                 .border(
                                     1.dp,
-                                    if (isOffline) colors.ok.copy(alpha = 0.50f)
-                                    else colors.border.copy(alpha = 0.45f),
-                                    CircleShape,
+                                    if (isOffline) colors.ok.copy(alpha = 0.5f)
+                                    else colors.border.copy(alpha = 0.6f),
+                                    RoundedCornerShape(8.dp),
                                 )
                                 .bounceClickable(pressedScale = 0.90f, haptic = true) {
                                     when {
@@ -3282,28 +3620,28 @@ private fun AlbumDetailScreen(
                                     progress = { dlProgress },
                                     strokeWidth = 2.5.dp,
                                     color = colors.accentStrong,
-                                    modifier = Modifier.size(22.dp),
+                                    modifier = Modifier.size(20.dp),
                                 )
                                 isOffline -> Icon(
                                     Icons.Rounded.CheckCircle,
                                     contentDescription = "Remover offline",
                                     tint = colors.ok,
-                                    modifier = Modifier.size(20.dp),
+                                    modifier = Modifier.size(19.dp),
                                 )
                                 else -> Icon(
                                     Icons.Rounded.Download,
                                     contentDescription = "Baixar offline",
                                     tint = colors.inkMuted,
-                                    modifier = Modifier.size(20.dp),
+                                    modifier = Modifier.size(19.dp),
                                 )
                             }
                         }
                         Box(
                             modifier = Modifier
-                                .size(46.dp)
-                                .clip(CircleShape)
-                                .background(colors.surfaceElevated.copy(alpha = 0.78f))
-                                .border(1.dp, colors.border.copy(alpha = 0.45f), CircleShape)
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(colors.surface)
+                                .border(1.dp, colors.border.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
                                 .bounceClickable(pressedScale = 0.90f, haptic = true) {
                                     shareOpen = true
                                 },
@@ -3313,11 +3651,17 @@ private fun AlbumDetailScreen(
                                 Icons.Rounded.Share,
                                 contentDescription = "Compartilhar Story",
                                 tint = colors.inkMuted,
-                                modifier = Modifier.size(20.dp),
+                                modifier = Modifier.size(19.dp),
                             )
                         }
                     }
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(14.dp))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(1.dp)
+                            .background(colors.border.copy(alpha = 0.65f)),
+                    )
                 }
             }
             itemsIndexed(d.tracks, key = { idx, t -> "${t.id}-$idx" }) { idx, track ->
@@ -3439,61 +3783,76 @@ internal fun TrackRowItem(
     val isCurrent = snapshot?.let { container.currentTrack(it)?.id == track.id } ?: false
     val isCurrentPlaying = isCurrent && snapshot?.status == PlaybackStatus.PLAYING
 
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
-            .background(if (isCurrent) colors.accent.copy(alpha = 0.12f) else colors.bg)
-            .combinedClickable(
-                onClick = { container.playTracks(all, index) },
-                onLongClick = if (onEditGenres != null) { { onEditGenres(track) } } else null,
-            )
-            .padding(horizontal = 8.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (isCurrent) {
-            Box(modifier = Modifier.width(26.dp), contentAlignment = Alignment.CenterStart) {
-                EqualizerBars(isPlaying = isCurrentPlaying, color = colors.accentStrong)
-            }
-        } else {
-            Text(
-                "${track.trackNumber ?: index + 1}",
-                color = colors.inkSubtle,
-                fontSize = 12.sp,
-                modifier = Modifier.width(26.dp),
-            )
-        }
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                track.title,
-                color = if (isCurrent) colors.accentStrong else colors.ink,
-                fontSize = 14.sp,
-                fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(track.artist, color = colors.inkMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        IconButton(
-            onClick = {
-                val next = !starred
-                starred = next
-                scope.launch {
-                    runCatching { container.api.setStarred(config, track.id, next) }
-                        .onFailure { starred = !next }
-                }
-            },
-            modifier = Modifier.size(32.dp),
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(4.dp))
+                .background(if (isCurrent) colors.surfaceActive else colors.bg)
+                .combinedClickable(
+                    onClick = { container.playTracks(all, index) },
+                    onLongClick = if (onEditGenres != null) { { onEditGenres(track) } } else null,
+                )
+                .padding(horizontal = 6.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            AnimatedHeartIcon(
-                starred = starred,
-                contentDescription = "Favoritar",
-                activeTint = colors.accent,
-                inactiveTint = colors.inkSubtle,
-                modifier = Modifier.size(18.dp),
-            )
+            if (isCurrent) {
+                Box(
+                    modifier = Modifier
+                        .width(2.5.dp)
+                        .height(22.dp)
+                        .background(colors.accent),
+                )
+                Spacer(Modifier.width(6.dp))
+                Box(modifier = Modifier.width(22.dp), contentAlignment = Alignment.CenterStart) {
+                    EqualizerBars(isPlaying = isCurrentPlaying, color = colors.accentStrong)
+                }
+            } else {
+                Text(
+                    String.format(Locale.US, "%02d", track.trackNumber ?: index + 1),
+                    color = colors.inkSubtle,
+                    fontSize = 12.sp,
+                    modifier = Modifier.width(28.dp),
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    track.title,
+                    color = if (isCurrent) colors.accentStrong else colors.ink,
+                    fontSize = 14.sp,
+                    fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(track.artist, color = colors.inkMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            IconButton(
+                onClick = {
+                    val next = !starred
+                    starred = next
+                    scope.launch {
+                        runCatching { container.api.setStarred(config, track.id, next) }
+                            .onFailure { starred = !next }
+                    }
+                },
+                modifier = Modifier.size(32.dp),
+            ) {
+                AnimatedHeartIcon(
+                    starred = starred,
+                    contentDescription = "Favoritar",
+                    activeTint = colors.accent,
+                    inactiveTint = colors.inkSubtle,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+            Text(formatDuration(track.durationMs), color = colors.inkMuted, fontSize = 12.sp)
         }
-        Text(formatDuration(track.durationMs), color = colors.inkMuted, fontSize = 12.sp)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(colors.border.copy(alpha = 0.30f)),
+        )
     }
 }
 
@@ -3963,16 +4322,17 @@ private fun NowPlayingFullScreen(
                                         alpha = (1f - kotlin.math.abs(coverDragX.value) / 950f).coerceIn(0.68f, 1f)
                                     }
                                     .shadow(
-                                        elevation = 24.dp,
-                                        shape = RoundedCornerShape(22.dp),
-                                        ambientColor = colors.accent.copy(alpha = 0.40f),
-                                        spotColor = colors.accent.copy(alpha = 0.40f),
+                                        elevation = 22.dp,
+                                        shape = RoundedCornerShape(8.dp),
+                                        ambientColor = colors.accent.copy(alpha = 0.34f),
+                                        spotColor = colors.accent.copy(alpha = 0.34f),
                                     )
-                                    .clip(RoundedCornerShape(22.dp))
-                                    .background(colors.surfaceElevated),
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(colors.surfaceElevated)
+                                    .border(1.dp, colors.ink.copy(alpha = 0.08f), RoundedCornerShape(8.dp)),
                             )
                         }
-                        Spacer(Modifier.height(16.dp))
+                        Spacer(Modifier.height(18.dp))
                         AnimatedContent(
                             targetState = track.id,
                             transitionSpec = {
@@ -3994,58 +4354,62 @@ private fun NowPlayingFullScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 6.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
+                                horizontalAlignment = Alignment.Start,
                             ) {
                                 Text(
                                     track.title,
                                     color = colors.ink,
-                                    fontSize = 25.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    textAlign = TextAlign.Center,
+                                    fontSize = 24.sp,
+                                    fontWeight = FontWeight.Bold,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                 )
-                                Spacer(Modifier.height(5.dp))
+                                Spacer(Modifier.height(4.dp))
                                 Text(
                                     track.artist,
                                     color = colors.inkMuted,
-                                    fontSize = 17.sp,
+                                    fontSize = 16.sp,
                                     fontWeight = FontWeight.Medium,
-                                    textAlign = TextAlign.Center,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(6.dp))
+                                        .clip(RoundedCornerShape(4.dp))
                                         .clickable(enabled = track.artistId != null) {
                                             track.artistId?.let(onOpenArtist)
                                         }
-                                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                                        .padding(vertical = 1.dp),
                                 )
                                 Text(
                                     track.album,
                                     color = colors.inkSubtle,
-                                    fontSize = 14.sp,
-                                    textAlign = TextAlign.Center,
+                                    fontSize = 13.sp,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(6.dp))
+                                        .clip(RoundedCornerShape(4.dp))
                                         .clickable(enabled = track.albumId != null) {
                                             track.albumId?.let(onOpenAlbum)
                                         }
-                                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                                        .padding(vertical = 1.dp),
                                 )
                                 if (audioBadge.isNotEmpty()) {
                                     Spacer(Modifier.height(8.dp))
-                                    Text(
-                                        audioBadge,
-                                        color = colors.inkSubtle,
-                                        fontSize = 12.sp,
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                                         modifier = Modifier
-                                            .clip(RoundedCornerShape(6.dp))
-                                            .background(colors.surfaceElevated)
-                                            .padding(horizontal = 10.dp, vertical = 4.dp),
-                                    )
+                                            .clip(RoundedCornerShape(4.dp))
+                                            .background(colors.surface)
+                                            .border(1.dp, colors.border.copy(alpha = 0.55f), RoundedCornerShape(4.dp))
+                                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                                    ) {
+                                        Box(modifier = Modifier.size(4.dp).background(colors.accent))
+                                        Text(
+                                            audioBadge,
+                                            color = colors.inkMuted,
+                                            fontSize = 11.sp,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -4122,8 +4486,8 @@ private fun NowPlayingFullScreen(
                     Box(
                         modifier = Modifier
                             .size(44.dp)
-                            .clip(CircleShape)
-                            .bounceClickable(pressedScale = 0.86f, haptic = true) { container.toggleShuffle() },
+                            .clip(RoundedCornerShape(8.dp))
+                            .bounceClickable(pressedScale = 0.88f, haptic = true) { container.toggleShuffle() },
                         contentAlignment = Alignment.Center,
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -4139,9 +4503,8 @@ private fun NowPlayingFullScreen(
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .padding(top = 2.dp)
+                                        .padding(top = 3.dp)
                                         .size(4.dp)
-                                        .clip(CircleShape)
                                         .background(colors.accent),
                                 )
                             }
@@ -4150,7 +4513,7 @@ private fun NowPlayingFullScreen(
                     Box(
                         modifier = Modifier
                             .size(48.dp)
-                            .clip(CircleShape)
+                            .clip(RoundedCornerShape(8.dp))
                             .bounceClickable(pressedScale = 0.88f, haptic = true) {
                                 swipeDirection = -1
                                 container.previousTrack()
@@ -4166,10 +4529,10 @@ private fun NowPlayingFullScreen(
                     }
                     Box(
                         modifier = Modifier
-                            .size(66.dp)
-                            .clip(RoundedCornerShape(heroCorner))
+                            .size(width = 72.dp, height = 56.dp)
+                            .clip(RoundedCornerShape(10.dp))
                             .background(colors.accent)
-                            .bounceClickable(pressedScale = 0.90f, haptic = true) { container.togglePlayPause() },
+                            .bounceClickable(pressedScale = 0.92f, haptic = true) { container.togglePlayPause() },
                         contentAlignment = Alignment.Center,
                     ) {
                         AnimatedContent(
@@ -4185,7 +4548,7 @@ private fun NowPlayingFullScreen(
                                 contentDescription = if (playing) "Pausar" else "Tocar",
                                 tint = colors.accentInk,
                                 modifier = Modifier
-                                    .size(36.dp)
+                                    .size(34.dp)
                                     .graphicsLayer {
                                         translationX = if (!playing) 2.dp.toPx() else 0f
                                     },
@@ -4195,7 +4558,7 @@ private fun NowPlayingFullScreen(
                     Box(
                         modifier = Modifier
                             .size(48.dp)
-                            .clip(CircleShape)
+                            .clip(RoundedCornerShape(8.dp))
                             .bounceClickable(pressedScale = 0.88f, haptic = true) {
                                 swipeDirection = 1
                                 container.nextTrack()
@@ -4212,8 +4575,8 @@ private fun NowPlayingFullScreen(
                     Box(
                         modifier = Modifier
                             .size(44.dp)
-                            .clip(CircleShape)
-                            .bounceClickable(pressedScale = 0.86f, haptic = true) { container.cycleRepeat() },
+                            .clip(RoundedCornerShape(8.dp))
+                            .bounceClickable(pressedScale = 0.88f, haptic = true) { container.cycleRepeat() },
                         contentAlignment = Alignment.Center,
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -4229,9 +4592,8 @@ private fun NowPlayingFullScreen(
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .padding(top = 2.dp)
+                                        .padding(top = 3.dp)
                                         .size(4.dp)
-                                        .clip(CircleShape)
                                         .background(colors.accent),
                                 )
                             }
@@ -4987,38 +5349,37 @@ private fun SarauScrubBar(
                 .fillMaxWidth()
                 .height(22.dp),
         ) {
-            val trackHeight = trackHeightDp.toPx()
+            val trackHeight = (if (isDragging) 4.dp else 3.dp).toPx()
             val trackY = (size.height - trackHeight) / 2f
-            val radius = CornerRadius(trackHeight / 2f, trackHeight / 2f)
             val fillWidth = (size.width * clamped).coerceIn(0f, size.width)
-            val thumbRadius = thumbRadiusDp.toPx()
-            val thumbCenter = Offset(fillWidth.coerceIn(thumbRadius, size.width - thumbRadius), size.height / 2f)
+            val playheadW = (if (isDragging) 4.dp else 3.dp).toPx()
+            val playheadH = (if (isDragging) 18.dp else 13.dp).toPx()
+            val playheadX = (fillWidth - playheadW / 2f).coerceIn(0f, (size.width - playheadW).coerceAtLeast(0f))
+            val playheadY = (size.height - playheadH) / 2f
 
-            drawRoundRect(
+            drawRect(
                 color = colors.border,
                 topLeft = Offset(0f, trackY),
                 size = Size(size.width, trackHeight),
-                cornerRadius = radius,
             )
             if (fillWidth > 0f) {
-                drawRoundRect(
-                    color = if (isDragging) colors.accentStrong else colors.accent,
+                drawRect(
+                    color = if (isDragging) colors.accentStrong else colors.ink,
                     topLeft = Offset(0f, trackY),
                     size = Size(fillWidth, trackHeight),
-                    cornerRadius = radius,
                 )
             }
             if (haloFactor > 0.01f) {
-                drawCircle(
-                    color = colors.accent.copy(alpha = 0.24f * haloFactor),
-                    radius = thumbRadius + 9.dp.toPx() * haloFactor,
-                    center = thumbCenter,
+                drawRect(
+                    color = colors.accent.copy(alpha = 0.22f * haloFactor),
+                    topLeft = Offset(playheadX - 4.dp.toPx(), playheadY - 2.dp.toPx()),
+                    size = Size(playheadW + 8.dp.toPx(), playheadH + 4.dp.toPx()),
                 )
             }
-            drawCircle(
-                color = colors.ink,
-                radius = thumbRadius,
-                center = thumbCenter,
+            drawRect(
+                color = if (isDragging) colors.accentStrong else colors.accent,
+                topLeft = Offset(playheadX, playheadY),
+                size = Size(playheadW, playheadH),
             )
         }
     }
@@ -5038,14 +5399,16 @@ internal fun rememberCoverRequest(url: String?): ImageRequest {
 @Composable
 internal fun CoverThumb(url: String?, size: androidx.compose.ui.unit.Dp) {
     val colors = LocalSarauColors.current
+    val shape = RoundedCornerShape(4.dp)
     AsyncImage(
         model = rememberCoverRequest(url),
         contentDescription = null,
         contentScale = ContentScale.Crop,
         modifier = Modifier
             .size(size)
-            .clip(RoundedCornerShape(6.dp))
-            .background(colors.surfaceElevated),
+            .clip(shape)
+            .background(colors.surfaceElevated)
+            .border(1.dp, colors.ink.copy(alpha = 0.08f), shape),
     )
 }
 
