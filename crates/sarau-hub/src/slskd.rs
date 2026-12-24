@@ -440,8 +440,7 @@ impl SlskdManager {
         if candidates.is_empty() {
             self.update_job(&id, |j| {
                 j.status = DownloadJobStatus::Failed;
-                j.status_detail =
-                    "Nenhuma fonte completa em FLAC ou MP3 (≥192 kbps) encontrada".into();
+                j.status_detail = "Nenhuma fonte completa em FLAC ou MP3 320 encontrada".into();
                 j.error = Some("Sem fontes elegíveis no Soulseek".into());
             });
             return;
@@ -1042,16 +1041,16 @@ enum MonitorOutcome {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum QualityTier {
     Flac1644,
+    FlacHiRes,
     Mp3320,
-    Mp3High,
 }
 
 impl QualityTier {
     pub fn label(self) -> &'static str {
         match self {
             Self::Flac1644 => "FLAC 16/44",
+            Self::FlacHiRes => "FLAC 24→16",
             Self::Mp3320 => "MP3 320",
-            Self::Mp3High => "MP3 192+",
         }
     }
 }
@@ -1440,10 +1439,6 @@ fn path_matches_album(
         "edicao",
         "primeiro",
         "disco",
-        "192",
-        "256",
-        "v0",
-        "vbr",
     ];
 
     let norm_dir = fold_search_text(directory);
@@ -1638,39 +1633,27 @@ pub fn rank_album_candidates(
 
             let (tier, exact_1644) = if all_flac {
                 let is_known_hires = files.iter().any(|f| {
-                    f.bit_depth.is_some_and(|d| d != 16)
-                        || f.sample_rate.is_some_and(|r| r != 44100)
+                    f.bit_depth.is_some_and(|d| d > 16)
+                        || f.sample_rate.is_some_and(|r| r > 44100)
                 });
                 if is_known_hires {
-                    continue;
+                    (QualityTier::FlacHiRes, false)
+                } else {
+                    let exact = files
+                        .iter()
+                        .all(|f| f.bit_depth == Some(16) && f.sample_rate == Some(44100));
+                    (QualityTier::Flac1644, exact)
                 }
-                let exact = files
-                    .iter()
-                    .all(|f| f.bit_depth == Some(16) && f.sample_rate == Some(44100));
-                (QualityTier::Flac1644, exact)
             } else if all_mp3 {
-                let dir_lower = directory.to_ascii_lowercase();
-                let dir_says_320 = dir_lower.contains("320");
-                let dir_says_high = dir_lower.contains("192")
-                    || dir_lower.contains("256")
-                    || dir_lower.contains("v0")
-                    || dir_lower.contains("vbr");
+                let dir_says_320 = directory.to_ascii_lowercase().contains("320");
                 let is_320 = files.iter().all(|f| match f.bit_rate {
                     Some(br) => br >= 310,
                     None => dir_says_320,
                 });
-                if is_320 {
-                    (QualityTier::Mp3320, false)
-                } else {
-                    let is_high = files.iter().all(|f| match f.bit_rate {
-                        Some(br) => br >= 192,
-                        None => dir_says_high,
-                    });
-                    if !is_high {
-                        continue;
-                    }
-                    (QualityTier::Mp3High, false)
+                if !is_320 {
+                    continue;
                 }
+                (QualityTier::Mp3320, false)
             } else {
                 continue;
             };
@@ -1779,9 +1762,9 @@ mod tests {
     }
 
     #[test]
-    fn ranks_flac_1644_before_mp3_320_and_filters_hires_lowbr_and_partial() {
+    fn ranks_flac_1644_before_hires_and_mp3_320_and_filters_lowbr_and_partial() {
         let responses = vec![
-            // Hi-res 24/96 FLAC -> excluded from 16/44 tier
+            // Hi-res 24/96 FLAC -> accepted as Tier 2 (auto-converted to 16/44 on import)
             SlskdSearchResponse {
                 username: "hires_peer".into(),
                 has_free_upload_slot: true,
@@ -1890,14 +1873,16 @@ mod tests {
 
         let ranked =
             rank_album_candidates(&responses, "Incubus", "Morning View", Some(13), Some(2001));
-        assert_eq!(ranked.len(), 3);
+        assert_eq!(ranked.len(), 4);
         assert_eq!(ranked[0].username, "fast_flac");
         assert_eq!(ranked[0].tier, QualityTier::Flac1644);
         assert!(ranked[0].exact_1644);
         assert_eq!(ranked[1].username, "queued_flac");
         assert_eq!(ranked[1].tier, QualityTier::Flac1644);
-        assert_eq!(ranked[2].username, "mp3_peer");
-        assert_eq!(ranked[2].tier, QualityTier::Mp3320);
+        assert_eq!(ranked[2].username, "hires_peer");
+        assert_eq!(ranked[2].tier, QualityTier::FlacHiRes);
+        assert_eq!(ranked[3].username, "mp3_peer");
+        assert_eq!(ranked[3].tier, QualityTier::Mp3320);
     }
 
     #[test]
@@ -2226,7 +2211,7 @@ mod tests {
     }
 
     #[test]
-    fn falls_back_to_standard_lp_track_count_and_mp3_192_for_rare_albums() {
+    fn falls_back_to_standard_lp_track_count_for_rare_albums() {
         let responses = vec![
             SlskdSearchResponse {
                 username: "mp3_128_peer".into(),
@@ -2293,10 +2278,8 @@ mod tests {
             Some(14),
             Some(1987),
         );
-        assert_eq!(ranked.len(), 2);
+        assert_eq!(ranked.len(), 1);
         assert_eq!(ranked[0].username, "mp3_320_peer");
         assert_eq!(ranked[0].tier, QualityTier::Mp3320);
-        assert_eq!(ranked[1].username, "mp3_192_peer");
-        assert_eq!(ranked[1].tier, QualityTier::Mp3High);
     }
 }
