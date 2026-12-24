@@ -1633,8 +1633,7 @@ pub fn rank_album_candidates(
 
             let (tier, exact_1644) = if all_flac {
                 let is_known_hires = files.iter().any(|f| {
-                    f.bit_depth.is_some_and(|d| d > 16)
-                        || f.sample_rate.is_some_and(|r| r > 44100)
+                    f.bit_depth.is_some_and(|d| d > 16) || f.sample_rate.is_some_and(|r| r > 44100)
                 });
                 if is_known_hires {
                     (QualityTier::FlacHiRes, false)
