@@ -1048,6 +1048,67 @@ fn response_with_directives(directives: Vec<Value>, speech: Option<&str>, end: b
     })
 }
 
+#[derive(Clone, Copy)]
+enum SpeechKey {
+    Help,
+    NotRegistered,
+    EmptyQueue,
+    MissingPublicUrl,
+}
+
+pub(crate) fn wake_phrase_for_locale(locale: &str, invocation: &str) -> String {
+    let lc = locale.trim().to_ascii_lowercase();
+    let verb = if lc.starts_with("pt") || lc.starts_with("es") {
+        "abrir"
+    } else if lc.starts_with("fr") {
+        "ouvre"
+    } else if lc.starts_with("de") {
+        "öffne"
+    } else if lc.starts_with("it") {
+        "apri"
+    } else {
+        "open"
+    };
+    format!("{verb} {invocation}")
+}
+
+fn localized_speech(locale: &str, key: SpeechKey) -> &'static str {
+    let lc = locale.trim().to_ascii_lowercase();
+    if lc.starts_with("pt") {
+        match key {
+            SpeechKey::Help => "Diga: tocar, próxima, anterior ou pausar. Você também pode controlar tudo direto pelo aplicativo Sarau.",
+            SpeechKey::NotRegistered => "A Alexa não está registrada no Sarau Hub neste momento.",
+            SpeechKey::EmptyQueue => "A fila do Sarau está vazia. Escolha uma música no app e peça para tocar na Alexa.",
+            SpeechKey::MissingPublicUrl => "Configure SARAU_ALEXA_PUBLIC_URL no Sarau Hub para streaming na Alexa.",
+        }
+    } else if lc.starts_with("es") {
+        match key {
+            SpeechKey::Help => "Di: reproducir, siguiente, anterior o pausar. También puedes controlar todo desde la aplicación Sarau.",
+            SpeechKey::NotRegistered => "Alexa no está registrada en Sarau Hub en este momento.",
+            SpeechKey::EmptyQueue => "La cola de Sarau está vacía. Elige una canción en la app y pídele que la reproduzca en Alexa.",
+            SpeechKey::MissingPublicUrl => "Configura SARAU_ALEXA_PUBLIC_URL en Sarau Hub para reproducir en Alexa.",
+        }
+    } else {
+        match key {
+            SpeechKey::Help => "Say: play, next, previous, or pause. You can also control playback directly from the Sarau app.",
+            SpeechKey::NotRegistered => "Alexa is not registered with Sarau Hub right now.",
+            SpeechKey::EmptyQueue => "The Sarau queue is empty. Pick a track in the app and send it to Alexa.",
+            SpeechKey::MissingPublicUrl => "Set SARAU_ALEXA_PUBLIC_URL in Sarau Hub to stream to Alexa.",
+        }
+    }
+}
+
+fn now_playing_speech(locale: &str, title: &str, artist: &str) -> String {
+    let lc = locale.trim().to_ascii_lowercase();
+    if lc.starts_with("pt") {
+        format!("Tocando {title} de {artist}.")
+    } else if lc.starts_with("es") {
+        format!("Reproduciendo {title} de {artist}.")
+    } else {
+        format!("Playing {title} by {artist}.")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1178,66 +1239,5 @@ mod tests {
         assert_eq!(wake_phrase_for_locale("fr-FR", "sarau"), "ouvre sarau");
         assert_eq!(wake_phrase_for_locale("de-DE", "sarau"), "öffne sarau");
         assert_eq!(wake_phrase_for_locale("it-IT", "sarau"), "apri sarau");
-    }
-}
-
-#[derive(Clone, Copy)]
-enum SpeechKey {
-    Help,
-    NotRegistered,
-    EmptyQueue,
-    MissingPublicUrl,
-}
-
-pub(crate) fn wake_phrase_for_locale(locale: &str, invocation: &str) -> String {
-    let lc = locale.trim().to_ascii_lowercase();
-    let verb = if lc.starts_with("pt") || lc.starts_with("es") {
-        "abrir"
-    } else if lc.starts_with("fr") {
-        "ouvre"
-    } else if lc.starts_with("de") {
-        "öffne"
-    } else if lc.starts_with("it") {
-        "apri"
-    } else {
-        "open"
-    };
-    format!("{verb} {invocation}")
-}
-
-fn localized_speech(locale: &str, key: SpeechKey) -> &'static str {
-    let lc = locale.trim().to_ascii_lowercase();
-    if lc.starts_with("pt") {
-        match key {
-            SpeechKey::Help => "Diga: tocar, próxima, anterior ou pausar. Você também pode controlar tudo direto pelo aplicativo Sarau.",
-            SpeechKey::NotRegistered => "A Alexa não está registrada no Sarau Hub neste momento.",
-            SpeechKey::EmptyQueue => "A fila do Sarau está vazia. Escolha uma música no app e peça para tocar na Alexa.",
-            SpeechKey::MissingPublicUrl => "Configure SARAU_ALEXA_PUBLIC_URL no Sarau Hub para streaming na Alexa.",
-        }
-    } else if lc.starts_with("es") {
-        match key {
-            SpeechKey::Help => "Di: reproducir, siguiente, anterior o pausar. También puedes controlar todo desde la aplicación Sarau.",
-            SpeechKey::NotRegistered => "Alexa no está registrada en Sarau Hub en este momento.",
-            SpeechKey::EmptyQueue => "La cola de Sarau está vacía. Elige una canción en la app y pídele que la reproduzca en Alexa.",
-            SpeechKey::MissingPublicUrl => "Configura SARAU_ALEXA_PUBLIC_URL en Sarau Hub para reproducir en Alexa.",
-        }
-    } else {
-        match key {
-            SpeechKey::Help => "Say: play, next, previous, or pause. You can also control playback directly from the Sarau app.",
-            SpeechKey::NotRegistered => "Alexa is not registered with Sarau Hub right now.",
-            SpeechKey::EmptyQueue => "The Sarau queue is empty. Pick a track in the app and send it to Alexa.",
-            SpeechKey::MissingPublicUrl => "Set SARAU_ALEXA_PUBLIC_URL in Sarau Hub to stream to Alexa.",
-        }
-    }
-}
-
-fn now_playing_speech(locale: &str, title: &str, artist: &str) -> String {
-    let lc = locale.trim().to_ascii_lowercase();
-    if lc.starts_with("pt") {
-        format!("Tocando {title} de {artist}.")
-    } else if lc.starts_with("es") {
-        format!("Reproduciendo {title} de {artist}.")
-    } else {
-        format!("Playing {title} by {artist}.")
     }
 }
