@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use futures_util::future::join_all;
@@ -442,7 +442,7 @@ impl GenreService {
         let mut writes = Vec::new();
         let mut skipped = 0usize;
         let mut albums_touched = HashSet::new();
-        for (album, res) in detail.albums.iter().zip(album_tracks.into_iter()) {
+        for (album, res) in detail.albums.iter().zip(album_tracks) {
             let Ok(tracks) = res else {
                 continue;
             };
@@ -1333,11 +1333,9 @@ async fn fetch_tracks_for_genres(
         subsonic.get_album_list_filtered(AlbumListKind::ByGenre, 500, 0, None, None, Some(g))
     }))
     .await;
-    for res in album_fetches {
-        if let Ok(albums) = res {
-            for a in albums {
-                album_ids.insert(a.id);
-            }
+    for albums in album_fetches.into_iter().flatten() {
+        for a in albums {
+            album_ids.insert(a.id);
         }
     }
 
@@ -1346,12 +1344,10 @@ async fn fetch_tracks_for_genres(
     let ids: Vec<String> = album_ids.into_iter().collect();
     for chunk in ids.chunks(16) {
         let fetched = join_all(chunk.iter().map(|id| subsonic.get_album_file_paths(id))).await;
-        for res in fetched {
-            if let Ok(list) = res {
-                for t in list {
-                    if seen_tracks.insert(t.id.clone()) {
-                        tracks.push(t);
-                    }
+        for list in fetched.into_iter().flatten() {
+            for t in list {
+                if seen_tracks.insert(t.id.clone()) {
+                    tracks.push(t);
                 }
             }
         }

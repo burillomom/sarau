@@ -785,12 +785,10 @@ async fn library_mix(
                 .await;
                 let mut seen_albums = HashSet::new();
                 let mut albums = Vec::new();
-                for res in fetched {
-                    if let Ok(list) = res {
-                        for alb in list {
-                            if seen_albums.insert(alb.id.clone()) {
-                                albums.push(alb);
-                            }
+                for list in fetched.into_iter().flatten() {
+                    for alb in list {
+                        if seen_albums.insert(alb.id.clone()) {
+                            albums.push(alb);
                         }
                     }
                 }
@@ -830,10 +828,8 @@ async fn library_mix(
                 }))
                 .await;
                 let mut pool = Vec::new();
-                for res in fetched {
-                    if let Ok(list) = res {
-                        pool.extend(list);
-                    }
+                for list in fetched.into_iter().flatten() {
+                    pool.extend(list);
                 }
                 if pool.len() < 5 {
                     if let Ok(albums) = state
