@@ -376,10 +376,18 @@ impl SlskdManager {
             .iter()
             .filter(|q| !q.is_ascii())
             .map(|q| fold_search_text(q))
-            .filter(|f| !f.is_empty() && !queries.iter().any(|existing| existing.eq_ignore_ascii_case(f)))
+            .filter(|f| {
+                !f.is_empty()
+                    && !queries
+                        .iter()
+                        .any(|existing| existing.eq_ignore_ascii_case(f))
+            })
             .collect();
         for f in folded_extras {
-            if !queries.iter().any(|existing| existing.eq_ignore_ascii_case(&f)) {
+            if !queries
+                .iter()
+                .any(|existing| existing.eq_ignore_ascii_case(&f))
+            {
                 queries.push(f);
             }
         }
@@ -1615,8 +1623,9 @@ pub fn rank_album_candidates(
             let variant_tracks = files
                 .iter()
                 .filter(|f| {
-                    remote_basename(&f.filename)
-                        .is_some_and(|b| has_unwanted_variant(&fold_search_text(b), &requested_norm))
+                    remote_basename(&f.filename).is_some_and(|b| {
+                        has_unwanted_variant(&fold_search_text(b), &requested_norm)
+                    })
                 })
                 .count();
             if variant_tracks * 2 >= files.len() {
