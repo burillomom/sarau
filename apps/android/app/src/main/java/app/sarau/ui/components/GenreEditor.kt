@@ -324,12 +324,12 @@ fun GenreEditorSheet(
             if (tree != null && !tree!!.tagEditingEnabled) {
                 Text(
                     "O Hub ainda não está com SARAU_MUSIC_DIR montado para gravar tags diretamente nos arquivos.",
-                    color = colors.warn,
+                    color = colors.accentStrong,
                     fontSize = 12.sp,
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
-                        .background(colors.warn.copy(alpha = 0.12f))
+                        .background(colors.accent.copy(alpha = 0.14f))
                         .padding(12.dp),
                 )
             }

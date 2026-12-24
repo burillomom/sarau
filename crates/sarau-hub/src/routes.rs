@@ -65,13 +65,25 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route("/api/library/genres", get(library_genres))
         .route("/api/library/genres/tree", get(library_genres_tree))
-        .route("/api/library/genres/hierarchy", put(library_genres_set_parent))
+        .route(
+            "/api/library/genres/hierarchy",
+            put(library_genres_set_parent),
+        )
         .route("/api/library/genres/rename", post(library_genres_rename))
         .route("/api/library/genres/remove", post(library_genres_remove))
         .route("/api/library/genres/sync", post(library_genres_sync))
-        .route("/api/library/albums/{id}/genres", put(library_album_set_genres))
-        .route("/api/library/tracks/{id}/genres", put(library_track_set_genres))
-        .route("/api/library/artists/{id}/genres", put(library_artist_set_genres))
+        .route(
+            "/api/library/albums/{id}/genres",
+            put(library_album_set_genres),
+        )
+        .route(
+            "/api/library/tracks/{id}/genres",
+            put(library_track_set_genres),
+        )
+        .route(
+            "/api/library/artists/{id}/genres",
+            put(library_artist_set_genres),
+        )
         .route("/api/library/playlists", get(library_playlists))
         .route("/api/library/playlists/{id}", get(library_playlist_detail))
         .route("/api/library/starred", get(library_starred))
@@ -1442,11 +1454,7 @@ async fn library_genres_sync(
     if let Err(resp) = check_auth(&state, &headers, auth.token.as_deref()) {
         return resp;
     }
-    match state
-        .genres
-        .sync_hierarchy_to_files(&state.subsonic)
-        .await
-    {
+    match state.genres.sync_hierarchy_to_files(&state.subsonic).await {
         Ok((tree, result)) => Json(serde_json::json!({
             "tree": tree,
             "result": result,

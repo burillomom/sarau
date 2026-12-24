@@ -395,9 +395,10 @@ impl GenreService {
         let full_path = resolve_safe_music_path(&music_dir, &track.path)?;
         let write_path = full_path.clone();
         let write_genres = final_genres.clone();
-        let res = tokio::task::spawn_blocking(move || write_genres_to_file(&write_path, &write_genres))
-            .await
-            .map_err(|e| e.to_string())?;
+        let res =
+            tokio::task::spawn_blocking(move || write_genres_to_file(&write_path, &write_genres))
+                .await
+                .map_err(|e| e.to_string())?;
         res?;
 
         self.lock_album_dirs(std::slice::from_ref(&track.path));
@@ -530,8 +531,8 @@ impl GenreService {
                 resolve_canonical_case(raw_genre, &live_genres, &guard.parent_map);
             let old_ancestors = ancestors_of(&canonical_genre, &guard.parent_map);
 
-            let canonical_parent = raw_parent
-                .map(|p| resolve_canonical_case(p, &live_genres, &guard.parent_map));
+            let canonical_parent =
+                raw_parent.map(|p| resolve_canonical_case(p, &live_genres, &guard.parent_map));
 
             if let Some(ref p) = canonical_parent {
                 if would_create_cycle(&guard.parent_map, &canonical_genre, p) {
@@ -555,7 +556,9 @@ impl GenreService {
             guard.custom_genres.insert(canonical_genre.clone());
             if let Some(parent_name) = canonical_parent {
                 guard.custom_genres.insert(parent_name.clone());
-                guard.parent_map.insert(canonical_genre.clone(), parent_name);
+                guard
+                    .parent_map
+                    .insert(canonical_genre.clone(), parent_name);
             }
 
             let cloned = guard.clone();
@@ -684,7 +687,9 @@ impl GenreService {
                 }
             }
             guard.parent_map = updated_map;
-            guard.custom_genres.retain(|g| !g.eq_ignore_ascii_case(&from_c));
+            guard
+                .custom_genres
+                .retain(|g| !g.eq_ignore_ascii_case(&from_c));
             guard.custom_genres.insert(to_c.clone());
 
             let cloned = guard.clone();
@@ -701,7 +706,8 @@ impl GenreService {
 
         if self.is_tag_editing_enabled() {
             let music_dir = self.require_music_dir()?;
-            let tracks = fetch_tracks_for_genres(subsonic, std::slice::from_ref(&canonical_from)).await;
+            let tracks =
+                fetch_tracks_for_genres(subsonic, std::slice::from_ref(&canonical_from)).await;
             let mut writes = Vec::new();
             let mut album_dirs = HashSet::new();
             for t in tracks {
@@ -966,10 +972,7 @@ fn normalize_genre_list(
     out
 }
 
-pub fn lookup_parent<'a>(
-    genre: &str,
-    parent_map: &'a BTreeMap<String, String>,
-) -> Option<&'a str> {
+pub fn lookup_parent<'a>(genre: &str, parent_map: &'a BTreeMap<String, String>) -> Option<&'a str> {
     parent_map
         .iter()
         .find(|(k, _)| k.eq_ignore_ascii_case(genre))
@@ -1089,7 +1092,10 @@ pub fn build_tree(
         if name.is_empty() {
             continue;
         }
-        nodes.insert(name.to_lowercase(), (name.to_owned(), g.album_count, g.song_count));
+        nodes.insert(
+            name.to_lowercase(),
+            (name.to_owned(), g.album_count, g.song_count),
+        );
     }
     for custom in &data.custom_genres {
         let name = custom.trim();
@@ -1137,7 +1143,8 @@ pub fn build_tree(
         keys.sort_by(|a, b| {
             let (na, aa, _) = &nodes[a];
             let (nb, ab, _) = &nodes[b];
-            ab.cmp(aa).then_with(|| na.to_lowercase().cmp(&nb.to_lowercase()))
+            ab.cmp(aa)
+                .then_with(|| na.to_lowercase().cmp(&nb.to_lowercase()))
         });
     };
 
@@ -1289,7 +1296,9 @@ pub fn write_genres_to_file(path: &Path, genres: &[String]) -> Result<(), String
     Ok(())
 }
 
-async fn run_batch_writes(writes: Vec<(PathBuf, Vec<String>, String)>) -> (usize, usize, Vec<String>) {
+async fn run_batch_writes(
+    writes: Vec<(PathBuf, Vec<String>, String)>,
+) -> (usize, usize, Vec<String>) {
     if writes.is_empty() {
         return (0, 0, Vec::new());
     }
@@ -1400,7 +1409,8 @@ mod tests {
             },
         ];
 
-        let expanded = expand_with_ancestors(&["Nu Metal".into(), "Stoner Rock".into()], &map, &live);
+        let expanded =
+            expand_with_ancestors(&["Nu Metal".into(), "Stoner Rock".into()], &map, &live);
         assert_eq!(
             expanded,
             vec![
@@ -1424,10 +1434,13 @@ mod tests {
             custom_genres: BTreeSet::new(),
             locked_albums: BTreeSet::new(),
         };
-        data.parent_map.insert("Post-Hardcore".into(), "Alternative Rock".into());
-        data.parent_map.insert("Alternative Rock".into(), "Rock".into());
+        data.parent_map
+            .insert("Post-Hardcore".into(), "Alternative Rock".into());
+        data.parent_map
+            .insert("Alternative Rock".into(), "Rock".into());
         data.custom_genres.insert("Shoegaze".into());
-        data.parent_map.insert("Shoegaze".into(), "Alternative Rock".into());
+        data.parent_map
+            .insert("Shoegaze".into(), "Alternative Rock".into());
 
         let live = vec![
             Genre {
