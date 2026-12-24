@@ -1234,7 +1234,7 @@ pub async fn fetch_expected_track_count(rg_mbid: &str) -> Option<u32> {
         &[
             ("release-group", rg_mbid),
             ("inc", "media"),
-            ("limit", "5"),
+            ("limit", "20"),
             ("fmt", "json"),
         ],
     )

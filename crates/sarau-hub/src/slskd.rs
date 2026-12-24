@@ -357,7 +357,7 @@ impl SlskdManager {
         };
         let is_self_titled = !match_artist.is_empty()
             && fold_search_text(match_artist) == fold_search_text(match_album);
-        let queries = if is_self_titled {
+        let mut queries = if is_self_titled {
             if let Some(y) = job.year {
                 vec![format!("{match_artist} {y}"), match_artist.to_owned()]
             } else {
@@ -371,6 +371,18 @@ impl SlskdManager {
             }
             list
         };
+        // Add ASCII-folded fallback queries for accented titles/artists (e.g. "Nenhum De Nós" -> "nenhum de nos")
+        let folded_extras: Vec<String> = queries
+            .iter()
+            .filter(|q| !q.is_ascii())
+            .map(|q| fold_search_text(q))
+            .filter(|f| !f.is_empty() && !queries.iter().any(|existing| existing.eq_ignore_ascii_case(f)))
+            .collect();
+        for f in folded_extras {
+            if !queries.iter().any(|existing| existing.eq_ignore_ascii_case(&f)) {
+                queries.push(f);
+            }
+        }
 
         let mut candidates = Vec::new();
         for (q_idx, q) in queries.iter().enumerate() {
@@ -421,7 +433,7 @@ impl SlskdManager {
             self.update_job(&id, |j| {
                 j.status = DownloadJobStatus::Failed;
                 j.status_detail =
-                    "Nenhuma fonte completa em FLAC 16/44 ou MP3 320 encontrada".into();
+                    "Nenhuma fonte completa em FLAC ou MP3 (≥192 kbps) encontrada".into();
                 j.error = Some("Sem fontes elegíveis no Soulseek".into());
             });
             return;
@@ -1023,6 +1035,7 @@ enum MonitorOutcome {
 pub enum QualityTier {
     Flac1644,
     Mp3320,
+    Mp3High,
 }
 
 impl QualityTier {
@@ -1030,6 +1043,7 @@ impl QualityTier {
         match self {
             Self::Flac1644 => "FLAC 16/44",
             Self::Mp3320 => "MP3 320",
+            Self::Mp3High => "MP3 192+",
         }
     }
 }
@@ -1410,6 +1424,18 @@ fn path_matches_album(
         "res",
         "complete",
         "discography",
+        "br",
+        "brasil",
+        "brazil",
+        "nacional",
+        "remasterizado",
+        "edicao",
+        "primeiro",
+        "disco",
+        "192",
+        "256",
+        "v0",
+        "vbr",
     ];
 
     let norm_dir = fold_search_text(directory);
@@ -1575,95 +1601,147 @@ pub fn rank_album_candidates(
         None => 3,
     };
 
-    let mut ranked = Vec::new();
-    for ((username, _key), (info, mut files)) in grouped {
-        let directory = info.directory;
-        if (files.len() as u32) < min_tracks {
-            continue;
-        }
-        if expected.is_some_and(|exp| exp <= 2) && info.is_dedicated_folder && files.len() > 6 {
-            continue;
-        }
-        let variant_tracks = files
-            .iter()
-            .filter(|f| {
-                remote_basename(&f.filename)
-                    .is_some_and(|b| has_unwanted_variant(&fold_search_text(b), &requested_norm))
-            })
-            .count();
-        if variant_tracks * 2 >= files.len() {
-            continue;
-        }
-        files.sort_by(|a, b| a.filename.cmp(&b.filename));
-
-        let all_flac = files.iter().all(|f| file_extension(&f.filename) == "flac");
-        let all_mp3 = files.iter().all(|f| file_extension(&f.filename) == "mp3");
-
-        let (tier, exact_1644) = if all_flac {
-            let is_known_hires = files.iter().any(|f| {
-                f.bit_depth.is_some_and(|d| d != 16) || f.sample_rate.is_some_and(|r| r != 44100)
-            });
-            if is_known_hires {
+    let build_ranked = |min_t: u32, prefer_modal_size: bool| -> Vec<RankedCandidate> {
+        let mut out = Vec::new();
+        for ((username, _key), (info, files_ref)) in &grouped {
+            let mut files = files_ref.clone();
+            let directory = info.directory.clone();
+            if (files.len() as u32) < min_t {
                 continue;
             }
-            let exact = files
+            if expected.is_some_and(|exp| exp <= 2) && info.is_dedicated_folder && files.len() > 6 {
+                continue;
+            }
+            let variant_tracks = files
                 .iter()
-                .all(|f| f.bit_depth == Some(16) && f.sample_rate == Some(44100));
-            (QualityTier::Flac1644, exact)
-        } else if all_mp3 {
-            let dir_says_320 = directory.to_ascii_lowercase().contains("320");
-            let is_320 = files.iter().all(|f| match f.bit_rate {
-                Some(br) => br >= 310,
-                None => dir_says_320,
-            });
-            if !is_320 {
+                .filter(|f| {
+                    remote_basename(&f.filename)
+                        .is_some_and(|b| has_unwanted_variant(&fold_search_text(b), &requested_norm))
+                })
+                .count();
+            if variant_tracks * 2 >= files.len() {
                 continue;
             }
-            (QualityTier::Mp3320, false)
+            files.sort_by(|a, b| a.filename.cmp(&b.filename));
+
+            let all_flac = files.iter().all(|f| file_extension(&f.filename) == "flac");
+            let all_mp3 = files.iter().all(|f| file_extension(&f.filename) == "mp3");
+
+            let (tier, exact_1644) = if all_flac {
+                let is_known_hires = files.iter().any(|f| {
+                    f.bit_depth.is_some_and(|d| d != 16)
+                        || f.sample_rate.is_some_and(|r| r != 44100)
+                });
+                if is_known_hires {
+                    continue;
+                }
+                let exact = files
+                    .iter()
+                    .all(|f| f.bit_depth == Some(16) && f.sample_rate == Some(44100));
+                (QualityTier::Flac1644, exact)
+            } else if all_mp3 {
+                let dir_lower = directory.to_ascii_lowercase();
+                let dir_says_320 = dir_lower.contains("320");
+                let dir_says_high = dir_lower.contains("192")
+                    || dir_lower.contains("256")
+                    || dir_lower.contains("v0")
+                    || dir_lower.contains("vbr");
+                let is_320 = files.iter().all(|f| match f.bit_rate {
+                    Some(br) => br >= 310,
+                    None => dir_says_320,
+                });
+                if is_320 {
+                    (QualityTier::Mp3320, false)
+                } else {
+                    let is_high = files.iter().all(|f| match f.bit_rate {
+                        Some(br) => br >= 192,
+                        None => dir_says_high,
+                    });
+                    if !is_high {
+                        continue;
+                    }
+                    (QualityTier::Mp3High, false)
+                }
+            } else {
+                continue;
+            };
+
+            let year_match = expected_year.is_some_and(|y| {
+                extract_years(&fold_search_text(effective_album_folder(&directory)))
+                    .iter()
+                    .any(|&fy| fy.abs_diff(y) <= 1)
+            });
+
+            out.push(RankedCandidate {
+                username: username.clone(),
+                directory,
+                tier,
+                files,
+                exact_1644,
+                is_dedicated_folder: info.is_dedicated_folder,
+                year_match,
+                has_free_slot: info.has_free_slot,
+                queue_length: info.queue_length,
+                upload_speed: info.upload_speed,
+            });
+        }
+
+        let modal_len = if prefer_modal_size {
+            let mut freq: HashMap<usize, usize> = HashMap::new();
+            for c in &out {
+                *freq.entry(c.files.len()).or_insert(0) += 1;
+            }
+            freq.into_iter()
+                .max_by_key(|&(len, f)| (f, len))
+                .map(|(len, _)| len)
         } else {
-            continue;
+            None
         };
 
-        let year_match = expected_year.is_some_and(|y| {
-            extract_years(&fold_search_text(effective_album_folder(&directory)))
-                .iter()
-                .any(|&fy| fy.abs_diff(y) <= 1)
+        out.sort_by(|a, b| {
+            let modal_cmp = match modal_len {
+                Some(ml) => (a.files.len() != ml).cmp(&(b.files.len() != ml)),
+                None => std::cmp::Ordering::Equal,
+            };
+            modal_cmp
+                .then_with(|| a.tier.cmp(&b.tier))
+                .then_with(|| b.exact_1644.cmp(&a.exact_1644))
+                .then_with(|| {
+                    if prefer_modal_size {
+                        std::cmp::Ordering::Equal
+                    } else {
+                        match expected {
+                            Some(exp) => {
+                                let da = (a.files.len() as i32 - exp as i32).abs();
+                                let db = (b.files.len() as i32 - exp as i32).abs();
+                                da.cmp(&db)
+                            }
+                            None => b.files.len().cmp(&a.files.len()),
+                        }
+                    }
+                })
+                .then_with(|| b.is_dedicated_folder.cmp(&a.is_dedicated_folder))
+                .then_with(|| b.year_match.cmp(&a.year_match))
+                .then_with(|| b.has_free_slot.cmp(&a.has_free_slot))
+                .then_with(|| a.queue_length.cmp(&b.queue_length))
+                .then_with(|| b.upload_speed.cmp(&a.upload_speed))
         });
 
-        ranked.push(RankedCandidate {
-            username,
-            directory,
-            tier,
-            files,
-            exact_1644,
-            is_dedicated_folder: info.is_dedicated_folder,
-            year_match,
-            has_free_slot: info.has_free_slot,
-            queue_length: info.queue_length,
-            upload_speed: info.upload_speed,
-        });
-    }
+        out.truncate(MAX_CANDIDATES);
+        out
+    };
 
-    ranked.sort_by(|a, b| {
-        a.tier
-            .cmp(&b.tier)
-            .then_with(|| b.exact_1644.cmp(&a.exact_1644))
-            .then_with(|| match expected {
-                Some(exp) => {
-                    let da = (a.files.len() as i32 - exp as i32).abs();
-                    let db = (b.files.len() as i32 - exp as i32).abs();
-                    da.cmp(&db)
+    let mut ranked = build_ranked(min_tracks, false);
+    if ranked.is_empty() {
+        if let Some(exp) = expected {
+            if exp >= 6 {
+                let relaxed_min = (exp * 60 / 100).max(6);
+                if relaxed_min < min_tracks {
+                    ranked = build_ranked(relaxed_min, true);
                 }
-                None => b.files.len().cmp(&a.files.len()),
-            })
-            .then_with(|| b.is_dedicated_folder.cmp(&a.is_dedicated_folder))
-            .then_with(|| b.year_match.cmp(&a.year_match))
-            .then_with(|| b.has_free_slot.cmp(&a.has_free_slot))
-            .then_with(|| a.queue_length.cmp(&b.queue_length))
-            .then_with(|| b.upload_speed.cmp(&a.upload_speed))
-    });
-
-    ranked.truncate(MAX_CANDIDATES);
+            }
+        }
+    }
     ranked
 }
 
@@ -2136,5 +2214,80 @@ mod tests {
         assert_eq!(status_of("job-proc"), Some(DownloadJobStatus::Processing));
         assert_eq!(status_of("job-dl"), Some(DownloadJobStatus::Failed));
         assert_eq!(status_of("job-search"), Some(DownloadJobStatus::Failed));
+    }
+
+    #[test]
+    fn falls_back_to_standard_lp_track_count_and_mp3_192_for_rare_albums() {
+        let responses = vec![
+            SlskdSearchResponse {
+                username: "mp3_128_peer".into(),
+                has_free_upload_slot: true,
+                queue_length: 0,
+                upload_speed: 9_000_000,
+                files: make_files(
+                    "Nenhum de Nos\\1987 - Nenhum De Nós",
+                    10,
+                    "mp3",
+                    None,
+                    None,
+                    Some(128),
+                ),
+            },
+            SlskdSearchResponse {
+                username: "partial_peer".into(),
+                has_free_upload_slot: true,
+                queue_length: 0,
+                upload_speed: 9_000_000,
+                files: make_files(
+                    "Nenhum de Nos\\1987 - Nenhum De Nós",
+                    2,
+                    "mp3",
+                    None,
+                    None,
+                    Some(320),
+                ),
+            },
+            SlskdSearchResponse {
+                username: "mp3_192_peer".into(),
+                has_free_upload_slot: true,
+                queue_length: 0,
+                upload_speed: 3_000_000,
+                files: make_files(
+                    "Nenhum de Nos\\1987 - Nenhum De Nós",
+                    10,
+                    "mp3",
+                    None,
+                    None,
+                    Some(192),
+                ),
+            },
+            SlskdSearchResponse {
+                username: "mp3_320_peer".into(),
+                has_free_upload_slot: true,
+                queue_length: 0,
+                upload_speed: 1_000_000,
+                files: make_files(
+                    "music\\[1987] Nenhum De Nós",
+                    10,
+                    "mp3",
+                    None,
+                    None,
+                    Some(320),
+                ),
+            },
+        ];
+
+        let ranked = rank_album_candidates(
+            &responses,
+            "Nenhum De Nós",
+            "Nenhum De Nós",
+            Some(14),
+            Some(1987),
+        );
+        assert_eq!(ranked.len(), 2);
+        assert_eq!(ranked[0].username, "mp3_320_peer");
+        assert_eq!(ranked[0].tier, QualityTier::Mp3320);
+        assert_eq!(ranked[1].username, "mp3_192_peer");
+        assert_eq!(ranked[1].tier, QualityTier::Mp3High);
     }
 }
