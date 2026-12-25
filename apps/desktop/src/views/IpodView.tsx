@@ -713,16 +713,32 @@ export function IpodView() {
                 </div>
               )}
 
-              {ipodSelection.excluded_artist_ids.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    void updateIpodSelection({ ...ipodSelection, excluded_artist_ids: [] })
-                  }
-                  className="btn-press mt-2 text-xs text-accent-strong hover:underline"
-                >
-                  Restaurar {ipodSelection.excluded_artist_ids.length} artista(s) ocultado(s)
-                </button>
+              {(ipodSelection.excluded_artist_ids.length > 0 ||
+                (ipodSelection.excluded_album_ids?.length ?? 0) > 0) && (
+                <div className="mt-2 flex flex-wrap gap-3">
+                  {ipodSelection.excluded_artist_ids.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void updateIpodSelection({ ...ipodSelection, excluded_artist_ids: [] })
+                      }
+                      className="btn-press text-xs text-accent-strong hover:underline"
+                    >
+                      Restaurar {ipodSelection.excluded_artist_ids.length} artista(s) ocultado(s)
+                    </button>
+                  )}
+                  {(ipodSelection.excluded_album_ids?.length ?? 0) > 0 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void updateIpodSelection({ ...ipodSelection, excluded_album_ids: [] })
+                      }
+                      className="btn-press text-xs text-accent-strong hover:underline"
+                    >
+                      Restaurar {ipodSelection.excluded_album_ids.length} álbum(ns) ocultado(s)
+                    </button>
+                  )}
+                </div>
               )}
             </div>
 
@@ -1400,8 +1416,8 @@ export function IpodView() {
               <h2 className="text-sm font-semibold text-ink">Limpeza &amp; Saúde do Disco</h2>
               <p className="text-xs text-ink-muted tabular-nums">
                 {junkReport
-                  ? `${junkReport.fsck_count} FSCK*.REC (${fmtBytes(junkReport.fsck_bytes)}) · Lixeira ${fmtBytes(junkReport.trash_bytes)} · ${junkReport.stray_lrc_count} .lrc sobrando`
-                  : "Remove arquivos recuperados FSCK*.REC, lixeira (.Trash-*) e letras (.lrc) antigas."}
+                  ? `${junkReport.fsck_count} FSCK*.REC (${fmtBytes(junkReport.fsck_bytes)}) · Lixeira ${fmtBytes(junkReport.trash_bytes)} · ${junkReport.stray_lrc_count} .lrc · ${junkReport.temp_files_count} temp (${fmtBytes(junkReport.temp_files_bytes)})`
+                  : "Remove arquivos recuperados FSCK*.REC, lixeira (.Trash-*), temporários (.goutputstream-* / .sarau.tmp) e letras (.lrc) antigas."}
               </p>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -1416,7 +1432,7 @@ export function IpodView() {
               </button>
               <button
                 type="button"
-                disabled={!activeDevice || !isTauri || junkBusy || (junkReport !== null && junkReport.total_bytes === 0 && junkReport.stray_lrc_count === 0)}
+                disabled={!activeDevice || !isTauri || junkBusy || (junkReport !== null && junkReport.total_bytes === 0 && junkReport.stray_lrc_count === 0 && junkReport.temp_files_count === 0)}
                 onClick={() => void handleCleanJunk()}
                 className="btn-press inline-flex items-center gap-2 rounded-[6px] border border-danger/35 bg-danger-soft px-3.5 py-2 text-xs font-semibold text-danger hover:opacity-90 disabled:opacity-50"
               >

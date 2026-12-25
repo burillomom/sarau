@@ -494,7 +494,9 @@ pub struct IpodSyncSelection {
     pub top_artists_count: u32,
     #[serde(default)]
     pub excluded_artist_ids: Vec<ArtistId>,
-    #[serde(default = "default_true")]
+    #[serde(default)]
+    pub excluded_album_ids: Vec<AlbumId>,
+    #[serde(default)]
     pub auto_playlists: bool,
     #[serde(default)]
     pub smart_fill_enabled: bool,
@@ -519,7 +521,8 @@ impl Default for IpodSyncSelection {
             playlist_ids: Vec::new(),
             top_artists_count: default_top_artists_count(),
             excluded_artist_ids: Vec::new(),
-            auto_playlists: true,
+            excluded_album_ids: Vec::new(),
+            auto_playlists: false,
             smart_fill_enabled: false,
             delete_unselected: false,
             reserve_free_mb: default_ipod_reserve_free_mb(),

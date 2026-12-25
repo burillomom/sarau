@@ -3409,6 +3409,12 @@ async fn ipod_resolve(
     let mut selected_album_ids: HashSet<String> = sel.album_ids.iter().cloned().collect();
     let mut album_order: Vec<String> = sel.album_ids.clone();
     let excluded_artists: HashSet<String> = sel.excluded_artist_ids.iter().cloned().collect();
+    let excluded_albums: HashSet<String> = sel
+        .excluded_album_ids
+        .iter()
+        .filter(|id| !sel.album_ids.contains(id))
+        .cloned()
+        .collect();
     let mut resolved_top_artists: Vec<IpodResolvedArtist> = Vec::new();
     let stats_opt = state.store.query_stats("all", None, None, 0).ok();
 
@@ -3461,6 +3467,9 @@ async fn ipod_resolve(
             if let Ok(detail) = state.subsonic.get_artist(&aid).await {
                 let alb_count = detail.albums.len();
                 for alb in detail.albums {
+                    if excluded_albums.contains(&alb.id) {
+                        continue;
+                    }
                     if selected_album_ids.insert(alb.id.clone()) {
                         album_order.push(alb.id);
                     }
@@ -3479,6 +3488,9 @@ async fn ipod_resolve(
     for artist_id in &sel.artist_ids {
         if let Ok(detail) = state.subsonic.get_artist(artist_id).await {
             for alb in detail.albums {
+                if excluded_albums.contains(&alb.id) {
+                    continue;
+                }
                 if selected_album_ids.insert(alb.id.clone()) {
                     album_order.push(alb.id);
                 }
@@ -3508,6 +3520,9 @@ async fn ipod_resolve(
                 .unwrap_or_default();
             let count = batch.len();
             for alb in batch {
+                if excluded_albums.contains(&alb.id) {
+                    continue;
+                }
                 if selected_album_ids.insert(alb.id.clone()) {
                     album_order.push(alb.id);
                 }
@@ -3577,6 +3592,9 @@ async fn ipod_resolve(
             ] {
                 if let Ok(list) = state.subsonic.get_album_list(kind, 80, 0).await {
                     for alb in list {
+                        if excluded_albums.contains(&alb.id) {
+                            continue;
+                        }
                         if seen_cand.insert(alb.id.clone()) {
                             candidate_albums.push(alb);
                         }

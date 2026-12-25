@@ -290,6 +290,8 @@ pub struct IpodJunkReport {
     pub fsck_bytes: u64,
     pub trash_bytes: u64,
     pub stray_lrc_count: usize,
+    pub temp_files_count: usize,
+    pub temp_files_bytes: u64,
     pub total_bytes: u64,
 }
 
@@ -1007,20 +1009,25 @@ fn dir_size_recursive(dir: &Path) -> u64 {
     sum
 }
 
-fn collect_stray_lrc(dir: &Path, out: &mut Vec<PathBuf>) {
+fn collect_music_junk(dir: &Path, lrcs: &mut Vec<PathBuf>, temps: &mut Vec<PathBuf>) {
     let Ok(rd) = fs::read_dir(dir) else {
         return;
     };
     for entry in rd.flatten() {
         let p = entry.path();
         if p.is_dir() {
-            collect_stray_lrc(&p, out);
+            collect_music_junk(&p, lrcs, temps);
         } else if p
             .extension()
             .and_then(|e| e.to_str())
             .is_some_and(|e| e.eq_ignore_ascii_case("lrc"))
         {
-            out.push(p);
+            lrcs.push(p);
+        } else if p.is_file() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name.starts_with(".goutputstream-") || name.ends_with(".sarau.tmp") {
+                temps.push(p);
+            }
         }
     }
 }
@@ -1044,22 +1051,30 @@ fn scan_junk_at(root: &Path) -> IpodJunkReport {
         }
     }
     let mut lrcs = Vec::new();
+    let mut temps = Vec::new();
     let music_dir = root.join("Music");
     if music_dir.is_dir() {
-        collect_stray_lrc(&music_dir, &mut lrcs);
+        collect_music_junk(&music_dir, &mut lrcs, &mut temps);
     }
     let lrc_bytes: u64 = lrcs
         .iter()
         .map(|p| fs::metadata(p).map(|m| m.len()).unwrap_or(0))
         .sum();
+    let temp_files_bytes: u64 = temps
+        .iter()
+        .map(|p| fs::metadata(p).map(|m| m.len()).unwrap_or(0))
+        .sum();
     let total_bytes = fsck_bytes
         .saturating_add(trash_bytes)
-        .saturating_add(lrc_bytes);
+        .saturating_add(lrc_bytes)
+        .saturating_add(temp_files_bytes);
     IpodJunkReport {
         fsck_count,
         fsck_bytes,
         trash_bytes,
         stray_lrc_count: lrcs.len(),
+        temp_files_count: temps.len(),
+        temp_files_bytes,
         total_bytes,
     }
 }
@@ -1079,12 +1094,13 @@ fn clean_junk_at(root: &Path) -> IpodJunkReport {
         }
     }
     let mut lrcs = Vec::new();
+    let mut temps = Vec::new();
     let music_dir = root.join("Music");
     if music_dir.is_dir() {
-        collect_stray_lrc(&music_dir, &mut lrcs);
+        collect_music_junk(&music_dir, &mut lrcs, &mut temps);
     }
-    for lrc in lrcs {
-        let _ = fs::remove_file(lrc);
+    for f in lrcs.into_iter().chain(temps) {
+        let _ = fs::remove_file(f);
     }
     report
 }
@@ -1900,6 +1916,8 @@ Incubus\tMorning View\tWish You Were Here\t3\t212\tL\t1700001000\n";
         fs::create_dir_all(&alb).unwrap();
         fs::write(alb.join("01 - Do I Wanna Know_.flac"), vec![7u8; 64]).unwrap();
         fs::write(alb.join("01 - Do I Wanna Know_.lrc"), b"[00:01] hi").unwrap();
+        fs::write(alb.join(".goutputstream-TEST"), vec![3u8; 256]).unwrap();
+        fs::write(alb.join("track.flac.sarau.tmp"), vec![4u8; 128]).unwrap();
         fs::write(root.join("FSCK0001.REC"), vec![1u8; 1024]).unwrap();
         fs::create_dir_all(root.join(".Trash-1000/files")).unwrap();
         fs::write(root.join(".Trash-1000/files/junk"), vec![2u8; 512]).unwrap();
@@ -1931,11 +1949,16 @@ Incubus\tMorning View\tWish You Were Here\t3\t212\tL\t1700001000\n";
         assert_eq!(junk.fsck_bytes, 1024);
         assert_eq!(junk.trash_bytes, 512);
         assert_eq!(junk.stray_lrc_count, 1);
+        assert_eq!(junk.temp_files_count, 2);
+        assert_eq!(junk.temp_files_bytes, 384);
         let cleaned = clean_junk_at(root);
         assert_eq!(cleaned.fsck_count, 1);
+        assert_eq!(cleaned.temp_files_count, 2);
         assert!(!root.join("FSCK0001.REC").exists());
         assert!(!root.join(".Trash-1000").exists());
         assert!(!alb.join("01 - Do I Wanna Know_.lrc").exists());
+        assert!(!alb.join(".goutputstream-TEST").exists());
+        assert!(!alb.join("track.flac.sarau.tmp").exists());
         assert!(alb.join("01 - Do I Wanna Know_.flac").exists());
     }
 

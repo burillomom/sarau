@@ -1112,7 +1112,8 @@ mod tests {
         assert!(initial.playlist_ids.is_empty());
         assert_eq!(initial.top_artists_count, 10);
         assert!(initial.excluded_artist_ids.is_empty());
-        assert!(initial.auto_playlists);
+        assert!(initial.excluded_album_ids.is_empty());
+        assert!(!initial.auto_playlists);
         assert!(!initial.smart_fill_enabled);
         assert!(!initial.delete_unselected);
         assert_eq!(initial.artwork_max_px, 300);
@@ -1123,7 +1124,8 @@ mod tests {
             rockbox_tint: "emerald".into(),
             top_artists_count: 15,
             excluded_artist_ids: vec!["art-skip".into()],
-            auto_playlists: false,
+            excluded_album_ids: vec!["alb-skip".into()],
+            auto_playlists: true,
             ..initial
         };
         store.save_ipod_selection(&updated).unwrap();

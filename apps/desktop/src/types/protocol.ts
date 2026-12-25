@@ -544,6 +544,7 @@ export interface IpodSyncSelection {
   playlist_ids: string[];
   top_artists_count: number;
   excluded_artist_ids: string[];
+  excluded_album_ids: string[];
   auto_playlists: boolean;
   smart_fill_enabled: boolean;
   delete_unselected: boolean;
@@ -696,6 +697,8 @@ export interface IpodJunkReport {
   fsck_bytes: number;
   trash_bytes: number;
   stray_lrc_count: number;
+  temp_files_count: number;
+  temp_files_bytes: number;
   total_bytes: number;
 }
 
