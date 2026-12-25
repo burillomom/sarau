@@ -1231,18 +1231,49 @@ internal fun MixHeroCard(
     }
 }
 
+internal fun resolveLeadAlbum(shelf: HomeShelf, liveTrack: Track?): Album? {
+    if (liveTrack != null) {
+        val matched = (shelf.recent + shelf.newest + shelf.frequent + shelf.random)
+            .firstOrNull { it.id == liveTrack.albumId }
+        if (matched != null) return matched
+        return Album(
+            id = liveTrack.albumId.orEmpty(),
+            name = liveTrack.album.ifBlank { liveTrack.title },
+            artist = liveTrack.artist,
+            artistId = liveTrack.artistId,
+            year = liveTrack.year,
+            coverArtId = liveTrack.coverArtId,
+            audioFormat = liveTrack.suffix?.takeIf { it.isNotBlank() }?.uppercase(Locale.US),
+        )
+    }
+    return shelf.recent.firstOrNull()
+        ?: shelf.newest.firstOrNull()
+        ?: shelf.frequent.firstOrNull()
+        ?: shelf.random.firstOrNull()
+}
+
 @Composable
 internal fun HomeLeadGatefoldCard(
     album: Album,
     container: SarauAppContainer,
     config: SarauConfig,
     onOpenAlbum: (String) -> Unit,
+    liveTrack: Track? = null,
+    isPlaying: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalSarauColors.current
     val scope = rememberCoroutineScope()
     var playingLead by remember(album.id) { mutableStateOf(false) }
     val shape = RoundedCornerShape(10.dp)
+    val isLive = liveTrack != null
+    val targetAlbumId = liveTrack?.albumId?.takeIf { it.isNotBlank() } ?: album.id.takeIf { it.isNotBlank() }
+    val coverArtId = liveTrack?.coverArtId ?: album.coverArtId
+    val albumTitle = album.name.ifBlank { liveTrack?.album?.ifBlank { liveTrack.title }.orEmpty() }
+    val artistName = liveTrack?.artist?.ifBlank { album.artist } ?: album.artist
+    val year = album.year ?: liveTrack?.year
+    val audioFormat = album.audioFormat?.takeIf { it.isNotBlank() }
+        ?: liveTrack?.suffix?.takeIf { it.isNotBlank() }?.uppercase(Locale.US)
 
     Row(
         modifier = modifier
@@ -1250,7 +1281,9 @@ internal fun HomeLeadGatefoldCard(
             .clip(shape)
             .background(colors.surface)
             .border(1.dp, colors.border.copy(alpha = 0.6f), shape)
-            .bounceClickable(pressedScale = 0.98f) { onOpenAlbum(album.id) }
+            .bounceClickable(pressedScale = 0.98f) {
+                if (targetAlbumId != null) onOpenAlbum(targetAlbumId)
+            }
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -1263,8 +1296,8 @@ internal fun HomeLeadGatefoldCard(
                 .border(1.dp, colors.ink.copy(alpha = 0.08f), RoundedCornerShape(6.dp)),
         ) {
             AsyncImage(
-                model = rememberCoverRequest(container.api.coverUrl(config, album.coverArtId, 480)),
-                contentDescription = album.name,
+                model = rememberCoverRequest(container.api.coverUrl(config, coverArtId, 480)),
+                contentDescription = albumTitle,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
             )
@@ -1275,16 +1308,28 @@ internal fun HomeLeadGatefoldCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Box(modifier = Modifier.size(5.dp).background(colors.accent))
+                if (isLive && isPlaying) {
+                    EqualizerBars(
+                        isPlaying = true,
+                        color = colors.accent,
+                        modifier = Modifier.size(width = 12.dp, height = 11.dp),
+                    )
+                } else {
+                    Box(modifier = Modifier.size(5.dp).background(colors.accent))
+                }
                 Text(
-                    "Na vitrola",
-                    color = colors.inkSubtle,
+                    text = when {
+                        isLive && isPlaying -> "Na vitrola"
+                        isLive -> "Pausado na vitrola"
+                        else -> "Último na vitrola"
+                    },
+                    color = if (isLive && isPlaying) colors.accentStrong else colors.inkSubtle,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Medium,
                 )
             }
             Text(
-                album.name,
+                albumTitle,
                 color = colors.ink,
                 fontSize = 17.sp,
                 fontWeight = FontWeight.Bold,
@@ -1292,22 +1337,46 @@ internal fun HomeLeadGatefoldCard(
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                album.artist,
+                artistName,
                 color = colors.inkMuted,
                 fontSize = 13.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            if (liveTrack != null) {
+                val trackPrefix = liveTrack.trackNumber?.takeIf { it > 0 }?.let {
+                    String.format(Locale.US, "%02d  ", it)
+                }.orEmpty()
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(colors.surfaceElevated)
+                        .border(1.dp, colors.border.copy(alpha = 0.45f), RoundedCornerShape(4.dp))
+                        .padding(horizontal = 7.dp, vertical = 3.dp),
+                ) {
+                    Box(modifier = Modifier.size(4.dp).background(colors.accent))
+                    Text(
+                        text = "$trackPrefix${liveTrack.title}",
+                        color = colors.ink,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(7.dp),
                 modifier = Modifier.padding(top = 2.dp),
             ) {
-                album.year?.takeIf { it > 0 }?.let { y ->
+                year?.takeIf { it > 0 }?.let { y ->
                     Text(y.toString(), color = colors.inkSubtle, fontSize = 11.sp)
                 }
-                album.audioFormat?.takeIf { it.isNotBlank() }?.let { fmt ->
-                    if (album.year != null && album.year > 0) {
+                audioFormat?.let { fmt ->
+                    if (year != null && year > 0) {
                         Box(modifier = Modifier.width(1.dp).height(9.dp).background(colors.border))
                     }
                     Text(
@@ -1326,10 +1395,12 @@ internal fun HomeLeadGatefoldCard(
                     .clip(RoundedCornerShape(6.dp))
                     .background(colors.accent)
                     .bounceClickable(pressedScale = 0.94f, haptic = true) {
-                        if (!playingLead) {
+                        if (isLive) {
+                            container.togglePlayPause()
+                        } else if (!playingLead && targetAlbumId != null) {
                             playingLead = true
                             scope.launch {
-                                runCatching { container.api.getAlbumDetail(config, album.id) }
+                                runCatching { container.api.getAlbumDetail(config, targetAlbumId) }
                                     .onSuccess { d ->
                                         if (d.tracks.isNotEmpty()) {
                                             container.sendCommand(ClientCommand.SetShuffle(false))
@@ -1342,7 +1413,7 @@ internal fun HomeLeadGatefoldCard(
                     }
                     .padding(horizontal = 12.dp, vertical = 6.dp),
             ) {
-                if (playingLead) {
+                if (!isLive && playingLead) {
                     CircularProgressIndicator(
                         color = colors.accentInk,
                         strokeWidth = 2.dp,
@@ -1350,14 +1421,18 @@ internal fun HomeLeadGatefoldCard(
                     )
                 } else {
                     Icon(
-                        Icons.Default.PlayArrow,
+                        imageVector = if (isLive && isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                         contentDescription = null,
                         tint = colors.accentInk,
                         modifier = Modifier.size(15.dp),
                     )
                 }
                 Text(
-                    "Tocar disco",
+                    text = when {
+                        isLive && isPlaying -> "Pausar"
+                        isLive -> "Continuar"
+                        else -> "Tocar disco"
+                    },
                     color = colors.accentInk,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -1589,6 +1664,9 @@ private fun HomeTab(
     val weather by container.weather.collectAsState()
     val connection by container.connection.collectAsState()
     val offlineIdx by container.offlineStore.index.collectAsState()
+    val snapshot by container.snapshot.collectAsState()
+    val liveTrack = snapshot?.let { container.currentTrack(it) }
+    val isPlaying = snapshot?.status == PlaybackStatus.PLAYING
     val clock = rememberLiveClock()
     var shelf by remember { mutableStateOf<HomeShelf?>(null) }
     var randomAlbums by remember { mutableStateOf<List<Album>>(emptyList()) }
@@ -1622,6 +1700,14 @@ private fun HomeTab(
     LaunchedEffect(connection) {
         if (connection == ConnectionState.CONNECTED && shelf == null && !loading) {
             reloadTick += 1
+        }
+    }
+
+    LaunchedEffect(liveTrack?.albumId, liveTrack?.id) {
+        if (shelf != null && liveTrack != null) {
+            kotlinx.coroutines.delay(1500)
+            runCatching { container.api.getHome(config) }
+                .onSuccess { shelf = it }
         }
     }
 
@@ -1878,8 +1964,8 @@ private fun HomeTab(
                     }
                 }
 
-                val leadAlbum = s.recent.firstOrNull() ?: s.newest.firstOrNull()
-                val recentShelf = if (s.recent.size > 1) s.recent.drop(1) else emptyList()
+                val leadAlbum = resolveLeadAlbum(s, liveTrack)
+                val recentShelf = s.recent.filter { it.id != leadAlbum?.id }
 
                 LazyColumn(
                     contentPadding = PaddingValues(top = topInset + 6.dp, bottom = 190.dp),
@@ -1902,6 +1988,8 @@ private fun HomeTab(
                                 container = container,
                                 config = config,
                                 onOpenAlbum = onOpenAlbum,
+                                liveTrack = liveTrack,
+                                isPlaying = isPlaying,
                                 modifier = Modifier.padding(horizontal = 16.dp),
                             )
                         }

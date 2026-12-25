@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { motion } from "motion/react";
 import {
   ArrowUpRight,
@@ -11,6 +11,7 @@ import {
   CloudSun,
   Loader2,
   Moon,
+  Pause,
   Play,
   RefreshCw,
   Sun,
@@ -98,10 +99,19 @@ export function HomeView() {
   const t = useStrings();
   const config = useSarauStore((s) => s.config);
   const weather = useSarauStore((s) => s.weather);
+  const snapshot = useSarauStore((s) => s.snapshot);
   const playTracks = useSarauStore((s) => s.playTracks);
+  const togglePlayPause = useSarauStore((s) => s.togglePlayPause);
   const sendCommand = useSarauStore((s) => s.sendCommand);
   const setSetupOpen = useSarauStore((s) => s.setSetupOpen);
   const navigate = useSarauStore((s) => s.navigate);
+
+  const currentTrack =
+    snapshot && snapshot.current_index !== null
+      ? (snapshot.queue[snapshot.current_index] ?? null)
+      : null;
+  const isPlaying = snapshot?.status === "playing";
+  const hasLoadedRef = useRef(false);
 
   const clock = useLiveClock();
   const locale = resolveLocale(config.locale);
@@ -123,6 +133,7 @@ export function HomeView() {
     getHome(config)
       .then((data) => {
         if (!cancelled) {
+          hasLoadedRef.current = true;
           setShelf(data);
           setRandomAlbums(data.random);
           setLoading(false);
@@ -137,6 +148,38 @@ export function HomeView() {
     return () => {
       cancelled = true;
     };
+  }, [config]);
+
+  useEffect(() => {
+    if (!hasLoadedRef.current || !currentTrack) return;
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      getHome(config)
+        .then((data) => {
+          if (!cancelled) setShelf(data);
+        })
+        .catch(() => {
+          // keep current shelf on transient error
+        });
+    }, 1500);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [config, currentTrack?.album_id, currentTrack?.id]);
+
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.visibilityState === "visible" && hasLoadedRef.current) {
+        getHome(config)
+          .then((data) => setShelf(data))
+          .catch(() => {
+            // keep current shelf on transient error
+          });
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
   }, [config]);
 
   const launchMix = async (key: string, opts: MixOptions, disableShuffle = false) => {
@@ -208,8 +251,48 @@ export function HomeView() {
     );
   }
 
-  const leadAlbum = shelf.recent[0] ?? shelf.newest[0] ?? shelf.frequent[0] ?? shelf.random[0];
-  const recentLedger = shelf.recent.slice(1, 5);
+  const fallbackAlbum =
+    shelf.recent[0] ?? shelf.newest[0] ?? shelf.frequent[0] ?? shelf.random[0] ?? null;
+
+  const matchedAlbum = currentTrack?.album_id
+    ? ([...shelf.recent, ...shelf.newest, ...shelf.frequent, ...shelf.random].find(
+        (a) => a.id === currentTrack.album_id,
+      ) ?? null)
+    : null;
+
+  const leadDisplay = currentTrack
+    ? {
+        isLive: true,
+        albumId: currentTrack.album_id ?? matchedAlbum?.id ?? null,
+        albumName: matchedAlbum?.name ?? (currentTrack.album || currentTrack.title),
+        artistName: currentTrack.artist || matchedAlbum?.artist || "",
+        artistId: currentTrack.artist_id ?? matchedAlbum?.artist_id ?? null,
+        coverArtId: currentTrack.cover_art_id ?? matchedAlbum?.cover_art_id ?? null,
+        year: matchedAlbum?.year ?? currentTrack.year ?? null,
+        songCount: matchedAlbum?.song_count ?? 0,
+        audioFormat:
+          matchedAlbum?.audio_format ??
+          (currentTrack.suffix ? currentTrack.suffix.toUpperCase() : null),
+        trackTitle: currentTrack.title,
+        trackNumber: currentTrack.track_number,
+      }
+    : fallbackAlbum
+      ? {
+          isLive: false,
+          albumId: fallbackAlbum.id,
+          albumName: fallbackAlbum.name,
+          artistName: fallbackAlbum.artist,
+          artistId: fallbackAlbum.artist_id,
+          coverArtId: fallbackAlbum.cover_art_id,
+          year: fallbackAlbum.year,
+          songCount: fallbackAlbum.song_count,
+          audioFormat: fallbackAlbum.audio_format ?? null,
+          trackTitle: null,
+          trackNumber: null,
+        }
+      : null;
+
+  const recentLedger = shelf.recent.filter((a) => a.id !== leadDisplay?.albumId).slice(0, 4);
   const topArtists: Artist[] = shelf.top_artists ?? [];
   const topGenres = shelf.top_genres ?? [];
 
@@ -287,94 +370,166 @@ export function HomeView() {
       </header>
 
       {/* 1. Asymmetric Lead Gatefold + Recent Rotations Ledger */}
-      {leadAlbum && (
+      {leadDisplay && (
         <section className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
           <div className="flex flex-col gap-5 rounded-[8px] border border-border-subtle bg-surface p-5 sm:flex-row sm:items-center">
-            <button
-              type="button"
-              onClick={() => navigate({ name: "album", id: leadAlbum.id })}
-              className="aspect-square w-40 shrink-0 overflow-hidden rounded-[6px] bg-surface-elevated sm:w-48"
-              style={{ boxShadow: "var(--shadow-cover)" }}
-            >
-              <Artwork
-                coverId={leadAlbum.cover_art_id}
-                alt={leadAlbum.name}
-                size={600}
-                priority
-                className="h-full w-full"
-              />
-            </button>
-
-            <div className="flex min-w-0 flex-1 flex-col items-start gap-2">
-              <div className="flex items-center gap-2 text-xs font-medium text-ink-subtle">
-                <span className="sarau-square-dot" aria-hidden="true" />
-                <span>Na vitrola</span>
-              </div>
+            {leadDisplay.albumId ? (
               <button
                 type="button"
-                onClick={() => navigate({ name: "album", id: leadAlbum.id })}
-                className="max-w-full text-left text-2xl font-bold tracking-tight text-ink hover:text-accent-strong"
+                onClick={() => navigate({ name: "album", id: leadDisplay.albumId! })}
+                className="aspect-square w-40 shrink-0 overflow-hidden rounded-[6px] bg-surface-elevated sm:w-48"
+                style={{ boxShadow: "var(--shadow-cover)" }}
               >
-                {leadAlbum.name}
+                <Artwork
+                  coverId={leadDisplay.coverArtId}
+                  alt={leadDisplay.albumName}
+                  size={600}
+                  priority
+                  className="h-full w-full"
+                />
               </button>
+            ) : (
+              <div
+                className="aspect-square w-40 shrink-0 overflow-hidden rounded-[6px] bg-surface-elevated sm:w-48"
+                style={{ boxShadow: "var(--shadow-cover)" }}
+              >
+                <Artwork
+                  coverId={leadDisplay.coverArtId}
+                  alt={leadDisplay.albumName}
+                  size={600}
+                  priority
+                  className="h-full w-full"
+                />
+              </div>
+            )}
+
+            <div className="flex min-w-0 flex-1 flex-col items-start gap-2">
+              <div
+                className={`flex items-center gap-2 text-xs font-medium ${
+                  leadDisplay.isLive && isPlaying ? "text-accent-strong" : "text-ink-subtle"
+                }`}
+              >
+                {leadDisplay.isLive && isPlaying ? (
+                  <span className="inline-flex h-3 items-end gap-[2px]" aria-hidden="true">
+                    <span className="eq-bar" />
+                    <span className="eq-bar" />
+                    <span className="eq-bar" />
+                  </span>
+                ) : (
+                  <span className="sarau-square-dot" aria-hidden="true" />
+                )}
+                <span>
+                  {leadDisplay.isLive
+                    ? isPlaying
+                      ? "Na vitrola"
+                      : "Pausado na vitrola"
+                    : "Último na vitrola"}
+                </span>
+              </div>
+              {leadDisplay.albumId ? (
+                <button
+                  type="button"
+                  onClick={() => navigate({ name: "album", id: leadDisplay.albumId! })}
+                  className="max-w-full text-left text-2xl font-bold tracking-tight text-ink hover:text-accent-strong"
+                >
+                  {leadDisplay.albumName}
+                </button>
+              ) : (
+                <div className="max-w-full text-left text-2xl font-bold tracking-tight text-ink">
+                  {leadDisplay.albumName}
+                </div>
+              )}
               <button
                 type="button"
                 onClick={() => {
-                  if (leadAlbum.artist_id) navigate({ name: "artist", id: leadAlbum.artist_id });
+                  if (leadDisplay.artistId) navigate({ name: "artist", id: leadDisplay.artistId });
                 }}
                 className="max-w-full truncate text-sm font-medium text-ink-muted hover:text-ink"
               >
-                {leadAlbum.artist}
+                {leadDisplay.artistName}
               </button>
 
+              {leadDisplay.trackTitle && (
+                <div className="flex max-w-full items-center gap-2 rounded-[4px] border border-border-subtle bg-surface-elevated px-2.5 py-1 text-xs">
+                  <span className="sarau-square-dot shrink-0" aria-hidden="true" />
+                  {leadDisplay.trackNumber != null && leadDisplay.trackNumber > 0 && (
+                    <span className="shrink-0 tabular-nums text-ink-subtle">
+                      {String(leadDisplay.trackNumber).padStart(2, "0")}
+                    </span>
+                  )}
+                  <span className="truncate font-medium text-ink">{leadDisplay.trackTitle}</span>
+                </div>
+              )}
+
               <div className="mt-0.5 flex flex-wrap items-center gap-2.5 text-xs text-ink-subtle tabular-nums">
-                {leadAlbum.year && <span>{leadAlbum.year}</span>}
-                {leadAlbum.year && leadAlbum.song_count > 0 && (
+                {leadDisplay.year && <span>{leadDisplay.year}</span>}
+                {leadDisplay.year && leadDisplay.songCount > 0 && (
                   <span className="sarau-datum-sep" aria-hidden="true" />
                 )}
-                {leadAlbum.song_count > 0 && (
+                {leadDisplay.songCount > 0 && (
                   <span>
-                    {leadAlbum.song_count} {leadAlbum.song_count === 1 ? "faixa" : "faixas"}
+                    {leadDisplay.songCount} {leadDisplay.songCount === 1 ? "faixa" : "faixas"}
                   </span>
                 )}
-                {leadAlbum.audio_format && (
+                {leadDisplay.audioFormat && (
                   <>
-                    <span className="sarau-datum-sep" aria-hidden="true" />
+                    {(leadDisplay.year || leadDisplay.songCount > 0) && (
+                      <span className="sarau-datum-sep" aria-hidden="true" />
+                    )}
                     <span
                       className={
-                        isLosslessFormat(leadAlbum.audio_format)
+                        isLosslessFormat(leadDisplay.audioFormat)
                           ? "font-semibold text-accent-strong"
                           : "text-ink-muted"
                       }
                     >
-                      {leadAlbum.audio_format}
+                      {leadDisplay.audioFormat}
                     </span>
                   </>
                 )}
               </div>
 
               <div className="mt-3 flex flex-wrap items-center gap-2.5">
-                <button
-                  type="button"
-                  disabled={leadPlaying}
-                  onClick={() => void playAlbumDirect(leadAlbum)}
-                  className="btn-press inline-flex items-center gap-2 rounded-[6px] bg-accent px-4 py-2 text-sm font-semibold whitespace-nowrap text-accent-ink hover:bg-accent-strong"
-                >
-                  {leadPlaying ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <Play className="h-4 w-4 translate-x-0.5 fill-current" />
-                  )}
-                  <span>Tocar disco</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => navigate({ name: "album", id: leadAlbum.id })}
-                  className="btn-press inline-flex items-center gap-1.5 rounded-[6px] border border-border bg-surface-elevated px-3.5 py-2 text-sm font-medium whitespace-nowrap text-ink hover:bg-surface-hover"
-                >
-                  <span>Abrir ficha</span>
-                  <ArrowUpRight className="h-3.5 w-3.5 text-ink-muted" />
-                </button>
+                {leadDisplay.isLive ? (
+                  <button
+                    type="button"
+                    onClick={() => togglePlayPause()}
+                    className="btn-press inline-flex items-center gap-2 rounded-[6px] bg-accent px-4 py-2 text-sm font-semibold whitespace-nowrap text-accent-ink hover:bg-accent-strong"
+                  >
+                    {isPlaying ? (
+                      <Pause className="h-4 w-4 fill-current" />
+                    ) : (
+                      <Play className="h-4 w-4 translate-x-0.5 fill-current" />
+                    )}
+                    <span>{isPlaying ? "Pausar" : "Continuar"}</span>
+                  </button>
+                ) : (
+                  fallbackAlbum && (
+                    <button
+                      type="button"
+                      disabled={leadPlaying}
+                      onClick={() => void playAlbumDirect(fallbackAlbum)}
+                      className="btn-press inline-flex items-center gap-2 rounded-[6px] bg-accent px-4 py-2 text-sm font-semibold whitespace-nowrap text-accent-ink hover:bg-accent-strong"
+                    >
+                      {leadPlaying ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <Play className="h-4 w-4 translate-x-0.5 fill-current" />
+                      )}
+                      <span>Tocar disco</span>
+                    </button>
+                  )
+                )}
+                {leadDisplay.albumId && (
+                  <button
+                    type="button"
+                    onClick={() => navigate({ name: "album", id: leadDisplay.albumId! })}
+                    className="btn-press inline-flex items-center gap-1.5 rounded-[6px] border border-border bg-surface-elevated px-3.5 py-2 text-sm font-medium whitespace-nowrap text-ink hover:bg-surface-hover"
+                  >
+                    <span>Abrir ficha</span>
+                    <ArrowUpRight className="h-3.5 w-3.5 text-ink-muted" />
+                  </button>
+                )}
               </div>
             </div>
           </div>
@@ -396,7 +551,7 @@ export function HomeView() {
                     className="row-hover group flex items-center gap-3 py-2 text-left hover:bg-surface-hover"
                   >
                     <span className="w-5 text-xs tabular-nums text-ink-subtle">
-                      {String(idx + 2).padStart(2, "0")}
+                      {String(idx + 1).padStart(2, "0")}
                     </span>
                     <Artwork
                       coverId={album.cover_art_id}

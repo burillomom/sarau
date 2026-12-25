@@ -180,6 +180,7 @@ import app.sarau.ui.phone.ALBUM_SORT_OPTIONS
 import app.sarau.ui.phone.AlbumCarousel
 import app.sarau.ui.phone.CoverThumb
 import app.sarau.ui.phone.DeviceSheetContent
+import app.sarau.ui.phone.HomeLeadGatefoldCard
 import app.sarau.ui.phone.HomeMixCardSpec
 import app.sarau.ui.phone.LoadingBox
 import app.sarau.ui.phone.MessageBox
@@ -202,6 +203,7 @@ import app.sarau.ui.phone.formatAudioBadge
 import app.sarau.ui.phone.formatReleaseDate
 import app.sarau.ui.phone.rememberCoverRequest
 import app.sarau.ui.phone.rememberReducedMotion
+import app.sarau.ui.phone.resolveLeadAlbum
 import app.sarau.ui.phone.slidingVerticalRailBackground
 import app.sarau.ui.theme.DynamicTintExtractor
 import app.sarau.ui.theme.LocalSarauColors
@@ -896,6 +898,9 @@ private fun TabletHomeView(
     val weather by container.weather.collectAsState()
     val connection by container.connection.collectAsState()
     val offlineIdx by container.offlineStore.index.collectAsState()
+    val snapshot by container.snapshot.collectAsState()
+    val liveTrack = snapshot?.let { container.currentTrack(it) }
+    val isPlaying = snapshot?.status == PlaybackStatus.PLAYING
     val clock = rememberLiveClock()
     var shelf by remember { mutableStateOf<HomeShelf?>(null) }
     var randomAlbums by remember { mutableStateOf<List<Album>>(emptyList()) }
@@ -927,6 +932,14 @@ private fun TabletHomeView(
     LaunchedEffect(connection) {
         if (connection == ConnectionState.CONNECTED && shelf == null && !loading) {
             reloadTick += 1
+        }
+    }
+
+    LaunchedEffect(liveTrack?.albumId, liveTrack?.id) {
+        if (shelf != null && liveTrack != null) {
+            kotlinx.coroutines.delay(1500)
+            runCatching { container.api.getHome(config) }
+                .onSuccess { shelf = it }
         }
     }
 
@@ -1019,6 +1032,9 @@ private fun TabletHomeView(
                 }
             }
 
+            val leadAlbum = resolveLeadAlbum(s, liveTrack)
+            val recentShelf = s.recent.filter { it.id != leadAlbum?.id }
+
             LazyColumn(
                 contentPadding = PaddingValues(top = 24.dp, bottom = 128.dp),
                 verticalArrangement = Arrangement.spacedBy(28.dp),
@@ -1034,8 +1050,21 @@ private fun TabletHomeView(
                         )
                     }
                 }
-                if (s.recent.isNotEmpty()) {
-                    item { AlbumCarousel(stringResource(R.string.section_recently_played), s.recent, container, config, onOpenAlbum, edgeToEdge = true) }
+                if (leadAlbum != null) {
+                    item {
+                        HomeLeadGatefoldCard(
+                            album = leadAlbum,
+                            container = container,
+                            config = config,
+                            onOpenAlbum = onOpenAlbum,
+                            liveTrack = liveTrack,
+                            isPlaying = isPlaying,
+                            modifier = Modifier.padding(horizontal = 24.dp),
+                        )
+                    }
+                }
+                if (recentShelf.isNotEmpty()) {
+                    item { AlbumCarousel(stringResource(R.string.section_recently_played), recentShelf, container, config, onOpenAlbum, edgeToEdge = true) }
                 }
                 if (s.newest.isNotEmpty()) {
                     item { AlbumCarousel(stringResource(R.string.section_recently_added), s.newest, container, config, onOpenAlbum, edgeToEdge = true) }
