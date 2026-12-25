@@ -639,6 +639,7 @@ def render_wps(tint_name: str, tint: Tuple[int, int, int]) -> str:
 %xl(H,hold.bmp,0,0,2)
 
 %?C<%Vd(a)|%Vd(b)>
+%?mv(2)<%Vd(v)|%Vd(p)>
 
 # Top bar status cluster
 %V(192,8,8,10,-)
@@ -689,13 +690,15 @@ def render_wps(tint_name: str, tint: Tuple[int, int, int]) -> str:
 %Vf({hex_rgb(MUTED)})
 %s%al%?It<%It|%Fn>
 
-# Bottom console: progress bar + elapsed / volume / total
-%V(14,196,292,6,-)
+# Bottom console: progress bar (morphs to live volume bar for 2s on Click Wheel turn)
+%Vl(p,14,196,292,6,-)
 %pb(0,0,292,6,pb.bmp)
+%Vl(v,14,196,292,6,-)
+%pv(0,0,292,6,pb.bmp)
 
 %V(14,209,292,16,2)
 %Vf({hex_rgb(MUTED)})
-%al%pc%ac%?mv<VOL %pv dB|%?mp<|TOCANDO|PAUSADO|AVANCANDO|RETROCEDENDO>>%ar%pt
+%al%pc%ac%?mv(2)<VOL %pv dB|%?mp<|TOCANDO|PAUSADO|AVANCANDO|RETROCEDENDO>>%ar%pt
 """
 
 
@@ -754,6 +757,28 @@ def build_vfd_pb_strip(pal: Dict[str, Tuple[int, int, int]], lit: bool, width: i
             d.rectangle((sx, 0, sx + 4, 1), fill=pal["hi"])
         else:
             d.rectangle((sx, 0, sx + 4, height - 1), fill=VFD_SEG_OFF)
+    return img
+
+
+def build_vfd_vol_strip(pal: Dict[str, Tuple[int, int, int]], width: int = 292, height: int = 14) -> Image.Image:
+    """Segmented phosphor volume bar with classic Japanese Hi-Fi peak ramp on top 20%."""
+    img = Image.new("RGB", (width, height), VFD_PANEL)
+    d = ImageDraw.Draw(img)
+    xs = _vfd_seg_positions(width)
+    peak_start = int(len(xs) * 0.80)
+    peak_fill = (0xE8, 0x5C, 0x3E)
+    peak_hi = (0xFF, 0x9C, 0x80)
+    for idx, sx in enumerate(xs):
+        if idx >= peak_start:
+            d.rectangle((sx, 0, sx + 4, height - 1), fill=peak_fill)
+            d.rectangle((sx, 0, sx + 4, 1), fill=peak_hi)
+        else:
+            d.rectangle((sx, 0, sx + 4, height - 1), fill=pal["hi"])
+            d.rectangle((sx, 0, sx + 4, 1), fill=(
+                min(255, pal["hi"][0] + 24),
+                min(255, pal["hi"][1] + 24),
+                min(255, pal["hi"][2] + 24),
+            ))
     return img
 
 
@@ -946,6 +971,7 @@ def render_vfd_wps(tint_name: str, pal: Dict[str, Tuple[int, int, int]]) -> str:
 %xl(H,led-hold.bmp,0,0,2)
 
 %?C<%Vd(a)|%Vd(b)>
+%?mv(2)<%Vd(v)|%Vd(p)>
 
 # Top VFD telemetry well
 %V(10,7,48,14,2)
@@ -1005,11 +1031,13 @@ def render_vfd_wps(tint_name: str, pal: Dict[str, Tuple[int, int, int]]) -> str:
 %al/ %pt
 %V(194,167,113,16,2)
 %Vf({vfd_m})
-%ar%?mv<VOL %pv dB|%fb KBPS>
+%ar%?mv(2)<VOL %pv dB|%fb KBPS>
 
-# Segmented phosphor progress bar
-%V(14,193,292,14,-)
+# Segmented phosphor progress bar (morphs to live volume bar for 2s on Click Wheel turn)
+%Vl(p,14,193,292,14,-)
 %pb(0,0,292,14,pb.bmp)
+%Vl(v,14,193,292,14,-)
+%pv(0,0,292,14,vol.bmp)
 
 # Bottom LED status rail (wordmark sits cleanly at x=252..308)
 %V(14,219,36,11,-)
@@ -1349,6 +1377,7 @@ def main() -> None:
         save_bmp(build_vfd_backdrop_sbs(pal), t_dir / "backdrop-sbs.bmp")
         save_bmp(build_vfd_pb_strip(pal, lit=True), t_dir / "pb.bmp")
         save_bmp(build_vfd_pb_strip(pal, lit=False), t_dir / "pb-bg.bmp")
+        save_bmp(build_vfd_vol_strip(pal), t_dir / "vol.bmp")
         save_bmp(build_vfd_playmode_strip(VFD_PANEL, pal), t_dir / "playmode.bmp")
         save_bmp(build_vfd_playmode_strip(VFD_TOPBAR, pal), t_dir / "playmode-sbs.bmp")
         save_bmp(build_vfd_battery_strip(pal), t_dir / "battery.bmp")

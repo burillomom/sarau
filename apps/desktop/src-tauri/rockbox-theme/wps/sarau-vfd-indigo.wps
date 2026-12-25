@@ -13,6 +13,7 @@
 %xl(H,led-hold.bmp,0,0,2)
 
 %?C<%Vd(a)|%Vd(b)>
+%?mv(2)<%Vd(v)|%Vd(p)>
 
 # Top VFD telemetry well
 %V(10,7,48,14,2)
@@ -72,11 +73,13 @@
 %al/ %pt
 %V(194,167,113,16,2)
 %Vf(6ea0ff)
-%ar%?mv<VOL %pv dB|%fb KBPS>
+%ar%?mv(2)<VOL %pv dB|%fb KBPS>
 
-# Segmented phosphor progress bar
-%V(14,193,292,14,-)
+# Segmented phosphor progress bar (morphs to live volume bar for 2s on Click Wheel turn)
+%Vl(p,14,193,292,14,-)
 %pb(0,0,292,14,pb.bmp)
+%Vl(v,14,193,292,14,-)
+%pv(0,0,292,14,vol.bmp)
 
 # Bottom LED status rail (wordmark sits cleanly at x=252..308)
 %V(14,219,36,11,-)
