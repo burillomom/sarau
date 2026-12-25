@@ -28,7 +28,7 @@ const NAV_ITEMS: Array<{ id: AppView["name"]; label: string; icon: typeof Home }
   { id: "playlists", label: "Playlists", icon: ListMusic },
   { id: "favorites", label: "Favoritos", icon: Heart },
   { id: "stats", label: "Resumo", icon: BarChart3 },
-  { id: "ipod", label: "iPod", icon: HardDrive },
+  { id: "ipod", label: "Portáteis", icon: HardDrive },
 ];
 
 export function Sidebar() {
@@ -58,7 +58,7 @@ export function Sidebar() {
     playlists: t.navPlaylists,
     favorites: t.navFavorites,
     stats: "Resumo",
-    ipod: "iPod",
+    ipod: "Portáteis",
   };
 
   const isNavActive = (id: AppView["name"]) => {

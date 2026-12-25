@@ -17,6 +17,7 @@ use sarau_core::{
     Album, AlbumDetail, AlbumListKind, Artist, ClientCommand, ClientMessage, DeviceInfo, Genre,
     HomeShelf, ImportScrobblesRequest, ImportScrobblesResponse, IpodPlannedPlaylist,
     IpodPlannedTrack, IpodResolveResponse, IpodResolvedArtist, IpodSyncSelection, Lyrics,
+    PortableAudioMode, PortableProfile, PortableProfilesState,
     LyricsSearchResponse, MixPlaylist, ServerMessage, SubsonicError, Track, PROTOCOL_VERSION,
 };
 use serde::{Deserialize, Serialize};
@@ -129,6 +130,11 @@ pub fn build_router(state: AppState) -> Router {
             get(ipod_get_selection).put(ipod_save_selection),
         )
         .route("/api/ipod/resolve", post(ipod_resolve))
+        .route(
+            "/api/portable/profiles",
+            get(portable_get_profiles).put(portable_save_profiles),
+        )
+        .route("/api/portable/resolve", post(portable_resolve))
         .route(
             "/api/listenbrainz/config",
             get(listenbrainz_get_config)
@@ -3113,6 +3119,31 @@ mod tests {
     }
 
     #[test]
+    fn track_to_portable_planned_transcodes_suffix_and_subdir_for_sony() {
+        let mut t = sample_track("t1");
+        t.artist = "Los Hermanos".into();
+        t.album = "Ventura".into();
+        t.title = "Ultimo Romance".into();
+        t.year = Some(2003);
+        t.track_number = Some(1);
+        t.suffix = Some("flac".into());
+        t.duration_ms = 240_000;
+        t.genre = Some("Rock / MPB".into());
+
+        let ipod = track_to_ipod_planned(&t);
+        assert_eq!(ipod.suffix, "flac");
+        assert!(ipod.rel_path.starts_with("Music/Los Hermanos/2003 - Ventura/01 - "));
+        assert!(ipod.rel_path.ends_with(".flac"));
+        assert_eq!(ipod.genre.as_deref(), Some("Rock / MPB"));
+
+        let sony = track_to_portable_planned(&t, "MUSIC", PortableAudioMode::Mp3320);
+        assert_eq!(sony.suffix, "mp3");
+        assert!(sony.rel_path.starts_with("MUSIC/Los Hermanos/2003 - Ventura/01 - "));
+        assert!(sony.rel_path.ends_with(".mp3"));
+        assert_eq!(sony.estimated_bytes, 320 * 1000 / 8 * 240);
+    }
+
+    #[test]
     fn dedups_and_truncates_mix_tracks() {
         let pool = vec![
             sample_track("t1"),
@@ -3272,20 +3303,78 @@ fn estimate_track_bytes(track: &Track) -> u64 {
     (kbps * 1000 / 8) * secs
 }
 
-fn track_to_ipod_planned(track: &Track) -> IpodPlannedTrack {
-    let ext = track
+fn sanitize_music_subdir(raw: &str) -> String {
+    let parts: Vec<String> = raw
+        .split(['/', '\\'])
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && *s != "." && *s != "..")
+        .map(sanitize_ipod_segment)
+        .collect();
+    if parts.is_empty() {
+        "Music".into()
+    } else {
+        parts.join("/")
+    }
+}
+
+fn clamp_selection(sel: &mut IpodSyncSelection) {
+    sel.artwork_max_px = sel.artwork_max_px.clamp(200, 600);
+    sel.reserve_free_mb = sel.reserve_free_mb.clamp(64, 32_768);
+    sel.top_artists_count = sel.top_artists_count.min(30);
+    if !matches!(
+        sel.rockbox_tint.as_str(),
+        "brass"
+            | "emerald"
+            | "terracotta"
+            | "indigo"
+            | "berry"
+            | "vfd-brass"
+            | "vfd-emerald"
+            | "vfd-terracotta"
+            | "vfd-indigo"
+            | "vfd-berry"
+    ) {
+        sel.rockbox_tint = "brass".into();
+    }
+}
+
+fn estimate_portable_track_bytes(track: &Track, audio_mode: PortableAudioMode) -> u64 {
+    match audio_mode {
+        PortableAudioMode::Mp3320 => {
+            let secs = (track.duration_ms / 1000).max(1);
+            (320 * 1000 / 8) * secs
+        }
+        PortableAudioMode::Mp3192 => {
+            let secs = (track.duration_ms / 1000).max(1);
+            (192 * 1000 / 8) * secs
+        }
+        PortableAudioMode::Raw => estimate_track_bytes(track),
+    }
+}
+
+fn track_to_portable_planned(
+    track: &Track,
+    music_subdir: &str,
+    audio_mode: PortableAudioMode,
+) -> IpodPlannedTrack {
+    let raw_ext = track
         .suffix
         .as_deref()
         .map(|s| s.trim().trim_start_matches('.').to_ascii_lowercase())
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| "flac".into());
+    let ext = match audio_mode {
+        PortableAudioMode::Mp3320 | PortableAudioMode::Mp3192 => "mp3".to_owned(),
+        PortableAudioMode::Raw => raw_ext,
+    };
+    let subdir = sanitize_music_subdir(music_subdir);
     let artist_dir = sanitize_ipod_segment(&track.artist);
     let album_clean = sanitize_ipod_segment(&track.album);
     let album_folder = match track.year.filter(|&y| y > 0) {
         Some(y) => format!("{y} - {album_clean}"),
         None => album_clean,
     };
-    let album_dir = format!("Music/{artist_dir}/{album_folder}");
+    let album_dir = format!("{subdir}/{artist_dir}/{album_folder}");
     let disc = track.disc_number.unwrap_or(1);
     let num = track.track_number.unwrap_or(0);
     let title_clean = sanitize_ipod_segment(&track.title);
@@ -3297,6 +3386,13 @@ fn track_to_ipod_planned(track: &Track) -> IpodPlannedTrack {
         format!("{title_clean}.{ext}")
     };
     let rel_path = format!("{album_dir}/{filename}");
+    let genre = track
+        .genre
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .or_else(|| track.genres.first().cloned());
     IpodPlannedTrack {
         track_id: track.id.clone(),
         title: track.title.clone(),
@@ -3307,13 +3403,19 @@ fn track_to_ipod_planned(track: &Track) -> IpodPlannedTrack {
         disc_number: track.disc_number,
         track_number: track.track_number,
         cover_art_id: track.cover_art_id.clone(),
+        genre,
         suffix: ext,
         duration_ms: track.duration_ms,
         bit_rate: track.bit_rate,
-        estimated_bytes: estimate_track_bytes(track),
+        estimated_bytes: estimate_portable_track_bytes(track, audio_mode),
         rel_path,
         album_dir,
     }
+}
+
+#[cfg(test)]
+fn track_to_ipod_planned(track: &Track) -> IpodPlannedTrack {
+    track_to_portable_planned(track, "Music", PortableAudioMode::Raw)
 }
 
 fn norm_match_key(raw: &str) -> String {
@@ -3354,24 +3456,7 @@ async fn ipod_save_selection(
     if let Err(resp) = check_auth(&state, &headers, auth.token.as_deref()) {
         return resp;
     }
-    sel.artwork_max_px = sel.artwork_max_px.clamp(200, 600);
-    sel.reserve_free_mb = sel.reserve_free_mb.clamp(64, 32_768);
-    sel.top_artists_count = sel.top_artists_count.min(30);
-    if !matches!(
-        sel.rockbox_tint.as_str(),
-        "brass"
-            | "emerald"
-            | "terracotta"
-            | "indigo"
-            | "berry"
-            | "vfd-brass"
-            | "vfd-emerald"
-            | "vfd-terracotta"
-            | "vfd-indigo"
-            | "vfd-berry"
-    ) {
-        sel.rockbox_tint = "brass".into();
-    }
+    clamp_selection(&mut sel);
     match state.store.save_ipod_selection(&sel) {
         Ok(()) => Json(sel).into_response(),
         Err(err) => (
@@ -3380,6 +3465,121 @@ async fn ipod_save_selection(
         )
             .into_response(),
     }
+}
+
+async fn portable_get_profiles(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(auth): Query<AuthQuery>,
+) -> Response {
+    if let Err(resp) = check_auth(&state, &headers, auth.token.as_deref()) {
+        return resp;
+    }
+    match state.store.load_portable_profiles() {
+        Ok(p) => Json(p).into_response(),
+        Err(err) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({ "error": err.to_string() })),
+        )
+            .into_response(),
+    }
+}
+
+async fn portable_save_profiles(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(auth): Query<AuthQuery>,
+    Json(mut payload): Json<PortableProfilesState>,
+) -> Response {
+    if let Err(resp) = check_auth(&state, &headers, auth.token.as_deref()) {
+        return resp;
+    }
+    if payload.profiles.is_empty() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": "Pelo menos um perfil é obrigatório." })),
+        )
+            .into_response();
+    }
+    for p in &mut payload.profiles {
+        p.id = p.id.trim().to_owned();
+        if p.id.is_empty() {
+            p.id = "custom-dap".into();
+        }
+        p.name = p.name.trim().to_owned();
+        if p.name.is_empty() {
+            p.name = p.id.clone();
+        }
+        p.music_subdir = sanitize_music_subdir(&p.music_subdir);
+        clamp_selection(&mut p.selection);
+    }
+    if !payload
+        .profiles
+        .iter()
+        .any(|p| p.id == payload.active_profile_id)
+    {
+        payload.active_profile_id = payload.profiles[0].id.clone();
+    }
+    match state.store.save_portable_profiles(&payload) {
+        Ok(()) => Json(payload).into_response(),
+        Err(err) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({ "error": err.to_string() })),
+        )
+            .into_response(),
+    }
+}
+
+#[derive(Debug, Deserialize, Default)]
+struct PortableResolveRequest {
+    #[serde(default)]
+    profile_id: Option<String>,
+    #[serde(default)]
+    profile: Option<PortableProfile>,
+    #[serde(default)]
+    budget_bytes: Option<u64>,
+}
+
+async fn portable_resolve(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(auth): Query<AuthQuery>,
+    body: Option<Json<PortableResolveRequest>>,
+) -> Response {
+    if let Err(resp) = check_auth(&state, &headers, auth.token.as_deref()) {
+        return resp;
+    }
+    let req = body.map(|b| b.0).unwrap_or_default();
+    let profile = match req.profile {
+        Some(p) => p,
+        None => {
+            let all = match state.store.load_portable_profiles() {
+                Ok(s) => s,
+                Err(err) => {
+                    return (
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        Json(serde_json::json!({ "error": err.to_string() })),
+                    )
+                        .into_response()
+                }
+            };
+            let target_id = req.profile_id.as_deref().unwrap_or(&all.active_profile_id);
+            all.profiles
+                .iter()
+                .find(|p| p.id == target_id)
+                .cloned()
+                .unwrap_or_else(|| all.profiles[0].clone())
+        }
+    };
+    let resp = resolve_for_profile(
+        &state,
+        &profile.selection,
+        &profile.music_subdir,
+        profile.audio_mode,
+        req.budget_bytes,
+    )
+    .await;
+    Json(resp).into_response()
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -3413,6 +3613,17 @@ async fn ipod_resolve(
             }
         },
     };
+    let resp = resolve_for_profile(&state, &sel, "Music", PortableAudioMode::Raw, req.budget_bytes).await;
+    Json(resp).into_response()
+}
+
+async fn resolve_for_profile(
+    state: &AppState,
+    sel: &IpodSyncSelection,
+    music_subdir: &str,
+    audio_mode: PortableAudioMode,
+    budget_bytes: Option<u64>,
+) -> IpodResolveResponse {
 
     // Collect explicit album IDs strictly from user selection (never whole library).
     let mut selected_album_ids: HashSet<String> = sel.album_ids.iter().cloned().collect();
@@ -3558,7 +3769,7 @@ async fn ipod_resolve(
     for detail in album_details.into_iter().flatten() {
         for track in detail.tracks {
             if seen_track_ids.insert(track.id.clone()) {
-                let planned = track_to_ipod_planned(&track);
+                let planned = track_to_portable_planned(&track, music_subdir, audio_mode);
                 total_bytes = total_bytes.saturating_add(planned.estimated_bytes);
                 planned_tracks.push(planned);
             }
@@ -3570,7 +3781,7 @@ async fn ipod_resolve(
         if let Ok(detail) = state.subsonic.get_playlist(pl_id).await {
             let mut rel_paths = Vec::new();
             for track in detail.tracks {
-                let planned = track_to_ipod_planned(&track);
+                let planned = track_to_portable_planned(&track, music_subdir, audio_mode);
                 if seen_track_ids.insert(track.id.clone()) {
                     total_bytes = total_bytes.saturating_add(planned.estimated_bytes);
                     planned_tracks.push(planned.clone());
@@ -3591,7 +3802,7 @@ async fn ipod_resolve(
     let mut smart_fill_added_albums = 0usize;
     let mut truncated_by_budget = false;
     if sel.smart_fill_enabled {
-        if let Some(budget) = req.budget_bytes {
+        if let Some(budget) = budget_bytes {
             let mut candidate_albums: Vec<Album> = Vec::new();
             let mut seen_cand: HashSet<String> = selected_album_ids.clone();
             for kind in [
@@ -3622,7 +3833,7 @@ async fn ipod_resolve(
                     .tracks
                     .into_iter()
                     .filter(|t| !seen_track_ids.contains(&t.id))
-                    .map(|t| track_to_ipod_planned(&t))
+                    .map(|t| track_to_portable_planned(&t, music_subdir, audio_mode))
                     .collect();
                 if new_tracks.is_empty() {
                     continue;
@@ -3732,7 +3943,7 @@ async fn ipod_resolve(
     let album_dirs: HashSet<&str> = planned_tracks.iter().map(|t| t.album_dir.as_str()).collect();
     let album_count = album_dirs.len();
 
-    Json(IpodResolveResponse {
+    IpodResolveResponse {
         tracks: planned_tracks,
         playlists: planned_playlists,
         top_artists: resolved_top_artists,
@@ -3740,8 +3951,7 @@ async fn ipod_resolve(
         total_estimated_bytes: total_bytes,
         smart_fill_added_albums,
         truncated_by_budget,
-    })
-    .into_response()
+    }
 }
 
 async fn stats_import_scrobbles(

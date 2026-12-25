@@ -264,6 +264,10 @@ export function ipodExecuteSync(params: {
   deleteUnselected: boolean;
   artworkMaxPx: number;
   stripHeavyEmbeddedArt: boolean;
+  audioMode?: string;
+  artworkMode?: string;
+  sanitizeTags?: boolean;
+  collapseGenres?: boolean;
 }): Promise<IpodSyncReport> {
   return tauriInvokeStrict<IpodSyncReport>("ipod_execute_sync", params);
 }

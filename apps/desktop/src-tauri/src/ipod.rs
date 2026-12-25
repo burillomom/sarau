@@ -10,10 +10,12 @@ use futures_util::StreamExt;
 use image::codecs::jpeg::JpegEncoder;
 use image::imageops::FilterType;
 use image::ImageReader;
+use lofty::config::WriteOptions;
 use lofty::file::TaggedFileExt;
+use lofty::picture::{MimeType, Picture, PictureType};
 use lofty::prelude::Accessor;
 use lofty::probe::Probe;
-use lofty::tag::{TagExt, TagType};
+use lofty::tag::{ItemKey, Tag, TagExt, TagType};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State};
 use tokio::io::AsyncWriteExt;
@@ -288,6 +290,10 @@ pub struct IpodSyncState {
 pub struct RockboxDevice {
     pub mount_path: String,
     pub label: String,
+    #[serde(default)]
+    pub device_kind: String,
+    #[serde(default)]
+    pub has_rockbox: bool,
     pub target: Option<String>,
     pub version: Option<String>,
     pub memory_mb: Option<u32>,
@@ -372,6 +378,8 @@ pub struct IpodPlannedTrack {
     pub track_number: Option<u32>,
     #[serde(default)]
     pub cover_art_id: Option<String>,
+    #[serde(default)]
+    pub genre: Option<String>,
     pub suffix: String,
     pub duration_ms: u64,
     #[serde(default)]
@@ -460,15 +468,96 @@ fn validate_safe_rel_path(rel: &str) -> Result<PathBuf, String> {
     Ok(clean)
 }
 
-fn validate_rockbox_root(mount_path: &str) -> Result<PathBuf, String> {
+fn validate_portable_root(mount_path: &str) -> Result<PathBuf, String> {
     let root = PathBuf::from(mount_path.trim());
     if !root.is_dir() {
-        return Err("Caminho do iPod não existe ou não está montado.".into());
+        return Err("Caminho do portátil não existe ou não está montado.".into());
     }
+    Ok(root)
+}
+
+fn validate_rockbox_root(mount_path: &str) -> Result<PathBuf, String> {
+    let root = validate_portable_root(mount_path)?;
     if !root.join(".rockbox").is_dir() {
         return Err("Pasta .rockbox não encontrada neste caminho.".into());
     }
     Ok(root)
+}
+
+fn music_roots(root: &Path) -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    for cand in ["Music", "MUSIC"] {
+        let p = root.join(cand);
+        if p.is_dir() && !dirs.iter().any(|existing: &PathBuf| existing == &p) {
+            dirs.push(p);
+        }
+    }
+    dirs
+}
+
+fn detect_portable_kind(root: &Path, label: &str) -> String {
+    if root.join(".rockbox").is_dir() {
+        return "ipod_rockbox".into();
+    }
+    let upper = label.to_ascii_uppercase();
+    if upper.contains("ECHO") || upper.contains("SNOWSKY") || upper.contains("FIIO") {
+        return "echo_mini".into();
+    }
+    if upper.contains("WALKMAN")
+        || upper.contains("SONY")
+        || upper.contains("NWZ")
+        || root.join("CAPACITY.DAT").is_file()
+        || root.join("WALKMAN").is_dir()
+    {
+        return "sony_walkman".into();
+    }
+    "generic_dap".into()
+}
+
+#[cfg(target_os = "linux")]
+fn is_removable_fat_mount(root: &Path, total_bytes: u64, label: &str) -> bool {
+    const MAX_DAP_BYTES: u64 = 600 * 1024 * 1024 * 1024;
+    let upper = label.to_ascii_uppercase();
+    if upper.contains("IPOD")
+        || upper.contains("ECHO")
+        || upper.contains("SNOWSKY")
+        || upper.contains("FIIO")
+        || upper.contains("WALKMAN")
+        || upper.contains("SONY")
+        || upper.contains("NWZ")
+        || upper.contains("MP3")
+        || upper.contains("DAP")
+    {
+        return true;
+    }
+    if total_bytes == 0 || total_bytes > MAX_DAP_BYTES {
+        return false;
+    }
+    let Ok(mounts) = fs::read_to_string("/proc/mounts") else {
+        return false;
+    };
+    let target_str = root.to_string_lossy();
+    mounts.lines().any(|line| {
+        let mut cols = line.split_whitespace();
+        let _dev = cols.next();
+        let Some(mp) = cols.next() else {
+            return false;
+        };
+        let Some(fstype) = cols.next() else {
+            return false;
+        };
+        mp == target_str.as_ref()
+            && matches!(fstype, "vfat" | "exfat" | "msdos" | "fuseblk")
+    })
+}
+
+#[cfg(not(target_os = "linux"))]
+fn is_removable_fat_mount(_root: &Path, total_bytes: u64, label: &str) -> bool {
+    let upper = label.to_ascii_uppercase();
+    upper.contains("IPOD")
+        || upper.contains("ECHO")
+        || upper.contains("WALKMAN")
+        || (total_bytes > 0 && total_bytes <= 600 * 1024 * 1024 * 1024)
 }
 
 #[cfg(unix)]
@@ -557,14 +646,47 @@ fn patch_rockbox_config(config_path: &Path, updates: &[(&str, &str)]) -> Result<
 }
 
 fn inspect_device_at(root: &Path, is_custom_path: bool) -> Option<RockboxDevice> {
-    let rb_dir = root.join(".rockbox");
-    if !rb_dir.is_dir() {
+    if !root.is_dir() {
         return None;
     }
-    let info = parse_kv_file(&rb_dir.join("rockbox-info.txt"));
-    let cfg = parse_kv_file(&rb_dir.join("config.cfg"));
+    let rb_dir = root.join(".rockbox");
+    let has_rockbox = rb_dir.is_dir();
     let (total_bytes, free_bytes) = fs_space(root);
     let used_bytes = total_bytes.saturating_sub(free_bytes);
+    let label = root
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| root.to_string_lossy().into_owned());
+
+    if !has_rockbox && !is_custom_path && !is_removable_fat_mount(root, total_bytes, &label) {
+        return None;
+    }
+    let device_kind = detect_portable_kind(root, &label);
+
+    if !has_rockbox {
+        return Some(RockboxDevice {
+            mount_path: root.to_string_lossy().into_owned(),
+            label,
+            device_kind,
+            has_rockbox: false,
+            target: None,
+            version: None,
+            memory_mb: None,
+            total_bytes,
+            used_bytes,
+            free_bytes,
+            pending_scrobbles: 0,
+            active_wps: None,
+            installed_sarau_tint: None,
+            audioscrobbler_enabled: false,
+            tagcache_autoupdate: false,
+            is_custom_path,
+        });
+    }
+
+    let info = parse_kv_file(&rb_dir.join("rockbox-info.txt"));
+    let cfg = parse_kv_file(&rb_dir.join("config.cfg"));
 
     let active_wps = cfg.get("wps").cloned();
     let installed_sarau_tint = active_wps
@@ -593,15 +715,11 @@ fn inspect_device_at(root: &Path, is_custom_path: bool) -> Option<RockboxDevice>
         .map(|p| p.listened_count)
         .unwrap_or(0);
 
-    let label = root
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| root.to_string_lossy().into_owned());
-
     Some(RockboxDevice {
         mount_path: root.to_string_lossy().into_owned(),
         label,
+        device_kind,
+        has_rockbox: true,
         target: info.get("target").cloned(),
         version: info.get("version").cloned(),
         memory_mb: info.get("memory").and_then(|s| s.parse::<u32>().ok()),
@@ -899,7 +1017,7 @@ pub async fn ipod_list_devices(custom_path: Option<String>) -> Result<Vec<Rockbo
 #[tauri::command]
 pub async fn ipod_eject_device(mount_path: String) -> Result<(), String> {
     tokio::task::spawn_blocking(move || {
-        let root = validate_rockbox_root(&mount_path)?;
+        let root = validate_portable_root(&mount_path)?;
         #[cfg(target_os = "linux")]
         {
             let _ = std::process::Command::new("sync").status();
@@ -1079,9 +1197,9 @@ fn find_existing_track_match(root: &Path, planned: &IpodPlannedTrack) -> Option<
         return Some(rel.to_string_lossy().replace('\\', "/"));
     }
 
-    // Fallback: case/punctuation-insensitive match inside Music/<Artist>/<Album>/
-    let music_root = root.join("Music");
-    if !music_root.is_dir() {
+    // Fallback: case/punctuation-insensitive match inside Music/<Artist>/<Album>/ or MUSIC/...
+    let roots = music_roots(root);
+    if roots.is_empty() {
         return None;
     }
     let want_artist = normalize_fat_name(&planned.artist);
@@ -1089,13 +1207,15 @@ fn find_existing_track_match(root: &Path, planned: &IpodPlannedTrack) -> Option<
     let want_title = normalize_fat_name(&planned.title);
     let want_num = planned.track_number.filter(|&n| n > 0).map(|n| format!("{n:02}"));
 
-    let artist_dir = fs::read_dir(&music_root).ok()?.flatten().find_map(|e| {
-        let p = e.path();
-        if !p.is_dir() {
-            return None;
-        }
-        let n = normalize_fat_name(&e.file_name().to_string_lossy());
-        (n == want_artist || (!want_artist.is_empty() && n.contains(&want_artist))).then_some(p)
+    let artist_dir = roots.iter().find_map(|music_root| {
+        fs::read_dir(music_root).ok()?.flatten().find_map(|e| {
+            let p = e.path();
+            if !p.is_dir() {
+                return None;
+            }
+            let n = normalize_fat_name(&e.file_name().to_string_lossy());
+            (n == want_artist || (!want_artist.is_empty() && n.contains(&want_artist))).then_some(p)
+        })
     })?;
 
     let album_dir = fs::read_dir(&artist_dir).ok()?.flatten().find_map(|e| {
@@ -1203,8 +1323,7 @@ fn scan_junk_at(root: &Path) -> IpodJunkReport {
     }
     let mut lrcs = Vec::new();
     let mut temps = Vec::new();
-    let music_dir = root.join("Music");
-    if music_dir.is_dir() {
+    for music_dir in music_roots(root) {
         collect_music_junk(&music_dir, &mut lrcs, &mut temps);
     }
     let lrc_bytes: u64 = lrcs
@@ -1246,8 +1365,7 @@ fn clean_junk_at(root: &Path) -> IpodJunkReport {
     }
     let mut lrcs = Vec::new();
     let mut temps = Vec::new();
-    let music_dir = root.join("Music");
-    if music_dir.is_dir() {
+    for music_dir in music_roots(root) {
         collect_music_junk(&music_dir, &mut lrcs, &mut temps);
     }
     for f in lrcs.into_iter().chain(temps) {
@@ -1259,7 +1377,7 @@ fn clean_junk_at(root: &Path) -> IpodJunkReport {
 #[tauri::command]
 pub async fn ipod_scan_junk(mount_path: String) -> Result<IpodJunkReport, String> {
     tokio::task::spawn_blocking(move || {
-        let root = validate_rockbox_root(&mount_path)?;
+        let root = validate_portable_root(&mount_path)?;
         Ok(scan_junk_at(&root))
     })
     .await
@@ -1269,7 +1387,7 @@ pub async fn ipod_scan_junk(mount_path: String) -> Result<IpodJunkReport, String
 #[tauri::command]
 pub async fn ipod_clean_junk(mount_path: String) -> Result<IpodJunkReport, String> {
     tokio::task::spawn_blocking(move || {
-        let root = validate_rockbox_root(&mount_path)?;
+        let root = validate_portable_root(&mount_path)?;
         Ok(clean_junk_at(&root))
     })
     .await
@@ -1387,15 +1505,16 @@ pub async fn ipod_inspect_albums(
     max_art_px: u32,
 ) -> Result<Vec<IpodAlbumInspection>, String> {
     tokio::task::spawn_blocking(move || {
-        let root = validate_rockbox_root(&mount_path)?;
-        let music_dir = root.join("Music");
-        let scan_base = if music_dir.is_dir() {
-            music_dir
-        } else {
-            root.clone()
-        };
+        let root = validate_portable_root(&mount_path)?;
+        let roots = music_roots(&root);
         let mut files = Vec::new();
-        collect_music_files(&scan_base, &root, &mut files);
+        if roots.is_empty() {
+            collect_music_files(&root, &root, &mut files);
+        } else {
+            for base in roots {
+                collect_music_files(&base, &root, &mut files);
+            }
+        }
 
         let mut by_dir: HashMap<PathBuf, Vec<(PathBuf, String)>> = HashMap::new();
         for (abs, rel) in files {
@@ -1524,16 +1643,17 @@ pub async fn ipod_optimize_artwork(
     strip_embedded: bool,
 ) -> Result<ArtworkOptimizeResult, String> {
     tokio::task::spawn_blocking(move || {
-        let root = validate_rockbox_root(&mount_path)?;
+        let root = validate_portable_root(&mount_path)?;
         let max_px = max_art_px.clamp(200, 600);
-        let music_dir = root.join("Music");
-        let scan_base = if music_dir.is_dir() {
-            music_dir
-        } else {
-            root.clone()
-        };
+        let roots = music_roots(&root);
         let mut files = Vec::new();
-        collect_music_files(&scan_base, &root, &mut files);
+        if roots.is_empty() {
+            collect_music_files(&root, &root, &mut files);
+        } else {
+            for base in roots {
+                collect_music_files(&base, &root, &mut files);
+            }
+        }
         let mut by_dir: HashMap<PathBuf, Vec<PathBuf>> = HashMap::new();
         for (abs, _) in files {
             if let Some(parent) = abs.parent() {
@@ -1683,9 +1803,11 @@ fn compute_sync_plan(
 
     let mut delete_paths = Vec::new();
     let mut reclaim_bytes = 0u64;
-    if delete_unselected && root.join("Music").is_dir() {
+    if delete_unselected {
         let mut existing = Vec::new();
-        collect_music_files(&root.join("Music"), root, &mut existing);
+        for mdir in music_roots(root) {
+            collect_music_files(&mdir, root, &mut existing);
+        }
         for (abs, rel) in existing {
             if !expected_rels.contains(&rel) {
                 reclaim_bytes = reclaim_bytes
@@ -1721,7 +1843,7 @@ pub async fn ipod_plan_sync(
     delete_unselected: bool,
 ) -> Result<IpodSyncPlan, String> {
     tokio::task::spawn_blocking(move || {
-        let root = validate_rockbox_root(&mount_path)?;
+        let root = validate_portable_root(&mount_path)?;
         compute_sync_plan(&root, &tracks, &playlists, delete_unselected)
     })
     .await
@@ -1731,6 +1853,112 @@ pub async fn ipod_plan_sync(
 #[tauri::command]
 pub fn ipod_cancel_sync(state: State<'_, IpodSyncState>) {
     state.cancel.store(true, Ordering::SeqCst);
+}
+
+fn collapse_primary_genre(raw: &str) -> Option<String> {
+    raw.split([';', '/', ',', '\0'])
+        .map(str::trim)
+        .find(|s| !s.is_empty())
+        .map(str::to_owned)
+}
+
+fn sanitize_track_tags(
+    path: &Path,
+    track: &IpodPlannedTrack,
+    sanitize_tags: bool,
+    collapse_genres: bool,
+    artwork_mode: &str,
+    embed_jpg: Option<&[u8]>,
+) -> bool {
+    let Ok(mut tagged) = Probe::open(path).and_then(|p| p.read()) else {
+        return false;
+    };
+    let is_mp3 = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("mp3"));
+    let target_tag_type = if is_mp3 {
+        TagType::Id3v2
+    } else {
+        tagged.primary_tag_type()
+    };
+    if tagged.tag(target_tag_type).is_none() {
+        tagged.insert_tag(Tag::new(target_tag_type));
+    }
+    let Some(tag) = tagged.tag_mut(target_tag_type) else {
+        return false;
+    };
+    let mut changed = false;
+
+    if sanitize_tags {
+        if !track.title.trim().is_empty() {
+            tag.set_title(track.title.clone());
+            changed = true;
+        }
+        if !track.artist.trim().is_empty() {
+            tag.set_artist(track.artist.clone());
+            changed = true;
+        }
+        if !track.album.trim().is_empty() {
+            tag.set_album(track.album.clone());
+            changed = true;
+        }
+        if let Some(num) = track.track_number.filter(|&n| n > 0) {
+            tag.set_track(num);
+            changed = true;
+        }
+        if let Some(yr) = track.year.filter(|&y| y > 0) {
+            tag.set_year(yr);
+            changed = true;
+        }
+    }
+
+    if collapse_genres {
+        let existing_genre = tag.genre().map(|s| s.into_owned());
+        let primary = track
+            .genre
+            .as_deref()
+            .and_then(collapse_primary_genre)
+            .or_else(|| existing_genre.as_deref().and_then(collapse_primary_genre));
+        tag.remove_key(&ItemKey::Genre);
+        if let Some(g) = primary {
+            tag.insert_text(ItemKey::Genre, g);
+        }
+        changed = true;
+    }
+
+    match artwork_mode {
+        "embed_baseline" => {
+            while !tag.pictures().is_empty() {
+                tag.remove_picture(0);
+            }
+            if let Some(jpg) = embed_jpg {
+                let pic = Picture::new_unchecked(
+                    PictureType::CoverFront,
+                    Some(MimeType::Jpeg),
+                    None,
+                    jpg.to_vec(),
+                );
+                tag.push_picture(pic);
+            }
+            changed = true;
+        }
+        "none" => {
+            if !tag.pictures().is_empty() {
+                while !tag.pictures().is_empty() {
+                    tag.remove_picture(0);
+                }
+                changed = true;
+            }
+        }
+        _ => {}
+    }
+
+    if !changed {
+        return false;
+    }
+    let opts = WriteOptions::default().use_id3v23(true);
+    tag.save_to_path(path, opts).is_ok()
 }
 
 #[tauri::command]
@@ -1746,10 +1974,19 @@ pub async fn ipod_execute_sync(
     delete_unselected: bool,
     artwork_max_px: u32,
     strip_heavy_embedded_art: bool,
+    audio_mode: Option<String>,
+    artwork_mode: Option<String>,
+    sanitize_tags: Option<bool>,
+    collapse_genres: Option<bool>,
 ) -> Result<IpodSyncReport, String> {
-    let root = validate_rockbox_root(&mount_path)?;
+    let root = validate_portable_root(&mount_path)?;
     let cancel = Arc::clone(&state.cancel);
     cancel.store(false, Ordering::SeqCst);
+
+    let eff_audio_mode = audio_mode.unwrap_or_else(|| "raw".into());
+    let eff_artwork_mode = artwork_mode.unwrap_or_else(|| "folder_baseline".into());
+    let eff_sanitize_tags = sanitize_tags.unwrap_or(false);
+    let eff_collapse_genres = collapse_genres.unwrap_or(false);
 
     let client = build_http_client()?;
     let max_px = artwork_max_px.clamp(200, 600);
@@ -1765,6 +2002,7 @@ pub async fn ipod_execute_sync(
     let mut cancelled = false;
     let mut errors = Vec::new();
     let mut seen_album_covers: HashSet<String> = HashSet::new();
+    let mut cover_cache: HashMap<String, Option<Vec<u8>>> = HashMap::new();
     let mut path_remap: HashMap<String, String> = HashMap::new();
     let total_tracks = tracks.len();
 
@@ -1783,7 +2021,37 @@ pub async fn ipod_execute_sync(
         let target = root.join(&rel);
         let mut album_dir_abs = root.join(validate_safe_rel_path(&t.album_dir)?);
 
-        // 1. Copy lossless original audio file bit-exact (NO transcoding, NO .lrc lyrics).
+        // Fetch & cache Baseline RGB JPEG once per album if artwork is enabled.
+        let cached_jpg: Option<Vec<u8>> = if eff_artwork_mode == "none" {
+            None
+        } else if let Some(entry) = cover_cache.get(&t.album_dir) {
+            entry.clone()
+        } else {
+            let mut loaded: Option<Vec<u8>> = None;
+            if let Some(ref cov_id) = t.cover_art_id {
+                let url = auth_header_url(
+                    &hub_url,
+                    &format!("/api/media/cover/{cov_id}?size={max_px}"),
+                    &token,
+                );
+                if let Ok(resp) = client.get(&url).send().await {
+                    if resp.status().is_success() {
+                        if let Ok(raw) = resp.bytes().await {
+                            loaded = tokio::task::spawn_blocking(move || {
+                                encode_baseline_jpeg(&raw, max_px)
+                            })
+                            .await
+                            .ok()
+                            .and_then(Result::ok);
+                        }
+                    }
+                }
+            }
+            cover_cache.insert(t.album_dir.clone(), loaded.clone());
+            loaded
+        };
+
+        // 1. Copy audio file using profile's audio mode (NO .lrc lyrics).
         if let Some(matched_rel) = find_existing_track_match(&root, t) {
             skipped_tracks += 1;
             let planned_m3u = format!("../{}", t.rel_path);
@@ -1812,11 +2080,12 @@ pub async fn ipod_execute_sync(
                     continue;
                 }
             }
-            let url = auth_header_url(
-                &hub_url,
-                &format!("/api/media/stream/{}?format=raw", t.track_id),
-                &token,
-            );
+            let stream_path = match eff_audio_mode.as_str() {
+                "mp3_320" => format!("/api/media/stream/{}?format=mp3&maxBitRate=320", t.track_id),
+                "mp3_192" => format!("/api/media/stream/{}?format=mp3&maxBitRate=192", t.track_id),
+                _ => format!("/api/media/stream/{}?format=raw", t.track_id),
+            };
+            let url = auth_header_url(&hub_url, &stream_path, &token);
             let tmp_path = target.with_extension(format!("{}.sarau.tmp", t.suffix));
             let dl_res = async {
                 let resp = client
@@ -1857,7 +2126,31 @@ pub async fn ipod_execute_sync(
                 Ok(written) => {
                     copied_tracks += 1;
                     bytes_transferred = bytes_transferred.saturating_add(written);
-                    if strip_heavy_embedded_art {
+                    let needs_tag_pass = eff_sanitize_tags
+                        || eff_collapse_genres
+                        || eff_artwork_mode == "embed_baseline"
+                        || eff_artwork_mode == "none";
+                    if needs_tag_pass {
+                        let tp = target.clone();
+                        let tclone = t.clone();
+                        let am = eff_artwork_mode.clone();
+                        let jpg_opt = cached_jpg.clone();
+                        let ok = tokio::task::spawn_blocking(move || {
+                            sanitize_track_tags(
+                                &tp,
+                                &tclone,
+                                eff_sanitize_tags,
+                                eff_collapse_genres,
+                                &am,
+                                jpg_opt.as_deref(),
+                            )
+                        })
+                        .await
+                        .unwrap_or(false);
+                        if ok && eff_artwork_mode == "none" {
+                            embedded_stripped_files += 1;
+                        }
+                    } else if strip_heavy_embedded_art && eff_artwork_mode == "folder_baseline" {
                         let tp = target.clone();
                         let stripped =
                             tokio::task::spawn_blocking(move || strip_heavy_embedded_pictures(&tp))
@@ -1881,37 +2174,18 @@ pub async fn ipod_execute_sync(
             }
         }
 
-        // 2. Ensure Baseline RGB JPEG cover.jpg once per album folder.
-        if seen_album_covers.insert(t.album_dir.clone()) {
+        // 2. Ensure Baseline RGB JPEG cover.jpg once per album folder (when enabled).
+        if eff_artwork_mode != "none" && seen_album_covers.insert(t.album_dir.clone()) {
             let cover_path = album_dir_abs.join("cover.jpg");
             let needs_cover = match fs::read(&cover_path) {
                 Ok(bytes) if !bytes.is_empty() => is_jpeg_progressive(&bytes),
                 _ => true,
             };
             if needs_cover {
-                if let Some(ref cov_id) = t.cover_art_id {
-                    let url = auth_header_url(
-                        &hub_url,
-                        &format!("/api/media/cover/{cov_id}?size={max_px}"),
-                        &token,
-                    );
-                    if let Ok(resp) = client.get(&url).send().await {
-                        if resp.status().is_success() {
-                            if let Ok(raw) = resp.bytes().await {
-                                let encoded = tokio::task::spawn_blocking(move || {
-                                    encode_baseline_jpeg(&raw, max_px)
-                                })
-                                .await
-                                .ok()
-                                .and_then(Result::ok);
-                                if let Some(jpg) = encoded {
-                                    let _ = tokio::fs::create_dir_all(&album_dir_abs).await;
-                                    if tokio::fs::write(&cover_path, jpg).await.is_ok() {
-                                        covers_written += 1;
-                                    }
-                                }
-                            }
-                        }
+                if let Some(ref jpg) = cached_jpg {
+                    let _ = tokio::fs::create_dir_all(&album_dir_abs).await;
+                    if tokio::fs::write(&cover_path, jpg).await.is_ok() {
+                        covers_written += 1;
                     }
                 }
             }
@@ -2112,6 +2386,7 @@ Incubus\tMorning View\tWish You Were Here\t3\t212\tL\t1700001000\n";
             disc_number: Some(1),
             track_number: Some(1),
             cover_art_id: None,
+            genre: None,
             suffix: "flac".into(),
             duration_ms: 272_000,
             bit_rate: Some(900),
@@ -2163,6 +2438,7 @@ Incubus\tMorning View\tWish You Were Here\t3\t212\tL\t1700001000\n";
                 disc_number: Some(1),
                 track_number: Some(1),
                 cover_art_id: None,
+                genre: None,
                 suffix: "flac".into(),
                 duration_ms: 180_000,
                 bit_rate: Some(900),
@@ -2180,6 +2456,7 @@ Incubus\tMorning View\tWish You Were Here\t3\t212\tL\t1700001000\n";
                 disc_number: Some(1),
                 track_number: Some(3),
                 cover_art_id: None,
+                genre: None,
                 suffix: "flac".into(),
                 duration_ms: 180_000,
                 bit_rate: Some(900),
@@ -2197,5 +2474,21 @@ Incubus\tMorning View\tWish You Were Here\t3\t212\tL\t1700001000\n";
         let prune_plan = compute_sync_plan(root, &tracks, &[], true).unwrap();
         assert_eq!(prune_plan.to_delete_count, 1);
         assert_eq!(prune_plan.delete_paths, vec!["Music/Artist/Album/02 - Old.flac"]);
+    }
+
+    #[test]
+    fn collapses_multi_genre_and_detects_portable_kinds() {
+        assert_eq!(
+            collapse_primary_genre("Rock; Alternative Rock / Grunge").as_deref(),
+            Some("Rock")
+        );
+        assert_eq!(collapse_primary_genre(" , ; / ").as_deref(), None);
+
+        let tmp = tempfile::tempdir().unwrap();
+        assert_eq!(detect_portable_kind(tmp.path(), "ECHO_MINI"), "echo_mini");
+        assert_eq!(detect_portable_kind(tmp.path(), "WALKMAN"), "sony_walkman");
+        assert_eq!(detect_portable_kind(tmp.path(), "USB_STICK"), "generic_dap");
+        fs::create_dir_all(tmp.path().join(".rockbox")).unwrap();
+        assert_eq!(detect_portable_kind(tmp.path(), "ANY"), "ipod_rockbox");
     }
 }

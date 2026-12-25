@@ -557,6 +557,8 @@ pub struct IpodPlannedTrack {
     pub track_number: Option<u32>,
     #[serde(default)]
     pub cover_art_id: Option<String>,
+    #[serde(default)]
+    pub genre: Option<String>,
     pub suffix: String,
     pub duration_ms: u64,
     #[serde(default)]
@@ -586,6 +588,128 @@ pub struct IpodResolveResponse {
     pub total_estimated_bytes: u64,
     pub smart_fill_added_albums: usize,
     pub truncated_by_budget: bool,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PortableDevicePreset {
+    #[default]
+    IpodRockbox,
+    EchoMini,
+    SonyWalkman,
+    GenericDap,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PortableAudioMode {
+    #[default]
+    Raw,
+    Mp3320,
+    Mp3192,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PortableArtworkMode {
+    #[default]
+    FolderBaseline,
+    EmbedBaseline,
+    None,
+}
+
+fn default_music_subdir() -> String {
+    "Music".into()
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PortableProfile {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub preset: PortableDevicePreset,
+    #[serde(default)]
+    pub mount_hint: String,
+    #[serde(default = "default_music_subdir")]
+    pub music_subdir: String,
+    #[serde(default)]
+    pub audio_mode: PortableAudioMode,
+    #[serde(default)]
+    pub artwork_mode: PortableArtworkMode,
+    #[serde(default)]
+    pub sanitize_tags: bool,
+    #[serde(default)]
+    pub collapse_genres: bool,
+    #[serde(default)]
+    pub selection: IpodSyncSelection,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PortableProfilesState {
+    pub active_profile_id: String,
+    pub profiles: Vec<PortableProfile>,
+}
+
+impl PortableProfilesState {
+    pub fn default_seeded(ipod_selection: IpodSyncSelection) -> Self {
+        let echo_sel = IpodSyncSelection {
+            top_artists_count: 5,
+            reserve_free_mb: 512,
+            artwork_max_px: 500,
+            auto_playlists: false,
+            strip_heavy_embedded_art: true,
+            ..IpodSyncSelection::default()
+        };
+        let sony_sel = IpodSyncSelection {
+            top_artists_count: 0,
+            reserve_free_mb: 128,
+            artwork_max_px: 200,
+            auto_playlists: false,
+            strip_heavy_embedded_art: true,
+            ..IpodSyncSelection::default()
+        };
+        Self {
+            active_profile_id: "ipod-rockbox".into(),
+            profiles: vec![
+                PortableProfile {
+                    id: "ipod-rockbox".into(),
+                    name: "iPod 5.5G (Rockbox)".into(),
+                    preset: PortableDevicePreset::IpodRockbox,
+                    mount_hint: "IPOD".into(),
+                    music_subdir: "Music".into(),
+                    audio_mode: PortableAudioMode::Raw,
+                    artwork_mode: PortableArtworkMode::FolderBaseline,
+                    sanitize_tags: false,
+                    collapse_genres: false,
+                    selection: ipod_selection,
+                },
+                PortableProfile {
+                    id: "echo-mini".into(),
+                    name: "FiiO Echo Mini".into(),
+                    preset: PortableDevicePreset::EchoMini,
+                    mount_hint: "ECHO".into(),
+                    music_subdir: "Music".into(),
+                    audio_mode: PortableAudioMode::Raw,
+                    artwork_mode: PortableArtworkMode::EmbedBaseline,
+                    sanitize_tags: true,
+                    collapse_genres: true,
+                    selection: echo_sel,
+                },
+                PortableProfile {
+                    id: "sony-walkman".into(),
+                    name: "Sony Walkman USB".into(),
+                    preset: PortableDevicePreset::SonyWalkman,
+                    mount_hint: "WALKMAN".into(),
+                    music_subdir: "MUSIC".into(),
+                    audio_mode: PortableAudioMode::Mp3320,
+                    artwork_mode: PortableArtworkMode::None,
+                    sanitize_tags: true,
+                    collapse_genres: true,
+                    selection: sony_sel,
+                },
+            ],
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

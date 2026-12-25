@@ -5,6 +5,9 @@ import type {
   IpodSyncSelection,
   PartyStatus,
   Playlist,
+  PortableDevicePreset,
+  PortableProfile,
+  PortableProfilesState,
   RepeatMode,
   RockboxDevice,
   ServerMessage,
@@ -20,8 +23,10 @@ import {
   getDownloads,
   getIpodSelection,
   getPlaylists,
+  getPortableProfiles,
   requestAlbumDownload as apiRequestAlbumDownload,
   saveIpodSelection,
+  savePortableProfiles,
   setStarred as apiSetStarred,
   type RequestDownloadPayload,
 } from "../lib/api";
@@ -64,6 +69,68 @@ const EMPTY_IPOD_SELECTION: IpodSyncSelection = {
   rockbox_tint: "brass",
 };
 
+function defaultPortableProfiles(): PortableProfilesState {
+  return {
+    active_profile_id: "ipod-rockbox",
+    profiles: [
+      {
+        id: "ipod-rockbox",
+        name: "iPod 5.5G (Rockbox)",
+        preset: "ipod_rockbox",
+        mount_hint: "IPOD",
+        music_subdir: "Music",
+        audio_mode: "raw",
+        artwork_mode: "folder_baseline",
+        sanitize_tags: false,
+        collapse_genres: false,
+        selection: { ...EMPTY_IPOD_SELECTION },
+      },
+      {
+        id: "echo-mini",
+        name: "FiiO Echo Mini",
+        preset: "echo_mini",
+        mount_hint: "ECHO",
+        music_subdir: "Music",
+        audio_mode: "raw",
+        artwork_mode: "embed_baseline",
+        sanitize_tags: true,
+        collapse_genres: true,
+        selection: {
+          ...EMPTY_IPOD_SELECTION,
+          top_artists_count: 5,
+          reserve_free_mb: 512,
+          artwork_max_px: 500,
+        },
+      },
+      {
+        id: "sony-walkman",
+        name: "Sony Walkman USB",
+        preset: "sony_walkman",
+        mount_hint: "WALKMAN",
+        music_subdir: "MUSIC",
+        audio_mode: "mp3320",
+        artwork_mode: "none",
+        sanitize_tags: true,
+        collapse_genres: true,
+        selection: {
+          ...EMPTY_IPOD_SELECTION,
+          top_artists_count: 0,
+          reserve_free_mb: 128,
+          artwork_max_px: 200,
+        },
+      },
+    ],
+  };
+}
+
+function getActiveProfileFromState(state: PortableProfilesState): PortableProfile {
+  return (
+    state.profiles.find((p) => p.id === state.active_profile_id) ??
+    state.profiles[0] ??
+    defaultPortableProfiles().profiles[0]
+  );
+}
+
 export type AppView =
   | { name: "home" }
   | { name: "albums" }
@@ -98,6 +165,7 @@ interface SarauState {
   slskdEnabled: boolean;
   tagEditingEnabled: boolean;
   downloadJobs: DownloadJob[];
+  portableProfiles: PortableProfilesState;
   ipodSelection: IpodSyncSelection;
   ipodDevices: RockboxDevice[];
   ipodCustomPath: string;
@@ -119,9 +187,14 @@ interface SarauState {
   refreshPlaylists: () => Promise<void>;
   refreshWeather: () => Promise<void>;
   refreshDownloads: () => Promise<void>;
+  refreshPortableProfiles: () => Promise<void>;
   refreshIpodSelection: () => Promise<void>;
   refreshIpodDevices: () => Promise<void>;
   setIpodCustomPath: (path: string) => void;
+  setActivePortableProfile: (profileId: string) => Promise<void>;
+  updateActivePortableProfile: (patch: Partial<Omit<PortableProfile, "id">>) => Promise<void>;
+  createPortableProfile: (name: string, preset?: PortableDevicePreset) => Promise<void>;
+  deletePortableProfile: (profileId: string) => Promise<void>;
   updateIpodSelection: (next: IpodSyncSelection) => Promise<void>;
   toggleIpodAlbum: (albumId: string) => Promise<void>;
   toggleIpodArtist: (artistId: string) => Promise<void>;
@@ -238,6 +311,7 @@ export const useSarauStore = create<SarauState>((set, get) => ({
   slskdEnabled: false,
   tagEditingEnabled: false,
   downloadJobs: [],
+  portableProfiles: defaultPortableProfiles(),
   ipodSelection: EMPTY_IPOD_SELECTION,
   ipodDevices: [],
   ipodCustomPath: "",
@@ -578,13 +652,30 @@ export const useSarauStore = create<SarauState>((set, get) => ({
     }
   },
 
-  refreshIpodSelection: async () => {
+  refreshPortableProfiles: async () => {
     try {
-      const sel = await getIpodSelection(get().config);
-      set({ ipodSelection: sel });
+      const state = await getPortableProfiles(get().config);
+      const active = getActiveProfileFromState(state);
+      set({ portableProfiles: state, ipodSelection: active.selection });
     } catch {
-      // non-fatal when offline or connecting to older Hub
+      try {
+        const sel = await getIpodSelection(get().config);
+        set((s) => {
+          const profiles = s.portableProfiles.profiles.map((p) =>
+            p.id === "ipod-rockbox" ? { ...p, selection: sel } : p,
+          );
+          const nextState = { ...s.portableProfiles, profiles };
+          const active = getActiveProfileFromState(nextState);
+          return { portableProfiles: nextState, ipodSelection: active.selection };
+        });
+      } catch {
+        // non-fatal when offline or connecting to older Hub
+      }
     }
+  },
+
+  refreshIpodSelection: async () => {
+    await get().refreshPortableProfiles();
   },
 
   refreshIpodDevices: async () => {
@@ -603,13 +694,122 @@ export const useSarauStore = create<SarauState>((set, get) => ({
     void get().refreshIpodDevices();
   },
 
-  updateIpodSelection: async (next) => {
-    set({ ipodSelection: next });
+  setActivePortableProfile: async (profileId) => {
+    const cur = get().portableProfiles;
+    const target = cur.profiles.find((p) => p.id === profileId);
+    if (!target || cur.active_profile_id === profileId) return;
+    const nextState: PortableProfilesState = { ...cur, active_profile_id: profileId };
+    set({ portableProfiles: nextState, ipodSelection: target.selection });
     try {
-      const saved = await saveIpodSelection(get().config, next);
-      set({ ipodSelection: saved });
+      const saved = await savePortableProfiles(get().config, nextState);
+      const active = getActiveProfileFromState(saved);
+      set({ portableProfiles: saved, ipodSelection: active.selection });
     } catch (err) {
-      showToast(set, err instanceof Error ? err.message : "Erro ao salvar seleção do iPod.");
+      showToast(set, err instanceof Error ? err.message : "Erro ao trocar perfil portátil.");
+    }
+  },
+
+  updateActivePortableProfile: async (patch) => {
+    const cur = get().portableProfiles;
+    const activeId = cur.active_profile_id;
+    const profiles = cur.profiles.map((p) => (p.id === activeId ? { ...p, ...patch } : p));
+    const nextState: PortableProfilesState = { ...cur, profiles };
+    const active = getActiveProfileFromState(nextState);
+    set({ portableProfiles: nextState, ipodSelection: active.selection });
+    try {
+      const saved = await savePortableProfiles(get().config, nextState);
+      const savedActive = getActiveProfileFromState(saved);
+      set({ portableProfiles: saved, ipodSelection: savedActive.selection });
+    } catch (err) {
+      showToast(set, err instanceof Error ? err.message : "Erro ao salvar perfil portátil.");
+    }
+  },
+
+  createPortableProfile: async (name, preset = "generic_dap") => {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    const slug =
+      trimmed
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "")
+        .slice(0, 28) || "dap";
+    const id = `${slug}-${Date.now().toString(36).slice(-4)}`;
+    const isEcho = preset === "echo_mini";
+    const isSony = preset === "sony_walkman";
+    const newProfile: PortableProfile = {
+      id,
+      name: trimmed,
+      preset,
+      mount_hint: "",
+      music_subdir: isSony ? "MUSIC" : "Music",
+      audio_mode: isSony ? "mp3320" : "raw",
+      artwork_mode: isSony ? "none" : isEcho ? "embed_baseline" : "folder_baseline",
+      sanitize_tags: isEcho || isSony,
+      collapse_genres: isEcho || isSony,
+      selection: {
+        ...EMPTY_IPOD_SELECTION,
+        top_artists_count: isSony ? 0 : 5,
+        reserve_free_mb: isSony ? 128 : 512,
+        artwork_max_px: isEcho ? 500 : isSony ? 200 : 300,
+      },
+    };
+    const cur = get().portableProfiles;
+    const nextState: PortableProfilesState = {
+      active_profile_id: id,
+      profiles: [...cur.profiles, newProfile],
+    };
+    set({ portableProfiles: nextState, ipodSelection: newProfile.selection });
+    try {
+      const saved = await savePortableProfiles(get().config, nextState);
+      const savedActive = getActiveProfileFromState(saved);
+      set({ portableProfiles: saved, ipodSelection: savedActive.selection });
+    } catch (err) {
+      showToast(set, err instanceof Error ? err.message : "Erro ao criar perfil portátil.");
+    }
+  },
+
+  deletePortableProfile: async (profileId) => {
+    const builtIn = new Set(["ipod-rockbox", "echo-mini", "sony-walkman"]);
+    if (builtIn.has(profileId)) return;
+    const cur = get().portableProfiles;
+    const remaining = cur.profiles.filter((p) => p.id !== profileId);
+    if (remaining.length === 0) return;
+    const nextActiveId =
+      cur.active_profile_id === profileId ? remaining[0].id : cur.active_profile_id;
+    const nextState: PortableProfilesState = {
+      active_profile_id: nextActiveId,
+      profiles: remaining,
+    };
+    const nextActive = getActiveProfileFromState(nextState);
+    set({ portableProfiles: nextState, ipodSelection: nextActive.selection });
+    try {
+      const saved = await savePortableProfiles(get().config, nextState);
+      const savedActive = getActiveProfileFromState(saved);
+      set({ portableProfiles: saved, ipodSelection: savedActive.selection });
+    } catch (err) {
+      showToast(set, err instanceof Error ? err.message : "Erro ao remover perfil portátil.");
+    }
+  },
+
+  updateIpodSelection: async (next) => {
+    const cur = get().portableProfiles;
+    const profiles = cur.profiles.map((p) =>
+      p.id === cur.active_profile_id ? { ...p, selection: next } : p,
+    );
+    const nextState: PortableProfilesState = { ...cur, profiles };
+    set({ portableProfiles: nextState, ipodSelection: next });
+    try {
+      const saved = await savePortableProfiles(get().config, nextState);
+      const savedActive = getActiveProfileFromState(saved);
+      set({ portableProfiles: saved, ipodSelection: savedActive.selection });
+    } catch {
+      try {
+        const savedSel = await saveIpodSelection(get().config, next);
+        set({ ipodSelection: savedSel });
+      } catch (err) {
+        showToast(set, err instanceof Error ? err.message : "Erro ao salvar seleção do portátil.");
+      }
     }
   },
 

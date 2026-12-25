@@ -27,6 +27,8 @@ import type {
   PartyStatus,
   Playlist,
   PlaylistDetail,
+  PortableProfile,
+  PortableProfilesState,
   QrMatrix,
   RockboxScrobbleEntry,
   SearchResults,
@@ -621,6 +623,30 @@ export function resolveIpodSelection(
   payload: { selection?: IpodSyncSelection; budget_bytes?: number },
 ): Promise<IpodResolveResponse> {
   return fetchJson<IpodResolveResponse>(config, "/api/ipod/resolve", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function getPortableProfiles(config: SarauConfig): Promise<PortableProfilesState> {
+  return fetchJson<PortableProfilesState>(config, "/api/portable/profiles");
+}
+
+export function savePortableProfiles(
+  config: SarauConfig,
+  state: PortableProfilesState,
+): Promise<PortableProfilesState> {
+  return fetchJson<PortableProfilesState>(config, "/api/portable/profiles", {
+    method: "PUT",
+    body: JSON.stringify(state),
+  });
+}
+
+export function resolvePortableProfile(
+  config: SarauConfig,
+  payload: { profile_id?: string; profile?: PortableProfile; budget_bytes?: number },
+): Promise<IpodResolveResponse> {
+  return fetchJson<IpodResolveResponse>(config, "/api/portable/resolve", {
     method: "POST",
     body: JSON.stringify(payload),
   });

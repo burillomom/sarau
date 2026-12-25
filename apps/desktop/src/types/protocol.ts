@@ -573,6 +573,7 @@ export interface IpodPlannedTrack {
   disc_number?: number | null;
   track_number?: number | null;
   cover_art_id?: string | null;
+  genre?: string | null;
   suffix: string;
   duration_ms: number;
   bit_rate?: number | null;
@@ -598,9 +599,39 @@ export interface IpodResolveResponse {
   truncated_by_budget: boolean;
 }
 
+export type PortableDevicePreset =
+  | "ipod_rockbox"
+  | "echo_mini"
+  | "sony_walkman"
+  | "generic_dap";
+
+export type PortableAudioMode = "raw" | "mp3320" | "mp3192";
+
+export type PortableArtworkMode = "folder_baseline" | "embed_baseline" | "none";
+
+export interface PortableProfile {
+  id: string;
+  name: string;
+  preset: PortableDevicePreset;
+  mount_hint: string;
+  music_subdir: string;
+  audio_mode: PortableAudioMode;
+  artwork_mode: PortableArtworkMode;
+  sanitize_tags: boolean;
+  collapse_genres: boolean;
+  selection: IpodSyncSelection;
+}
+
+export interface PortableProfilesState {
+  active_profile_id: string;
+  profiles: PortableProfile[];
+}
+
 export interface RockboxDevice {
   mount_path: string;
   label: string;
+  device_kind?: string;
+  has_rockbox?: boolean;
   target?: string | null;
   version?: string | null;
   memory_mb?: number | null;

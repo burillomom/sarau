@@ -14,12 +14,14 @@ import {
   Loader2,
   Mic2,
   Palette,
+  Plus,
   RefreshCw,
   Search,
   Sparkles,
   Tags,
   Trash2,
   Upload,
+  Usb,
   Wrench,
   X,
 } from "lucide-react";
@@ -33,13 +35,16 @@ import type {
   IpodSyncProgress,
   IpodSyncReport,
   ParsedScrobbleLog,
+  PortableArtworkMode,
+  PortableAudioMode,
+  PortableDevicePreset,
   RockboxTint,
   SearchResults,
 } from "../types/protocol";
 import {
   buildCoverUrl,
   importRockboxScrobbles,
-  resolveIpodSelection,
+  resolvePortableProfile,
   searchLibrary,
 } from "../lib/api";
 import { isTauriEnvironment } from "../lib/config";
@@ -73,6 +78,43 @@ import {
 
 type TabId = "sync" | "theme" | "scrobbles" | "artwork";
 
+const BUILT_IN_PROFILE_IDS = new Set(["ipod-rockbox", "echo-mini", "sony-walkman"]);
+
+function presetBadge(preset: PortableDevicePreset): string {
+  switch (preset) {
+    case "ipod_rockbox":
+      return "Rockbox";
+    case "echo_mini":
+      return "Echo Mini";
+    case "sony_walkman":
+      return "MP3 USB";
+    default:
+      return "DAP";
+  }
+}
+
+function audioModeLabel(mode: PortableAudioMode): string {
+  switch (mode) {
+    case "mp3320":
+      return "MP3 320 kbps";
+    case "mp3192":
+      return "MP3 192 kbps";
+    default:
+      return "Original (Lossless)";
+  }
+}
+
+function artworkModeLabel(mode: PortableArtworkMode): string {
+  switch (mode) {
+    case "embed_baseline":
+      return "Embutida Baseline";
+    case "none":
+      return "Sem capa";
+    default:
+      return "cover.jpg Baseline";
+  }
+}
+
 function fmtBytes(bytes: number): string {
   const abs = Math.abs(bytes);
   const sign = bytes < 0 ? "-" : "";
@@ -85,23 +127,40 @@ function fmtBytes(bytes: number): string {
 export function IpodView() {
   const config = useSarauStore((s) => s.config);
   const snapshot = useSarauStore((s) => s.snapshot);
+  const portableProfiles = useSarauStore((s) => s.portableProfiles);
   const ipodSelection = useSarauStore((s) => s.ipodSelection);
   const ipodDevices = useSarauStore((s) => s.ipodDevices);
   const ipodCustomPath = useSarauStore((s) => s.ipodCustomPath);
   const setIpodCustomPath = useSarauStore((s) => s.setIpodCustomPath);
   const refreshIpodDevices = useSarauStore((s) => s.refreshIpodDevices);
-  const refreshIpodSelection = useSarauStore((s) => s.refreshIpodSelection);
+  const refreshPortableProfiles = useSarauStore((s) => s.refreshPortableProfiles);
+  const setActivePortableProfile = useSarauStore((s) => s.setActivePortableProfile);
+  const updateActivePortableProfile = useSarauStore((s) => s.updateActivePortableProfile);
+  const createPortableProfile = useSarauStore((s) => s.createPortableProfile);
+  const deletePortableProfile = useSarauStore((s) => s.deletePortableProfile);
   const updateIpodSelection = useSarauStore((s) => s.updateIpodSelection);
   const toggleIpodAlbum = useSarauStore((s) => s.toggleIpodAlbum);
   const toggleIpodArtist = useSarauStore((s) => s.toggleIpodArtist);
   const toggleIpodGenre = useSarauStore((s) => s.toggleIpodGenre);
   const toggleExcludeIpodArtist = useSarauStore((s) => s.toggleExcludeIpodArtist);
 
+  const activeProfile = useMemo(
+    () =>
+      portableProfiles.profiles.find((p) => p.id === portableProfiles.active_profile_id) ??
+      portableProfiles.profiles[0],
+    [portableProfiles],
+  );
+  const isRockboxProfile = activeProfile.preset === "ipod_rockbox";
+  const isBuiltInProfile = BUILT_IN_PROFILE_IDS.has(activeProfile.id);
+
   const isTauri = isTauriEnvironment();
   const [tab, setTab] = useState<TabId>("sync");
   const [selectedMount, setSelectedMount] = useState<string>("");
   const [manualPathInput, setManualPathInput] = useState(ipodCustomPath);
   const [notice, setNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
+  const [creatingProfile, setCreatingProfile] = useState(false);
+  const [newProfileName, setNewProfileName] = useState("");
+  const [newProfilePreset, setNewProfilePreset] = useState<PortableDevicePreset>("generic_dap");
 
   // Sync tab state
   const [quickQuery, setQuickQuery] = useState("");
@@ -132,10 +191,23 @@ export function IpodView() {
   const [junkReport, setJunkReport] = useState<IpodJunkReport | null>(null);
   const [junkBusy, setJunkBusy] = useState(false);
 
+  const deviceMatchesProfile = (dev: (typeof ipodDevices)[number], profile: typeof activeProfile) => {
+    if (dev.device_kind && dev.device_kind === profile.preset) return true;
+    const hint = profile.mount_hint.trim().toUpperCase();
+    if (hint && dev.label.toUpperCase().includes(hint)) return true;
+    if (profile.preset === "ipod_rockbox" && dev.has_rockbox) return true;
+    return false;
+  };
+
   const activeDevice = useMemo(() => {
     if (ipodDevices.length === 0) return null;
-    return ipodDevices.find((d) => d.mount_path === selectedMount) ?? ipodDevices[0];
-  }, [ipodDevices, selectedMount]);
+    if (selectedMount) {
+      const manual = ipodDevices.find((d) => d.mount_path === selectedMount);
+      if (manual) return manual;
+    }
+    const matched = ipodDevices.find((d) => deviceMatchesProfile(d, activeProfile));
+    return matched ?? ipodDevices[0];
+  }, [ipodDevices, selectedMount, activeProfile]);
 
   const currentTrack =
     snapshot && snapshot.current_index !== null
@@ -143,15 +215,28 @@ export function IpodView() {
       : null;
 
   useEffect(() => {
-    void refreshIpodSelection();
+    void refreshPortableProfiles();
     void refreshIpodDevices();
-  }, [refreshIpodSelection, refreshIpodDevices]);
+  }, [refreshPortableProfiles, refreshIpodDevices]);
 
   useEffect(() => {
-    if (!activeDevice && ipodDevices.length > 0) {
-      setSelectedMount(ipodDevices[0].mount_path);
+    if (!isRockboxProfile && (tab === "theme" || tab === "scrobbles")) {
+      setTab("sync");
     }
-  }, [activeDevice, ipodDevices]);
+  }, [isRockboxProfile, tab]);
+
+  useEffect(() => {
+    // Clear stale dry-run plan when switching profiles so numbers always match active rules.
+    setResolved(null);
+    setPlan(null);
+    setSyncReport(null);
+    setInspection(null);
+    setOptimizeReport(null);
+    setJunkReport(null);
+    const matched = ipodDevices.find((d) => deviceMatchesProfile(d, activeProfile));
+    if (matched) setSelectedMount(matched.mount_path);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeProfile.id]);
 
   useEffect(() => {
     if (!isTauri) return;
@@ -203,8 +288,8 @@ export function IpodView() {
             activeDevice.free_bytes - ipodSelection.reserve_free_mb * 1024 * 1024,
           )
         : undefined;
-      const res = await resolveIpodSelection(config, {
-        selection: ipodSelection,
+      const res = await resolvePortableProfile(config, {
+        profile: activeProfile,
         budget_bytes: budgetBytes,
       });
       setResolved(res);
@@ -231,7 +316,7 @@ export function IpodView() {
 
   const handleExecuteSync = async () => {
     if (!activeDevice) {
-      setNotice({ kind: "err", text: "Conecte o iPod ou informe uma pasta Rockbox." });
+      setNotice({ kind: "err", text: "Conecte o dispositivo ou informe uma pasta manualmente." });
       return;
     }
     setNotice(null);
@@ -244,8 +329,8 @@ export function IpodView() {
           0,
           activeDevice.free_bytes - ipodSelection.reserve_free_mb * 1024 * 1024,
         );
-        current = await resolveIpodSelection(config, {
-          selection: ipodSelection,
+        current = await resolvePortableProfile(config, {
+          profile: activeProfile,
           budget_bytes: budgetBytes,
         });
         setResolved(current);
@@ -259,13 +344,17 @@ export function IpodView() {
         deleteUnselected: ipodSelection.delete_unselected,
         artworkMaxPx: ipodSelection.artwork_max_px,
         stripHeavyEmbeddedArt: ipodSelection.strip_heavy_embedded_art,
+        audioMode: activeProfile.audio_mode,
+        artworkMode: activeProfile.artwork_mode,
+        sanitizeTags: activeProfile.sanitize_tags,
+        collapseGenres: activeProfile.collapse_genres,
       });
       setSyncReport(report);
       setNotice({
         kind: report.cancelled ? "err" : "ok",
         text: report.cancelled
           ? "Sincronização cancelada."
-          : `Concluído: ${report.copied_tracks} copiadas, ${report.covers_written} capas otimizadas, ${report.playlists_written} playlists.`,
+          : `Concluído (${activeProfile.name}): ${report.copied_tracks} copiadas, ${report.covers_written} capas, ${report.playlists_written} playlists.`,
       });
       void refreshIpodDevices();
       void handlePreviewPlan();
@@ -294,7 +383,7 @@ export function IpodView() {
       );
       setNotice({
         kind: "ok",
-        text: `Tema Sarau (${ROCKBOX_TINT_META[res.tint as RockboxTint]?.label ?? res.tint}) instalado (${res.files_written} arquivos)${res.activated ? " e ativado no config.cfg!" : "."}`,
+        text: `Tema Sarau (${(isVfdTint(res.tint as RockboxTint) ? ROCKBOX_VFD_TINT_META : ROCKBOX_TINT_META)[baseTintOf(res.tint as RockboxTint)]?.label ?? res.tint}) instalado (${res.files_written} arquivos)${res.activated ? " e ativado no config.cfg!" : "."}`,
       });
       void refreshIpodDevices();
     } catch (err) {
@@ -319,7 +408,7 @@ export function IpodView() {
       );
       setNotice({
         kind: "ok",
-        text: `Todos os 5 tints Sarau instalados (${res.files_written} arquivos)${res.activated ? ` e ${ROCKBOX_TINT_META[res.tint as RockboxTint]?.label ?? res.tint} ativado!` : "."}`,
+        text: `Todos os 10 temas Sarau instalados (${res.files_written} arquivos)${res.activated ? ` e ${(isVfdTint(res.tint as RockboxTint) ? ROCKBOX_VFD_TINT_META : ROCKBOX_TINT_META)[baseTintOf(res.tint as RockboxTint)]?.label ?? res.tint} ativado!` : "."}`,
       });
       void refreshIpodDevices();
     } catch (err) {
@@ -347,7 +436,15 @@ export function IpodView() {
     setNotice(null);
     try {
       const rep = await ipodCleanJunk(activeDevice.mount_path);
-      setJunkReport({ fsck_count: 0, fsck_bytes: 0, trash_bytes: 0, stray_lrc_count: 0, total_bytes: 0 });
+      setJunkReport({
+        fsck_count: 0,
+        fsck_bytes: 0,
+        trash_bytes: 0,
+        stray_lrc_count: 0,
+        temp_files_count: 0,
+        temp_files_bytes: 0,
+        total_bytes: 0,
+      });
       setNotice({
         kind: "ok",
         text: `Limpeza concluída: ${fmtBytes(rep.total_bytes)} liberados (${rep.fsck_count} FSCK, ${rep.stray_lrc_count} .lrc).`,
@@ -480,6 +577,16 @@ export function IpodView() {
     }
   };
 
+  const handleCreateProfile = async () => {
+    const trimmed = newProfileName.trim();
+    if (!trimmed) return;
+    await createPortableProfile(trimmed, newProfilePreset);
+    setNewProfileName("");
+    setNewProfilePreset("generic_dap");
+    setCreatingProfile(false);
+    setNotice({ kind: "ok", text: `Perfil "${trimmed}" criado.` });
+  };
+
   const usedPct =
     activeDevice && activeDevice.total_bytes > 0
       ? Math.min(100, Math.round((activeDevice.used_bytes / activeDevice.total_bytes) * 100))
@@ -492,12 +599,15 @@ export function IpodView() {
         <div className="flex flex-col gap-1">
           <div className="flex items-center gap-2 text-xs font-medium text-ink-subtle">
             <span className="sarau-square-dot" />
-            <span>iPod Video 5.5G · Rockbox · Lossless seletivo</span>
+            <span>
+              {activeProfile.name} · {audioModeLabel(activeProfile.audio_mode)} ·{" "}
+              {artworkModeLabel(activeProfile.artwork_mode)}
+            </span>
           </div>
-          <h1 className="text-3xl font-semibold tracking-tight text-ink">iPod &amp; Rockbox</h1>
+          <h1 className="text-3xl font-semibold tracking-tight text-ink">Portáteis &amp; DAPs</h1>
           <p className="text-sm text-ink-muted">
-            Sincronize apenas o que você escolher — FLAC/MP3 originais + capas Baseline otimizadas,
-            sem letras.
+            Perfis independentes para cada player — formato, capas, pasta e tags aplicados só na
+            cópia portátil (sem alterar o servidor).
           </p>
         </div>
 
@@ -523,6 +633,100 @@ export function IpodView() {
         </div>
       </header>
 
+      {/* Profile Switcher Strip */}
+      <section className="flex flex-col gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
+          {portableProfiles.profiles.map((p) => {
+            const active = p.id === activeProfile.id;
+            const connected = ipodDevices.some((d) => deviceMatchesProfile(d, p));
+            return (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => void setActivePortableProfile(p.id)}
+                className={`btn-press inline-flex items-center gap-2 rounded-[8px] border px-3 py-2 text-xs font-semibold transition-colors ${
+                  active
+                    ? "border-accent-border bg-accent-soft text-accent-strong"
+                    : "border-border-subtle bg-surface text-ink-muted hover:border-border hover:text-ink"
+                }`}
+              >
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    connected ? "bg-ok" : active ? "bg-accent" : "bg-ink-subtle/40"
+                  }`}
+                  aria-hidden="true"
+                />
+                <span>{p.name}</span>
+                <span className="rounded-[3px] border border-current/20 px-1 py-0.2 text-[10px] font-medium opacity-75">
+                  {presetBadge(p.preset)}
+                </span>
+              </button>
+            );
+          })}
+
+          <button
+            type="button"
+            onClick={() => setCreatingProfile((v) => !v)}
+            className="btn-press inline-flex items-center gap-1.5 rounded-[8px] border border-dashed border-border px-3 py-2 text-xs font-medium text-ink-muted hover:border-accent-border hover:text-ink"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            <span>Novo perfil</span>
+          </button>
+
+          {!isBuiltInProfile && (
+            <button
+              type="button"
+              onClick={() => void deletePortableProfile(activeProfile.id)}
+              title="Excluir perfil customizado"
+              className="btn-press ml-auto inline-flex items-center gap-1 rounded-[6px] border border-danger/30 px-2.5 py-1.5 text-[11px] font-medium text-danger hover:bg-danger-soft"
+            >
+              <Trash2 className="h-3 w-3" />
+              <span>Remover perfil</span>
+            </button>
+          )}
+        </div>
+
+        {creatingProfile && (
+          <div className="flex flex-wrap items-center gap-2 rounded-[8px] border border-border-subtle bg-surface p-3">
+            <input
+              type="text"
+              value={newProfileName}
+              onChange={(e) => setNewProfileName(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") void handleCreateProfile();
+              }}
+              placeholder="Nome (ex: Cartão SD do carro)"
+              className="min-w-[200px] flex-1 rounded-[6px] border border-border bg-bg px-3 py-1.5 text-xs text-ink placeholder:text-ink-subtle"
+            />
+            <select
+              value={newProfilePreset}
+              onChange={(e) => setNewProfilePreset(e.target.value as PortableDevicePreset)}
+              className="rounded-[6px] border border-border bg-bg px-2.5 py-1.5 text-xs text-ink"
+            >
+              <option value="generic_dap">Genérico (DAP)</option>
+              <option value="ipod_rockbox">iPod / Rockbox</option>
+              <option value="echo_mini">Echo Mini</option>
+              <option value="sony_walkman">Sony Walkman / MP3 USB</option>
+            </select>
+            <button
+              type="button"
+              onClick={() => void handleCreateProfile()}
+              disabled={!newProfileName.trim()}
+              className="btn-press rounded-[6px] bg-accent px-3 py-1.5 text-xs font-semibold text-accent-ink disabled:opacity-50"
+            >
+              Criar
+            </button>
+            <button
+              type="button"
+              onClick={() => setCreatingProfile(false)}
+              className="btn-press rounded-[6px] border border-border px-2.5 py-1.5 text-xs text-ink-muted hover:text-ink"
+            >
+              Cancelar
+            </button>
+          </div>
+        )}
+      </section>
+
       {/* Device Status Strip */}
       <section className="rounded-[10px] border border-border-subtle bg-surface p-4">
         {activeDevice ? (
@@ -545,7 +749,9 @@ export function IpodView() {
                     )}
                   </div>
                   <div className="text-xs text-ink-muted tabular-nums">
-                    {activeDevice.target ?? "rockbox"}
+                    {activeDevice.device_kind
+                      ? presetBadge(activeDevice.device_kind as PortableDevicePreset)
+                      : activeDevice.target ?? "USB"}
                     {activeDevice.version ? ` · v${activeDevice.version}` : ""}
                     {activeDevice.memory_mb ? ` · ${activeDevice.memory_mb} MB RAM` : ""}
                     {activeDevice.pending_scrobbles > 0
@@ -563,6 +769,26 @@ export function IpodView() {
                 </div>
               </div>
             </div>
+            {ipodDevices.length > 1 && (
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                <Usb className="h-3.5 w-3.5 text-ink-subtle" />
+                <span className="text-ink-subtle">Destino USB:</span>
+                {ipodDevices.map((d) => (
+                  <button
+                    key={d.mount_path}
+                    type="button"
+                    onClick={() => setSelectedMount(d.mount_path)}
+                    className={`rounded-[4px] border px-2 py-0.5 font-medium ${
+                      activeDevice.mount_path === d.mount_path
+                        ? "border-accent-border bg-accent-soft text-accent-strong"
+                        : "border-border-subtle text-ink-muted hover:text-ink"
+                    }`}
+                  >
+                    {d.label}
+                  </button>
+                ))}
+              </div>
+            )}
             <div className="h-1.5 w-full overflow-hidden rounded-[2px] bg-surface-elevated">
               <div
                 className="h-full bg-accent transition-all duration-300"
@@ -577,12 +803,12 @@ export function IpodView() {
               <div>
                 <div className="text-sm font-medium text-ink">
                   {isTauri
-                    ? "Nenhum iPod com Rockbox detectado no momento"
-                    : "Abra no Sarau Desktop para acessar o USB do iPod"}
+                    ? "Nenhum dispositivo portátil detectado no momento"
+                    : "Abra no Sarau Desktop para acessar o USB do dispositivo"}
                 </div>
                 <p className="text-xs text-ink-muted">
-                  Você já pode montar sua seleção seletiva, visualizar o tema 320×240 e exportar o
-                  pacote .zip mesmo sem o cabo.
+                  Você já pode ajustar regras, montar a seleção de cada perfil e simular o espaço
+                  mesmo sem o cabo conectado.
                 </p>
               </div>
             </div>
@@ -628,12 +854,14 @@ export function IpodView() {
       <div className="flex flex-wrap gap-1 border-b border-border-subtle pb-2">
         {(
           [
-            { id: "sync", label: "Sincronizar", icon: Upload },
-            { id: "theme", label: "Tema Sarau (Rockbox)", icon: Palette },
-            { id: "scrobbles", label: "Scrobbles → Wrapped", icon: Activity },
-            { id: "artwork", label: "Inspetor & Capas", icon: ImageIcon },
+            { id: "sync", label: "Sincronizar", icon: Upload, show: true },
+            { id: "theme", label: "Tema Sarau (Rockbox)", icon: Palette, show: isRockboxProfile },
+            { id: "scrobbles", label: "Scrobbles → Wrapped", icon: Activity, show: isRockboxProfile },
+            { id: "artwork", label: "Inspetor & Capas", icon: ImageIcon, show: true },
           ] as const
-        ).map(({ id, label, icon: Icon }) => {
+        )
+          .filter((item) => item.show)
+          .map(({ id, label, icon: Icon }) => {
           const active = tab === id;
           return (
             <button
@@ -789,10 +1017,12 @@ export function IpodView() {
               </div>
             )}
 
-            {/* Quick search to add albums/artists without leaving iPod tab */}
+            {/* Quick search to add albums/artists without leaving Portáteis tab */}
             <div className="rounded-[10px] border border-border-subtle bg-surface p-4">
               <div className="mb-3 flex items-center justify-between">
-                <h2 className="text-sm font-semibold text-ink">Adicionar à seleção do iPod</h2>
+                <h2 className="text-sm font-semibold text-ink">
+                  Adicionar à seleção · {activeProfile.name}
+                </h2>
                 {selectionTotalCount > 0 && (
                   <button
                     type="button"
@@ -817,7 +1047,7 @@ export function IpodView() {
                   type="search"
                   value={quickQuery}
                   onChange={(e) => setQuickQuery(e.target.value)}
-                  placeholder="Buscar álbum ou artista para enviar ao iPod..."
+                  placeholder={`Buscar álbum ou artista para ${activeProfile.name}...`}
                   className="w-full rounded-[6px] border border-border bg-bg py-2 pr-3 pl-9 text-sm text-ink placeholder:text-ink-subtle"
                 />
               </div>
@@ -848,7 +1078,7 @@ export function IpodView() {
                           }`}
                         >
                           {checked && <Check className="h-3 w-3" />}
-                          <span>{checked ? "No iPod" : "Adicionar"}</span>
+                          <span>{checked ? "No perfil" : "Adicionar"}</span>
                         </span>
                       </button>
                     );
@@ -875,7 +1105,7 @@ export function IpodView() {
                           }`}
                         >
                           {checked && <Check className="h-3 w-3" />}
-                          <span>{checked ? "No iPod" : "Adicionar"}</span>
+                          <span>{checked ? "No perfil" : "Adicionar"}</span>
                         </span>
                       </button>
                     );
@@ -884,9 +1114,7 @@ export function IpodView() {
               )}
 
               <p className="mt-3 text-xs text-ink-subtle">
-                Dica: você também pode marcar álbuns, artistas, ramos da árvore de gêneros e
-                playlists diretamente nas páginas da biblioteca usando o botão{" "}
-                <strong className="text-ink-muted">No iPod</strong>.
+                Dica: os botões rápidos nas páginas da biblioteca salvam no perfil ativo ({activeProfile.name}).
               </p>
             </div>
 
@@ -979,10 +1207,117 @@ export function IpodView() {
           <aside className="flex flex-col gap-4 rounded-[10px] border border-border-subtle bg-surface p-4">
             <h2 className="text-sm font-semibold text-ink">Otimização &amp; Regras</h2>
             <div className="rounded-[6px] border border-border-subtle bg-bg/60 p-3 text-xs text-ink-muted">
-              Modo estrito: <strong className="text-ink">sem transcodificação</strong> (FLAC/MP3
-              originais) e <strong className="text-ink">sem letras (.lrc)</strong> para fluidez
-              máxima no 5.5G.
+              Aplicado apenas na cópia enviada para <strong className="text-ink">{activeProfile.name}</strong> — os arquivos originais do servidor ficam intactos.
             </div>
+
+            <div className="flex flex-col gap-1.5 text-xs">
+              <span className="font-medium text-ink">Formato de áudio</span>
+              <div className="grid grid-cols-3 gap-1 rounded-[6px] border border-border bg-bg p-0.5">
+                {(
+                  [
+                    ["raw", "Raw / Lossless"],
+                    ["mp3320", "MP3 320"],
+                    ["mp3192", "MP3 192"],
+                  ] as const
+                ).map(([mode, label]) => {
+                  const active = activeProfile.audio_mode === mode;
+                  return (
+                    <button
+                      key={mode}
+                      type="button"
+                      onClick={() => void updateActivePortableProfile({ audio_mode: mode })}
+                      className={`btn-press rounded-[4px] px-1.5 py-1.5 text-[11px] font-medium ${
+                        active ? "bg-accent text-accent-ink font-semibold" : "text-ink-muted hover:text-ink"
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-1.5 text-xs">
+              <span className="font-medium text-ink">Capas</span>
+              <div className="grid grid-cols-3 gap-1 rounded-[6px] border border-border bg-bg p-0.5">
+                {(
+                  [
+                    ["folder_baseline", "cover.jpg"],
+                    ["embed_baseline", "Embutida"],
+                    ["none", "Sem capa"],
+                  ] as const
+                ).map(([mode, label]) => {
+                  const active = activeProfile.artwork_mode === mode;
+                  return (
+                    <button
+                      key={mode}
+                      type="button"
+                      onClick={() => void updateActivePortableProfile({ artwork_mode: mode })}
+                      className={`btn-press rounded-[4px] px-1.5 py-1.5 text-[11px] font-medium ${
+                        active ? "bg-accent text-accent-ink font-semibold" : "text-ink-muted hover:text-ink"
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="font-medium text-ink">Pasta de músicas</span>
+              <div className="inline-flex rounded-[6px] border border-border bg-bg p-0.5">
+                {(["Music", "MUSIC"] as const).map((dir) => {
+                  const active = activeProfile.music_subdir === dir;
+                  return (
+                    <button
+                      key={dir}
+                      type="button"
+                      onClick={() => void updateActivePortableProfile({ music_subdir: dir })}
+                      className={`btn-press rounded-[4px] px-2.5 py-1 text-[11px] font-mono ${
+                        active ? "bg-surface-active text-ink font-semibold" : "text-ink-muted hover:text-ink"
+                      }`}
+                    >
+                      {dir}/
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <label className="flex cursor-pointer items-start justify-between gap-3 text-xs">
+              <span>
+                <span className="block font-medium text-ink">Sanitizar tags (ID3v2.3)</span>
+                <span className="text-ink-subtle">
+                  Padroniza título, artista, álbum, faixa e ano para players antigos/MP3.
+                </span>
+              </span>
+              <input
+                type="checkbox"
+                checked={activeProfile.sanitize_tags}
+                onChange={(e) =>
+                  void updateActivePortableProfile({ sanitize_tags: e.target.checked })
+                }
+                className="mt-0.5 accent-[var(--color-accent)]"
+              />
+            </label>
+
+            <label className="flex cursor-pointer items-start justify-between gap-3 text-xs">
+              <span>
+                <span className="block font-medium text-ink">Gênero único (corrige Echo Mini)</span>
+                <span className="text-ink-subtle">
+                  Mantém só o gênero principal na cópia para evitar quebra de listas.
+                </span>
+              </span>
+              <input
+                type="checkbox"
+                checked={activeProfile.collapse_genres}
+                onChange={(e) =>
+                  void updateActivePortableProfile({ collapse_genres: e.target.checked })
+                }
+                className="mt-0.5 accent-[var(--color-accent)]"
+              />
+            </label>
 
             <label className="flex cursor-pointer items-start justify-between gap-3 text-xs">
               <span>
@@ -1004,52 +1339,58 @@ export function IpodView() {
               />
             </label>
 
-            <label className="flex cursor-pointer items-start justify-between gap-3 text-xs">
-              <span>
-                <span className="block font-medium text-ink">Otimizar capas embutidas (&gt;150 KB)</span>
-                <span className="text-ink-subtle">
-                  Remove capas gigantes da cópia do iPod e salva cover.jpg Baseline.
+            {activeProfile.artwork_mode === "folder_baseline" && (
+              <label className="flex cursor-pointer items-start justify-between gap-3 text-xs">
+                <span>
+                  <span className="block font-medium text-ink">Limpar capa embutida (&gt;150 KB)</span>
+                  <span className="text-ink-subtle">
+                    Remove capas gigantes da cópia e mantém apenas cover.jpg Baseline.
+                  </span>
                 </span>
-              </span>
-              <input
-                type="checkbox"
-                checked={ipodSelection.strip_heavy_embedded_art}
-                onChange={(e) =>
-                  void updateIpodSelection({
-                    ...ipodSelection,
-                    strip_heavy_embedded_art: e.target.checked,
-                  })
-                }
-                className="mt-0.5 accent-[var(--color-accent)]"
-              />
-            </label>
+                <input
+                  type="checkbox"
+                  checked={ipodSelection.strip_heavy_embedded_art}
+                  onChange={(e) =>
+                    void updateIpodSelection({
+                      ...ipodSelection,
+                      strip_heavy_embedded_art: e.target.checked,
+                    })
+                  }
+                  className="mt-0.5 accent-[var(--color-accent)]"
+                />
+              </label>
+            )}
 
-            <label className="flex flex-col gap-1 text-xs">
-              <span className="flex justify-between font-medium text-ink tabular-nums">
-                <span>Resolução da capa (cover.jpg)</span>
-                <span className="text-accent-strong">{ipodSelection.artwork_max_px}×{ipodSelection.artwork_max_px}</span>
-              </span>
-              <input
-                type="range"
-                min={200}
-                max={500}
-                step={50}
-                value={ipodSelection.artwork_max_px}
-                onChange={(e) =>
-                  void updateIpodSelection({
-                    ...ipodSelection,
-                    artwork_max_px: Number(e.target.value),
-                  })
-                }
-                className="accent-[var(--color-accent)]"
-              />
-            </label>
+            {activeProfile.artwork_mode !== "none" && (
+              <label className="flex flex-col gap-1 text-xs">
+                <span className="flex justify-between font-medium text-ink tabular-nums">
+                  <span>Resolução da capa</span>
+                  <span className="text-accent-strong">
+                    {ipodSelection.artwork_max_px}×{ipodSelection.artwork_max_px}
+                  </span>
+                </span>
+                <input
+                  type="range"
+                  min={200}
+                  max={600}
+                  step={50}
+                  value={ipodSelection.artwork_max_px}
+                  onChange={(e) =>
+                    void updateIpodSelection({
+                      ...ipodSelection,
+                      artwork_max_px: Number(e.target.value),
+                    })
+                  }
+                  className="accent-[var(--color-accent)]"
+                />
+              </label>
+            )}
 
             <label className="flex cursor-pointer items-start justify-between gap-3 text-xs">
               <span>
                 <span className="block font-medium text-ink">Remover faixas não selecionadas</span>
                 <span className="text-ink-subtle">
-                  Desligado por padrão para proteger arquivos que já estão no iPod.
+                  Desligado por padrão para proteger arquivos que já estão no player.
                 </span>
               </span>
               <input
@@ -1158,7 +1499,7 @@ export function IpodView() {
       )}
 
       {/* TAB 2: SARAU ROCKBOX THEME */}
-      {tab === "theme" && (
+      {isRockboxProfile && tab === "theme" && (
         <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-[minmax(0,1fr)_380px]">
           <div className="flex flex-col gap-5">
             <div className="rounded-[10px] border border-border-subtle bg-surface p-5">
@@ -1316,7 +1657,7 @@ export function IpodView() {
       )}
 
       {/* TAB 3: SCROBBLES -> WRAPPED */}
-      {tab === "scrobbles" && (
+      {isRockboxProfile && tab === "scrobbles" && (
         <div className="flex flex-col gap-5">
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             <div className="rounded-[10px] border border-border-subtle bg-surface p-5">

@@ -5,7 +5,8 @@ use std::sync::{Arc, Mutex};
 use anyhow::{Context, Result};
 use rusqlite::{params, Connection, OptionalExtension};
 use sarau_core::{
-    DeviceInfo, DownloadJob, IpodSyncSelection, Lyrics, LyricsSearchHit, PersistedSession, Track,
+    DeviceInfo, DownloadJob, IpodSyncSelection, Lyrics, LyricsSearchHit, PersistedSession,
+    PortableDevicePreset, PortableProfilesState, Track,
 };
 
 use crate::stats::{
@@ -179,7 +180,53 @@ impl SessionStore {
 
     pub fn save_ipod_selection(&self, sel: &IpodSyncSelection) -> Result<()> {
         let json = serde_json::to_string(sel)?;
-        self.set_setting("ipod_selection", &json)
+        self.set_setting("ipod_selection", &json)?;
+        if let Some(raw) = self.get_setting("portable_profiles")? {
+            if let Ok(mut state) = serde_json::from_str::<PortableProfilesState>(&raw) {
+                if let Some(p) = state
+                    .profiles
+                    .iter_mut()
+                    .find(|p| p.id == "ipod-rockbox" || p.preset == PortableDevicePreset::IpodRockbox)
+                {
+                    p.selection = sel.clone();
+                    let pjson = serde_json::to_string(&state)?;
+                    self.set_setting("portable_profiles", &pjson)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub fn load_portable_profiles(&self) -> Result<PortableProfilesState> {
+        let legacy = self.load_ipod_selection().unwrap_or_default();
+        match self.get_setting("portable_profiles")? {
+            Some(raw) => {
+                let mut state: PortableProfilesState = serde_json::from_str(&raw)
+                    .context("failed to deserialize persisted portable_profiles")?;
+                if state.profiles.is_empty() {
+                    return Ok(PortableProfilesState::default_seeded(legacy));
+                }
+                if !state.profiles.iter().any(|p| p.id == state.active_profile_id) {
+                    state.active_profile_id = state.profiles[0].id.clone();
+                }
+                Ok(state)
+            }
+            None => Ok(PortableProfilesState::default_seeded(legacy)),
+        }
+    }
+
+    pub fn save_portable_profiles(&self, state: &PortableProfilesState) -> Result<()> {
+        let json = serde_json::to_string(state)?;
+        self.set_setting("portable_profiles", &json)?;
+        if let Some(ipod) = state
+            .profiles
+            .iter()
+            .find(|p| p.id == "ipod-rockbox" || p.preset == PortableDevicePreset::IpodRockbox)
+        {
+            let sel_json = serde_json::to_string(&ipod.selection)?;
+            self.set_setting("ipod_selection", &sel_json)?;
+        }
+        Ok(())
     }
 
     pub fn get_album_formats(&self, album_ids: &[String]) -> HashMap<String, String> {
@@ -1131,6 +1178,32 @@ mod tests {
         store.save_ipod_selection(&updated).unwrap();
         let loaded = store.load_ipod_selection().unwrap();
         assert_eq!(loaded, updated);
+    }
+
+    #[test]
+    fn portable_profiles_seed_from_legacy_ipod_selection_and_round_trip() {
+        let store = SessionStore::in_memory().unwrap();
+        let legacy = IpodSyncSelection {
+            artist_ids: vec!["beatles".into()],
+            rockbox_tint: "vfd-brass".into(),
+            ..IpodSyncSelection::default()
+        };
+        store.save_ipod_selection(&legacy).unwrap();
+
+        let seeded = store.load_portable_profiles().unwrap();
+        assert_eq!(seeded.profiles.len(), 3);
+        assert_eq!(seeded.active_profile_id, "ipod-rockbox");
+        assert_eq!(seeded.profiles[0].selection.artist_ids, vec!["beatles"]);
+        assert_eq!(seeded.profiles[0].selection.rockbox_tint, "vfd-brass");
+        assert_eq!(seeded.profiles[1].id, "echo-mini");
+        assert_eq!(seeded.profiles[2].id, "sony-walkman");
+
+        let mut changed = seeded;
+        changed.active_profile_id = "sony-walkman".into();
+        changed.profiles[2].selection.album_ids = vec!["alb-sony".into()];
+        store.save_portable_profiles(&changed).unwrap();
+        let reloaded = store.load_portable_profiles().unwrap();
+        assert_eq!(reloaded, changed);
     }
 
     #[test]
