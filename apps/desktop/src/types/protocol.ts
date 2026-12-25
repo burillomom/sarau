@@ -535,7 +535,9 @@ export interface HealthResponse {
   tag_editing_enabled?: boolean;
 }
 
-export type RockboxTint = "brass" | "emerald" | "terracotta" | "indigo" | "berry";
+export type RockboxBaseTint = "brass" | "emerald" | "terracotta" | "indigo" | "berry";
+export type RockboxStyle = "gabinete" | "vfd";
+export type RockboxTint = RockboxBaseTint | `vfd-${RockboxBaseTint}`;
 
 export interface IpodSyncSelection {
   album_ids: string[];

@@ -61,7 +61,15 @@ import {
   tauriListen,
 } from "../lib/tauriBridge";
 import { useSarauStore } from "../store/useSarauStore";
-import { ROCKBOX_TINT_META, RockboxThemePreview } from "../components/RockboxThemePreview";
+import {
+  baseTintOf,
+  isVfdTint,
+  ROCKBOX_BASE_TINTS,
+  ROCKBOX_TINT_META,
+  ROCKBOX_VFD_TINT_META,
+  RockboxThemePreview,
+  withRockboxStyle,
+} from "../components/RockboxThemePreview";
 
 type TabId = "sync" | "theme" | "scrobbles" | "artwork";
 
@@ -1154,26 +1162,76 @@ export function IpodView() {
         <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-[minmax(0,1fr)_380px]">
           <div className="flex flex-col gap-5">
             <div className="rounded-[10px] border border-border-subtle bg-surface p-5">
-              <h2 className="text-base font-semibold text-ink">
-                Tema oficial Sarau — Gabinete Acústico &amp; Encarte
-              </h2>
-              <p className="mt-1 text-xs text-ink-muted">
-                Desenhado sob medida para a tela 320×240 do iPod Video 5.5G com fonte{" "}
-                <strong className="text-ink">Satoshi</strong> anti-aliased (RB12 4-bit), wordmark
-                vetorial <strong className="text-ink">sarau■</strong> e barra &ldquo;Na
-                vitrola&rdquo; no rodapé dos menus.
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h2 className="text-base font-semibold text-ink">
+                  {isVfdTint(ipodSelection.rockbox_tint)
+                    ? "Sarau VFD Deck (Y2K MiniDisc)"
+                    : "Sarau — Gabinete Acústico & Encarte"}
+                </h2>
+                <div className="inline-flex rounded-[6px] border border-border bg-bg p-0.5 text-xs font-medium">
+                  {(
+                    [
+                      ["gabinete", "Gabinete"],
+                      ["vfd", "VFD Deck (Y2K)"],
+                    ] as const
+                  ).map(([styleId, label]) => {
+                    const active =
+                      styleId === "vfd"
+                        ? isVfdTint(ipodSelection.rockbox_tint)
+                        : !isVfdTint(ipodSelection.rockbox_tint);
+                    return (
+                      <button
+                        key={styleId}
+                        type="button"
+                        onClick={() =>
+                          void updateIpodSelection({
+                            ...ipodSelection,
+                            rockbox_tint: withRockboxStyle(ipodSelection.rockbox_tint, styleId),
+                          })
+                        }
+                        className={`btn-press rounded-[4px] px-3 py-1 transition-colors ${
+                          active
+                            ? "bg-surface-active text-ink"
+                            : "text-ink-muted hover:text-ink"
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              <p className="mt-1.5 text-xs text-ink-muted">
+                {isVfdTint(ipodSelection.rockbox_tint) ? (
+                  <>
+                    Frente acrílica preta com fósforo estilo MiniDisc 2004–2006:{" "}
+                    <strong className="text-ink">VU meter estéreo L/R ao vivo (%pm)</strong>,
+                    relógio digital Satoshi 22b, barra segmentada e LEDs SHF/RPT/HOLD.
+                  </>
+                ) : (
+                  <>
+                    Desenhado sob medida para a tela 320×240 do iPod Video 5.5G com fonte{" "}
+                    <strong className="text-ink">Satoshi</strong> anti-aliased (RB12 4-bit),
+                    wordmark vetorial <strong className="text-ink">sarau■</strong> e barra &ldquo;Na
+                    vitrola&rdquo; no rodapé dos menus.
+                  </>
+                )}
               </p>
 
               <div className="mt-5 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                {(Object.keys(ROCKBOX_TINT_META) as RockboxTint[]).map((tintKey) => {
-                  const meta = ROCKBOX_TINT_META[tintKey];
-                  const selected = ipodSelection.rockbox_tint === tintKey;
+                {ROCKBOX_BASE_TINTS.map((baseKey) => {
+                  const vfdActive = isVfdTint(ipodSelection.rockbox_tint);
+                  const targetTint: RockboxTint = vfdActive ? `vfd-${baseKey}` : baseKey;
+                  const meta = vfdActive
+                    ? ROCKBOX_VFD_TINT_META[baseKey]
+                    : ROCKBOX_TINT_META[baseKey];
+                  const selected = baseTintOf(ipodSelection.rockbox_tint) === baseKey;
                   return (
                     <button
-                      key={tintKey}
+                      key={targetTint}
                       type="button"
                       onClick={() =>
-                        void updateIpodSelection({ ...ipodSelection, rockbox_tint: tintKey })
+                        void updateIpodSelection({ ...ipodSelection, rockbox_tint: targetTint })
                       }
                       className={`btn-press flex items-center gap-3 rounded-[8px] border p-3 text-left ${
                         selected
@@ -1183,7 +1241,7 @@ export function IpodView() {
                     >
                       <span
                         className="h-5 w-5 shrink-0 rounded-[4px] border border-white/10"
-                        style={{ backgroundColor: meta.swatch }}
+                        style={{ backgroundColor: meta.hex }}
                       />
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5 text-sm font-semibold text-ink">
@@ -1231,7 +1289,7 @@ export function IpodView() {
                   className="btn-press inline-flex items-center gap-2 rounded-[6px] border border-accent-border bg-accent-soft px-4 py-2.5 text-xs font-semibold text-accent-strong hover:bg-surface-hover disabled:opacity-50"
                 >
                   <Sparkles className="h-3.5 w-3.5" />
-                  <span>Instalar todos os 5 tints</span>
+                  <span>Instalar todos os 10 temas</span>
                 </button>
                 <button
                   type="button"

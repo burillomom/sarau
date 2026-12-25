@@ -50,6 +50,48 @@ TINTS: Dict[str, Tuple[int, int, int]] = {
     "berry": (0xC8, 0x6B, 0xB6),       # #C86BB6
 }
 
+# Sarau VFD Deck (MiniDisc / 2004-2006 Japanese Hi-Fi phosphor palettes)
+VFD_OUTER = (0x09, 0x0A, 0x0B)
+VFD_PANEL = (0x0E, 0x10, 0x12)
+VFD_TOPBAR = (0x08, 0x09, 0x0A)
+VFD_BEZEL = (0x2A, 0x2C, 0x2E)
+VFD_RULE = (0x22, 0x24, 0x26)
+VFD_ART_BG = (0x04, 0x05, 0x06)
+VFD_SEG_OFF = (0x20, 0x1D, 0x17)
+
+VFD_TINTS: Dict[str, Dict[str, Tuple[int, int, int]]] = {
+    "brass": {
+        "vfd": (0xE8, 0xB2, 0x4A),
+        "hi": (0xFF, 0xD8, 0x82),
+        "dim": (0x44, 0x34, 0x18),
+        "sel_bg": (0x2C, 0x22, 0x10),
+    },
+    "emerald": {
+        "vfd": (0x4C, 0xE0, 0xA0),
+        "hi": (0xA6, 0xFF, 0xD8),
+        "dim": (0x16, 0x42, 0x30),
+        "sel_bg": (0x0F, 0x2C, 0x20),
+    },
+    "terracotta": {
+        "vfd": (0xE8, 0x78, 0x4E),
+        "hi": (0xFF, 0xB8, 0x98),
+        "dim": (0x44, 0x24, 0x18),
+        "sel_bg": (0x2E, 0x18, 0x10),
+    },
+    "indigo": {
+        "vfd": (0x6E, 0xA0, 0xFF),
+        "hi": (0xBC, 0xD4, 0xFF),
+        "dim": (0x1C, 0x2C, 0x4A),
+        "sel_bg": (0x12, 0x1E, 0x34),
+    },
+    "berry": {
+        "vfd": (0xD8, 0x76, 0xC8),
+        "hi": (0xF4, 0xBC, 0xEB),
+        "dim": (0x3E, 0x1E, 0x38),
+        "sel_bg": (0x2A, 0x14, 0x26),
+    },
+}
+
 FIRST_CHAR = 0x20
 LAST_CHAR = 0xFF
 DEFAULT_CHAR = ord("?")
@@ -680,6 +722,470 @@ def render_sbs(tint_name: str, tint: Tuple[int, int, int]) -> str:
 
 
 # ---------------------------------------------------------------------------
+# Sarau VFD Deck (MiniDisc / 2004-2006 Japanese Hi-Fi) Assets & Skin Files
+# ---------------------------------------------------------------------------
+
+def _vfd_seg_positions(width: int = 292, seg_w: int = 5, gap: int = 2) -> List[int]:
+    xs: List[int] = []
+    x = 0
+    while x + seg_w <= width:
+        xs.append(x)
+        x += seg_w + gap
+    return xs
+
+
+def build_vfd_pb_strip(pal: Dict[str, Tuple[int, int, int]], lit: bool, width: int = 292, height: int = 14) -> Image.Image:
+    img = Image.new("RGB", (width, height), VFD_PANEL)
+    d = ImageDraw.Draw(img)
+    for sx in _vfd_seg_positions(width):
+        if lit:
+            d.rectangle((sx, 0, sx + 4, height - 1), fill=pal["vfd"])
+            d.rectangle((sx, 0, sx + 4, 1), fill=pal["hi"])
+        else:
+            d.rectangle((sx, 0, sx + 4, height - 1), fill=VFD_SEG_OFF)
+    return img
+
+
+def build_vfd_backdrop_wps(pal: Dict[str, Tuple[int, int, int]]) -> Image.Image:
+    img = Image.new("RGB", (320, 240), VFD_OUTER)
+    d = ImageDraw.Draw(img)
+    vfd, hi, dim = pal["vfd"], pal["hi"], pal["dim"]
+
+    # Recessed smoked-acrylic faceplate
+    d.rectangle((3, 3, 316, 236), fill=VFD_PANEL, outline=VFD_BEZEL, width=1)
+    # Top telemetry well
+    d.rectangle((5, 5, 314, 24), fill=VFD_TOPBAR, outline=VFD_RULE, width=1)
+
+    # Recessed album-art window (art fits inside 14,34 -> 121,141 = 108x108)
+    d.rectangle((12, 32, 123, 143), fill=VFD_ART_BG, outline=dim, width=1)
+    # 8px phosphor corner reticle brackets
+    for cx, cy, dx, dy in [
+        (12, 32, 1, 1), (123, 32, -1, 1),
+        (12, 143, 1, -1), (123, 143, -1, -1),
+    ]:
+        d.line((cx, cy, cx + dx * 8, cy), fill=vfd, width=1)
+        d.line((cx, cy, cx, cy + dy * 8), fill=vfd, width=1)
+    # Subtle MiniDisc optical ring placeholder for no-cover tracks
+    mcx, mcy = 68, 88
+    for r, col in [(34, dim), (26, (0x1B, 0x1D, 0x20)), (18, dim)]:
+        d.ellipse((mcx - r, mcy - r, mcx + r, mcy + r), outline=col, width=1)
+    d.ellipse((mcx - 8, mcy - 8, mcx + 8, mcy + 8), fill=VFD_PANEL, outline=vfd, width=1)
+    d.rectangle((mcx - 2, mcy - 2, mcx + 2, mcy + 2), fill=hi)
+
+    # Right technical divider under TRK / codec
+    d.line((136, 48, 307, 48), fill=dim, width=1)
+
+    # Stereo VU meter housing + crisp L/R labels
+    d.rectangle((150, 114, 307, 138), fill=VFD_ART_BG, outline=dim, width=1)
+    f11 = OUT_ROOT / "fonts" / "sarau-11.fnt"
+    if f11.is_file():
+        render_rb12_text(img, 137, 113, "L", f11, vfd, box_w=12)
+        render_rb12_text(img, 137, 125, "R", f11, vfd, box_w=12)
+    else:
+        d.text((138, 114), "L", fill=vfd)
+        d.text((138, 126), "R", fill=vfd)
+
+    # Horizontal faceplate groove divider
+    d.line((12, 153, 307, 153), fill=VFD_BEZEL, width=1)
+    d.line((12, 154, 307, 154), fill=VFD_ART_BG, width=1)
+
+    # Unlit segmented phosphor progress track (pixel-aligned with pb.bmp)
+    pb_bg = build_vfd_pb_strip(pal, lit=False)
+    img.paste(pb_bg, (14, 193))
+
+    # Bottom LED rail divider + vector wordmark
+    d.line((12, 213, 307, 213), fill=VFD_RULE, width=1)
+    render_wordmark(img, 252, 219, 11, INK, vfd, VFD_PANEL)
+    return img
+
+
+def build_vfd_backdrop_sbs(pal: Dict[str, Tuple[int, int, int]]) -> Image.Image:
+    img = Image.new("RGB", (320, 240), VFD_OUTER)
+    d = ImageDraw.Draw(img)
+    vfd = pal["vfd"]
+
+    d.rectangle((3, 3, 316, 236), fill=VFD_PANEL, outline=VFD_BEZEL, width=1)
+    # Top telemetry well
+    d.rectangle((5, 5, 314, 24), fill=VFD_TOPBAR, outline=VFD_RULE, width=1)
+    # Bottom live deck well
+    d.rectangle((5, 211, 314, 234), fill=VFD_TOPBAR, outline=VFD_RULE, width=1)
+    render_wordmark(img, 252, 217, 11, INK, vfd, VFD_TOPBAR)
+    return img
+
+
+def build_vfd_battery_strip(pal: Dict[str, Tuple[int, int, int]]) -> Image.Image:
+    # 11 tiles vertically (30x11 each, bg=#08090A): 0=charging, 1=empty, 2..10 = 1..4 blocks
+    tw, th = 30, 11
+    img = Image.new("RGB", (tw, th * 11), VFD_TOPBAR)
+    d = ImageDraw.Draw(img)
+    vfd, hi, dim = pal["vfd"], pal["hi"], pal["dim"]
+    for idx in range(11):
+        oy = idx * th
+        if idx == 0:
+            # Charging: 4 soft blocks + bright bolt
+            for i in range(4):
+                sx = 1 + i * 7
+                d.rectangle((sx, oy + 1, sx + 5, oy + 9), fill=dim, outline=vfd)
+            d.polygon([(16, oy + 1), (12, oy + 6), (15, oy + 6), (13, oy + 10), (19, oy + 4), (16, oy + 4)], fill=hi)
+        else:
+            lit_blocks = 0 if idx == 1 else min(4, max(1, (idx + 1) // 2))
+            if idx == 10:
+                lit_blocks = 4
+            for i in range(4):
+                sx = 1 + i * 7
+                if idx == 2 and i == 0:
+                    col = (0xE0, 0x5A, 0x47)  # Critical low red-orange
+                    d.rectangle((sx, oy + 1, sx + 5, oy + 9), fill=col)
+                elif i < lit_blocks:
+                    d.rectangle((sx, oy + 1, sx + 5, oy + 9), fill=vfd)
+                    d.rectangle((sx, oy + 1, sx + 5, oy + 2), fill=hi)
+                else:
+                    d.rectangle((sx, oy + 1, sx + 5, oy + 9), fill=dim)
+    return img
+
+
+def build_vfd_playmode_strip(bg_col: Tuple[int, int, int], pal: Dict[str, Tuple[int, int, int]]) -> Image.Image:
+    tw, th = 10, 10
+    img = Image.new("RGB", (tw, th * 5), bg_col)
+    d = ImageDraw.Draw(img)
+    vfd, hi = pal["vfd"], pal["hi"]
+    # 0: stop
+    d.rectangle((2, 2, 7, 7), fill=pal["dim"])
+    # 1: play
+    oy = th * 1
+    d.polygon([(2, oy + 1), (8, oy + 5), (2, oy + 9)], fill=hi)
+    # 2: pause
+    oy = th * 2
+    d.rectangle((2, oy + 1, 4, oy + 8), fill=vfd)
+    d.rectangle((6, oy + 1, 8, oy + 8), fill=vfd)
+    # 3: ff
+    oy = th * 3
+    d.polygon([(1, oy + 2), (5, oy + 5), (1, oy + 8)], fill=hi)
+    d.polygon([(5, oy + 2), (9, oy + 5), (5, oy + 8)], fill=hi)
+    # 4: rw
+    oy = th * 4
+    d.polygon([(5, oy + 2), (1, oy + 5), (5, oy + 8)], fill=hi)
+    d.polygon([(9, oy + 2), (5, oy + 5), (9, oy + 8)], fill=hi)
+    return img
+
+
+def _draw_led_tile(canvas: Image.Image, oy: int, label: str, on: bool, pal: Dict[str, Tuple[int, int, int]], fnt: ImageFont.FreeTypeFont) -> None:
+    d = ImageDraw.Draw(canvas)
+    led_col = pal["hi"] if on else (0x24, 0x22, 0x1D)
+    txt_col = pal["hi"] if on else (0x54, 0x4E, 0x46)
+    d.rectangle((0, oy + 3, 5, oy + 8), fill=led_col)
+    d.text((8, oy + 0), label, font=fnt, fill=txt_col)
+
+
+def build_vfd_led_strip(labels: List[Tuple[str, bool]], width: int, pal: Dict[str, Tuple[int, int, int]]) -> Image.Image:
+    th = 11
+    img = Image.new("RGB", (width, th * len(labels)), VFD_PANEL)
+    fnt = ImageFont.truetype(str(FONT_DIR / "satoshi_bold.ttf"), 9)
+    for idx, (lbl, on) in enumerate(labels):
+        _draw_led_tile(img, idx * th, lbl, on, pal, fnt)
+    return img
+
+
+def render_vfd_cfg(tint_name: str, pal: Dict[str, Tuple[int, int, int]]) -> str:
+    return f"""# Sarau VFD Deck (Y2K MiniDisc Edition) - {tint_name.capitalize()}
+# Target: iPod Video 5.5G (320x240, 16-bit LCD)
+wps: /.rockbox/wps/sarau-vfd-{tint_name}.wps
+sbs: /.rockbox/wps/sarau-vfd-{tint_name}.sbs
+font: /.rockbox/fonts/sarau-13.fnt
+foreground color: {hex_rgb(INK)}
+background color: {hex_rgb(VFD_PANEL)}
+selector type: bar (color)
+line selector start color: {hex_rgb(pal["sel_bg"])}
+line selector end color: {hex_rgb(pal["sel_bg"])}
+line selector text color: {hex_rgb(pal["hi"])}
+show icons: off
+statusbar: off
+scrollbar: right
+scrollbar width: 4
+dithering enabled: on
+peak meter dbfs: on
+peak meter release: 8
+peak meter hold: 500ms
+peak meter clip hold: 16
+peak meter min: 60
+peak meter max: 0
+fms: -
+iconset: -
+viewers iconset: -
+backdrop: -
+ui viewport: -
+"""
+
+
+def render_vfd_wps(tint_name: str, pal: Dict[str, Tuple[int, int, int]]) -> str:
+    vfd_h = hex_rgb(pal["hi"])
+    vfd_m = hex_rgb(pal["vfd"])
+    panel_h = hex_rgb(VFD_PANEL)
+    return f"""# Sarau VFD Deck WPS ({tint_name}) - 320x240 iPod Video 5.5G
+%wd
+%X(sarau-vfd-{tint_name}/backdrop-wps.bmp)
+%Fl(2,sarau-11.fnt)
+%Fl(3,sarau-13.fnt)
+%Fl(4,sarau-14b.fnt)
+%Fl(5,sarau-17b.fnt)
+%Fl(6,sarau-22b.fnt)
+
+%xl(P,sarau-vfd-{tint_name}/playmode.bmp,0,0,5)
+%xl(B,sarau-vfd-{tint_name}/battery.bmp,0,0,11)
+%xl(S,sarau-vfd-{tint_name}/led-shf.bmp,0,0,2)
+%xl(R,sarau-vfd-{tint_name}/led-rpt.bmp,0,0,5)
+%xl(H,sarau-vfd-{tint_name}/led-hold.bmp,0,0,2)
+
+# Top VFD telemetry well
+%V(10,7,48,14,2)%Vf({vfd_m})
+%alDECK A
+%V(60,7,172,14,2)%Vf({hex_rgb(MUTED)})
+%s%al%fc · %ffHz · %fbk
+%V(236,7,38,14,2)%Vf({vfd_h})
+%ar%?cc<%cH:%cM|>
+%V(279,9,30,11,-)
+%?bp<%?bc<%xd(Ba)|%xd(Bk)>|%?bl<%xd(Bb)|%xd(Bc)|%xd(Bd)|%xd(Be)|%xd(Bf)|%xd(Bg)|%xd(Bh)|%xd(Bi)|%xd(Bj)|%xd(Bk)>>
+
+# Left album art window (108x108)
+%?C<%Vd(a)|%Vd(b)>
+%Vl(a,14,34,108,108,-)
+%Cl(0,0,108,108,c,c)
+%Cd
+%Vl(b,14,124,108,14,2)%Vf({hex_rgb(SUBTLE)})
+%acNO DISC ART
+
+# Right VFD track metadata
+%V(136,31,110,15,2)%Vf({vfd_m})
+%alTRK %pp/%pe
+%V(248,31,59,15,2)%Vf({vfd_h})
+%ar%fc
+
+%V(136,51,172,22,5)%Vf({vfd_h})
+%s%al%?it<%it|%fn>
+
+%V(136,74,172,17,3)%Vf({hex_rgb(INK)})
+%s%al%?ia<%ia|%?iA<%iA|%d(2)>>
+
+%V(136,93,172,15,2)%Vf({hex_rgb(MUTED)})
+%s%al%?id<%id|%d(1)>%?iy< · %iy|>
+
+# Real-time stereo L/R Peak Meter
+%V(152,116,153,20,-)%Vf({vfd_m})%Vb({hex_rgb(VFD_ART_BG)})
+%pm
+
+# Lower VFD digital deck timer & live volume/bitrate readout
+%V(14,167,10,10,-)
+%?mp<%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|%xd(Pe)>
+%V(28,158,84,29,6)%Vf({vfd_h})
+%al%pc
+%V(114,167,72,16,3)%Vf({hex_rgb(MUTED)})
+%al/ %pt
+%V(194,167,113,16,2)%Vf({vfd_m})
+%ar%?mv<VOL %pv dB|%fb KBPS>
+
+# Segmented phosphor progress bar
+%V(14,193,292,14,-)
+%pb(0,0,292,14,sarau-vfd-{tint_name}/pb.bmp)
+
+# Bottom LED status rail (wordmark sits cleanly at x=252..308)
+%V(14,219,36,11,-)
+%?ps<%xd(Sb)|%xd(Sa)>
+%V(58,219,36,11,-)
+%?mm<%xd(Ra)|%xd(Rb)|%xd(Rc)|%xd(Rd)|%xd(Re)>
+%V(102,219,42,11,-)
+%?mh<%xd(Hb)|%xd(Ha)>
+%V(150,218,96,14,2)%Vf({hex_rgb(SUBTLE)})
+%s%al%?mp<|NEXT %?It<%It|%Fn>|PAUSED|FF|RW>
+%Vb({panel_h})
+"""
+
+
+def render_vfd_sbs(tint_name: str, pal: Dict[str, Tuple[int, int, int]]) -> str:
+    vfd_h = hex_rgb(pal["hi"])
+    vfd_m = hex_rgb(pal["vfd"])
+    return f"""# Sarau VFD Deck SBS ({tint_name}) - 320x240 iPod Video 5.5G
+%wd
+%X(sarau-vfd-{tint_name}/backdrop-sbs.bmp)
+%Fl(2,sarau-11.fnt)
+%Fl(3,sarau-13.fnt)
+%Fl(4,sarau-14b.fnt)
+
+%xl(P,sarau-vfd-{tint_name}/playmode-sbs.bmp,0,0,5)
+%xl(B,sarau-vfd-{tint_name}/battery.bmp,0,0,11)
+
+# Main UI list viewport
+%Vi(-,10,30,298,176,1)
+
+# Top telemetry well
+%V(10,7,44,14,2)%Vf({vfd_m})
+%alMENU
+%V(56,7,176,14,2)%Vf({hex_rgb(MUTED)})
+%s%al· %Lt
+%V(236,7,38,14,2)%Vf({vfd_h})
+%ar%?cc<%cH:%cM|>
+%V(279,9,30,11,-)
+%?bp<%?bc<%xd(Ba)|%xd(Bk)>|%?bl<%xd(Bb)|%xd(Bc)|%xd(Bd)|%xd(Be)|%xd(Bf)|%xd(Bg)|%xd(Bh)|%xd(Bi)|%xd(Bj)|%xd(Bk)>>
+
+# Bottom live deck well (stops at x=246 cleanly before sarau wordmark)
+%V(11,218,10,10,-)
+%?mp<%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|%xd(Pe)>
+%V(24,216,222,15,2)%Vf({vfd_h})
+%?mp<DECK STANDBY|%s%al%?it<%it|%fn> · %pc/%pt|%s%alPAUSA · %?it<%it|%fn>|%s%al%?it<%it|%fn>|%s%al%?it<%it|%fn>>
+"""
+
+
+def render_vfd_wps_image(tint_name: str, pal: Dict[str, Tuple[int, int, int]], sample_cover: Image.Image) -> Image.Image:
+    asset_dir = OUT_ROOT / "wps" / f"sarau-vfd-{tint_name}"
+    f11 = OUT_ROOT / "fonts" / "sarau-11.fnt"
+    f13 = OUT_ROOT / "fonts" / "sarau-13.fnt"
+    f17b = OUT_ROOT / "fonts" / "sarau-17b.fnt"
+    f22b = OUT_ROOT / "fonts" / "sarau-22b.fnt"
+
+    wps = Image.open(asset_dir / "backdrop-wps.bmp").convert("RGB")
+    wd = ImageDraw.Draw(wps)
+    vfd, hi = pal["vfd"], pal["hi"]
+
+    # Top bar
+    render_rb12_text(wps, 10, 7, "DECK A", f11, vfd, box_w=48)
+    render_rb12_text(wps, 60, 7, "FLAC · 44.1kHz · 942k", f11, MUTED, box_w=172)
+    render_rb12_text(wps, 236, 7, "17:42", f11, hi, align="right", box_w=38)
+    wps.paste(Image.open(asset_dir / "battery.bmp").crop((0, 77, 30, 88)), (279, 9))
+
+    # Album art
+    wps.paste(sample_cover, (14, 34))
+
+    # Right VFD info
+    render_rb12_text(wps, 136, 31, "TRK 01/17", f11, vfd, box_w=110)
+    render_rb12_text(wps, 248, 31, "FLAC", f11, hi, align="right", box_w=59)
+    render_rb12_text(wps, 136, 51, "Come Together", f17b, hi, box_w=172)
+    render_rb12_text(wps, 136, 74, "The Beatles", f13, INK, box_w=172)
+    render_rb12_text(wps, 136, 93, "Abbey Road · 1969", f11, MUTED, box_w=172)
+
+    # Simulated stereo L/R %pm peak meter inside recessed housing (152,116,153,20)
+    for row_y, level in [(118, 17), (128, 15)]:
+        for seg in range(21):
+            sx = 154 + seg * 7
+            if seg < level:
+                col = (0xE8, 0x5C, 0x3E) if seg >= 18 else (hi if seg >= 14 else vfd)
+            else:
+                col = (0x1B, 0x19, 0x14)
+            wd.rectangle((sx, row_y, sx + 4, row_y + 6), fill=col)
+
+    # Lower deck timer
+    wps.paste(Image.open(asset_dir / "playmode.bmp").crop((0, 10, 10, 20)), (14, 167))
+    render_rb12_text(wps, 28, 158, "01:52", f22b, hi, box_w=84)
+    render_rb12_text(wps, 114, 167, "/ 04:20", f13, MUTED, box_w=72)
+    render_rb12_text(wps, 194, 167, "942 KBPS", f11, vfd, align="right", box_w=113)
+
+    # Segmented phosphor progress bar (44%)
+    pb_w = int(292 * 0.44)
+    pb_fg = Image.open(asset_dir / "pb.bmp").crop((0, 0, pb_w, 14))
+    wps.paste(pb_fg, (14, 193))
+
+    # Bottom LED status rail
+    wps.paste(Image.open(asset_dir / "led-shf.bmp").crop((0, 0, 36, 11)), (14, 219))
+    wps.paste(Image.open(asset_dir / "led-rpt.bmp").crop((0, 11, 36, 22)), (58, 219))
+    wps.paste(Image.open(asset_dir / "led-hold.bmp").crop((0, 0, 42, 11)), (102, 219))
+    render_rb12_text(wps, 150, 218, "NEXT Something", f11, SUBTLE, box_w=96)
+    return wps
+
+
+def render_vfd_previews(preview_dir: Path) -> None:
+    preview_dir.mkdir(parents=True, exist_ok=True)
+    # Build sample cover (Abbey Road if mounted, else clean disc placeholder)
+    sample_cover = None
+    for cand in [
+        Path("/run/media/burillomom/IPOD/Music/The Beatles/1969 - Abbey Road/cover.jpg"),
+    ]:
+        if cand.is_file():
+            try:
+                sample_cover = Image.open(cand).convert("RGB").resize((108, 108), Image.Resampling.LANCZOS)
+            except Exception:
+                pass
+    if sample_cover is None:
+        sample_cover = Image.new("RGB", (108, 108), (0x1B, 0x16, 0x11))
+        cd = ImageDraw.Draw(sample_cover)
+        for r in range(48, 6, -4):
+            shade = (min(255, 0x20 + (48 - r) * 2), min(255, 0x18 + (48 - r)), 0x12)
+            cd.ellipse((54 - r, 54 - r, 54 + r, 54 + r), fill=shade)
+        cd.ellipse((38, 38, 70, 70), fill=VFD_TINTS["brass"]["vfd"])
+        cd.ellipse((50, 50, 58, 58), fill=VFD_PANEL)
+
+    # 1. Brass WPS 2x
+    wps_brass = render_vfd_wps_image("brass", VFD_TINTS["brass"], sample_cover)
+    wps_brass.resize((640, 480), Image.Resampling.NEAREST).save(preview_dir / "rockbox-preview-wps-vfd-brass.png")
+
+    # 2. Brass SBS 2x
+    asset_dir = OUT_ROOT / "wps" / "sarau-vfd-brass"
+    f11 = OUT_ROOT / "fonts" / "sarau-11.fnt"
+    f13 = OUT_ROOT / "fonts" / "sarau-13.fnt"
+    pal = VFD_TINTS["brass"]
+    sbs = Image.open(asset_dir / "backdrop-sbs.bmp").convert("RGB")
+    sd = ImageDraw.Draw(sbs)
+    render_rb12_text(sbs, 10, 7, "MENU", f11, pal["vfd"], box_w=44)
+    render_rb12_text(sbs, 56, 7, "· Álbuns", f11, MUTED, box_w=176)
+    render_rb12_text(sbs, 236, 7, "17:42", f11, pal["hi"], align="right", box_w=38)
+    sbs.paste(Image.open(asset_dir / "battery.bmp").crop((0, 77, 30, 88)), (279, 9))
+
+    rows = [
+        "01  Artistas",
+        "02  Álbuns",
+        "03  Músicas",
+        "04  Gêneros",
+        "05  Agora Tocando",
+        "06  Arquivos (/Music)",
+        "07  Configurações",
+    ]
+    row_h = 24
+    for i, lbl in enumerate(rows):
+        ry = 34 + i * row_h
+        if i == 1:
+            sd.rectangle((10, ry, 300, ry + row_h - 3), fill=pal["sel_bg"], outline=pal["vfd"])
+            sd.rectangle((10, ry, 13, ry + row_h - 3), fill=pal["hi"])
+            render_rb12_text(sbs, 19, ry + 3, lbl, f13, pal["hi"], box_w=274)
+        else:
+            sd.line((14, ry + row_h - 2, 300, ry + row_h - 2), fill=(0x1A, 0x1C, 0x1E))
+            render_rb12_text(sbs, 19, ry + 3, lbl, f13, pal["vfd"] if i == 4 else INK, box_w=274)
+
+    for seg in range(17):
+        sy = 34 + seg * 10
+        col = pal["vfd"] if 2 <= seg <= 6 else (0x1D, 0x1F, 0x22)
+        sd.rectangle((304, sy, 307, sy + 6), fill=col)
+
+    sbs.paste(Image.open(asset_dir / "playmode-sbs.bmp").crop((0, 10, 10, 20)), (11, 218))
+    render_rb12_text(sbs, 24, 216, "Come Together · 01:52/04:20", f11, pal["hi"], box_w=222)
+    sbs.resize((640, 480), Image.Resampling.NEAREST).save(preview_dir / "rockbox-preview-sbs-vfd-brass.png")
+
+    # 3. 5-tint VFD phosphor showcase board
+    names = list(VFD_TINTS.keys())
+    board = Image.new("RGB", (5 * 320 + 6 * 12, 240 + 64), (0x06, 0x07, 0x08))
+    bd = ImageDraw.Draw(board)
+    f14b = OUT_ROOT / "fonts" / "sarau-14b.fnt"
+    render_rb12_text(board, 12, 10, "Sarau VFD Deck - 5 Phosphor Tints (320x240 native)", f14b, INK, box_w=600)
+    for idx, tname in enumerate(names):
+        ox = 12 + idx * (320 + 12)
+        tpal = VFD_TINTS[tname]
+        # Per-tint disc cover when Abbey Road is unavailable
+        if Path("/run/media/burillomom/IPOD/Music/The Beatles/1969 - Abbey Road/cover.jpg").is_file():
+            cov = sample_cover
+        else:
+            cov = Image.new("RGB", (108, 108), (0x12, 0x13, 0x16))
+            cd = ImageDraw.Draw(cov)
+            v = tpal["vfd"]
+            for r in range(48, 8, -4):
+                k = (48 - r) / 48.0 * 0.42
+                shade = (int(0x16 + v[0] * k), int(0x16 + v[1] * k), int(0x18 + v[2] * k))
+                cd.ellipse((54 - r, 54 - r, 54 + r, 54 + r), fill=shade)
+            cd.ellipse((38, 38, 70, 70), fill=v)
+            cd.ellipse((50, 50, 58, 58), fill=VFD_PANEL)
+        wimg = render_vfd_wps_image(tname, tpal, cov)
+        bd.rectangle((ox - 1, 35, ox + 320, 276), outline=tpal["dim"])
+        board.paste(wimg, (ox, 36))
+        render_rb12_text(board, ox, 281, f"sarau-vfd-{tname}", f11, tpal["hi"], align="center", box_w=320)
+    board.save(preview_dir / "rockbox-preview-vfd-all-tints.png")
+
+
+# ---------------------------------------------------------------------------
 # True-to-hardware 2x Preview Renderer (uses compiled RB12 .fnt & BMPs)
 # ---------------------------------------------------------------------------
 
@@ -782,6 +1288,7 @@ def main() -> None:
         ("sarau-13.fnt", med_ttf, 13),
         ("sarau-14b.fnt", bold_ttf, 14),
         ("sarau-17b.fnt", bold_ttf, 17),
+        ("sarau-22b.fnt", bold_ttf, 22),
     ]
     print("Compiling Satoshi -> Rockbox RB12 .fnt:")
     for fname, ttf, sz in font_specs:
@@ -809,9 +1316,31 @@ def main() -> None:
         (OUT_ROOT / "wps" / f"sarau-{tint_name}.sbs").write_text(render_sbs(tint_name, tint_rgb), encoding="utf-8")
         print(f"  sarau-{tint_name} ({hex_rgb(tint_rgb)}) OK")
 
+    # 2b. Generate all 5 Sarau VFD Deck (Y2K) themes
+    print("Generating 5 VFD Deck phosphor themes:")
+    for tint_name, pal in VFD_TINTS.items():
+        t_dir = OUT_ROOT / "wps" / f"sarau-vfd-{tint_name}"
+        save_bmp(build_vfd_backdrop_wps(pal), t_dir / "backdrop-wps.bmp")
+        save_bmp(build_vfd_backdrop_sbs(pal), t_dir / "backdrop-sbs.bmp")
+        save_bmp(build_vfd_pb_strip(pal, lit=True), t_dir / "pb.bmp")
+        save_bmp(build_vfd_pb_strip(pal, lit=False), t_dir / "pb-bg.bmp")
+        save_bmp(build_vfd_playmode_strip(VFD_PANEL, pal), t_dir / "playmode.bmp")
+        save_bmp(build_vfd_playmode_strip(VFD_TOPBAR, pal), t_dir / "playmode-sbs.bmp")
+        save_bmp(build_vfd_battery_strip(pal), t_dir / "battery.bmp")
+        save_bmp(build_vfd_led_strip([("SHF", False), ("SHF", True)], 36, pal), t_dir / "led-shf.bmp")
+        save_bmp(build_vfd_led_strip([("RPT", False), ("RPT", True), ("RPT1", True), ("RPTS", True), ("RPTA", True)], 36, pal), t_dir / "led-rpt.bmp")
+        save_bmp(build_vfd_led_strip([("HOLD", False), ("HOLD", True)], 42, pal), t_dir / "led-hold.bmp")
+
+        cfg_path = OUT_ROOT / "themes" / f"sarau-vfd-{tint_name}.cfg"
+        cfg_path.write_text(render_vfd_cfg(tint_name, pal), encoding="utf-8")
+        (OUT_ROOT / "wps" / f"sarau-vfd-{tint_name}.wps").write_text(render_vfd_wps(tint_name, pal), encoding="utf-8")
+        (OUT_ROOT / "wps" / f"sarau-vfd-{tint_name}.sbs").write_text(render_vfd_sbs(tint_name, pal), encoding="utf-8")
+        print(f"  sarau-vfd-{tint_name} ({hex_rgb(pal['vfd'])}) OK")
+
     # 3. Render visual preview PNGs if requested
     if args.preview_dir is not None:
         render_previews(args.preview_dir, "brass", TINTS["brass"])
+        render_vfd_previews(args.preview_dir)
         print(f"Previews saved to {args.preview_dir}")
 
 

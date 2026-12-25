@@ -22,7 +22,18 @@ use zip::ZipWriter;
 
 const MAX_EMBEDDED_ART_BYTES: usize = 150 * 1024;
 const MAX_COVER_FILE_BYTES: u64 = 150 * 1024;
-const VALID_TINTS: &[&str] = &["brass", "emerald", "terracotta", "indigo", "berry"];
+const VALID_TINTS: &[&str] = &[
+    "brass",
+    "emerald",
+    "terracotta",
+    "indigo",
+    "berry",
+    "vfd-brass",
+    "vfd-emerald",
+    "vfd-terracotta",
+    "vfd-indigo",
+    "vfd-berry",
+];
 const AUDIO_EXTS: &[&str] = &["flac", "mp3", "m4a", "alac", "ogg", "opus", "wav", "aiff"];
 const COVER_NAMES: &[&str] = &[
     "cover.jpg",
@@ -50,6 +61,10 @@ const THEME_FONTS: &[(&str, &[u8])] = &[
     (
         "fonts/sarau-17b.fnt",
         include_bytes!("../rockbox-theme/fonts/sarau-17b.fnt"),
+    ),
+    (
+        "fonts/sarau-22b.fnt",
+        include_bytes!("../rockbox-theme/fonts/sarau-22b.fnt"),
     ),
 ];
 
@@ -135,6 +150,100 @@ macro_rules! tint_files {
     };
 }
 
+macro_rules! vfd_tint_files {
+    ($tint:literal) => {
+        &[
+            (
+                concat!("themes/sarau-vfd-", $tint, ".cfg"),
+                include_bytes!(concat!("../rockbox-theme/themes/sarau-vfd-", $tint, ".cfg"))
+                    as &[u8],
+            ),
+            (
+                concat!("wps/sarau-vfd-", $tint, ".wps"),
+                include_bytes!(concat!("../rockbox-theme/wps/sarau-vfd-", $tint, ".wps")) as &[u8],
+            ),
+            (
+                concat!("wps/sarau-vfd-", $tint, ".sbs"),
+                include_bytes!(concat!("../rockbox-theme/wps/sarau-vfd-", $tint, ".sbs")) as &[u8],
+            ),
+            (
+                concat!("wps/sarau-vfd-", $tint, "/backdrop-wps.bmp"),
+                include_bytes!(concat!(
+                    "../rockbox-theme/wps/sarau-vfd-",
+                    $tint,
+                    "/backdrop-wps.bmp"
+                )) as &[u8],
+            ),
+            (
+                concat!("wps/sarau-vfd-", $tint, "/backdrop-sbs.bmp"),
+                include_bytes!(concat!(
+                    "../rockbox-theme/wps/sarau-vfd-",
+                    $tint,
+                    "/backdrop-sbs.bmp"
+                )) as &[u8],
+            ),
+            (
+                concat!("wps/sarau-vfd-", $tint, "/pb.bmp"),
+                include_bytes!(concat!("../rockbox-theme/wps/sarau-vfd-", $tint, "/pb.bmp"))
+                    as &[u8],
+            ),
+            (
+                concat!("wps/sarau-vfd-", $tint, "/pb-bg.bmp"),
+                include_bytes!(concat!("../rockbox-theme/wps/sarau-vfd-", $tint, "/pb-bg.bmp"))
+                    as &[u8],
+            ),
+            (
+                concat!("wps/sarau-vfd-", $tint, "/playmode.bmp"),
+                include_bytes!(concat!(
+                    "../rockbox-theme/wps/sarau-vfd-",
+                    $tint,
+                    "/playmode.bmp"
+                )) as &[u8],
+            ),
+            (
+                concat!("wps/sarau-vfd-", $tint, "/playmode-sbs.bmp"),
+                include_bytes!(concat!(
+                    "../rockbox-theme/wps/sarau-vfd-",
+                    $tint,
+                    "/playmode-sbs.bmp"
+                )) as &[u8],
+            ),
+            (
+                concat!("wps/sarau-vfd-", $tint, "/battery.bmp"),
+                include_bytes!(concat!(
+                    "../rockbox-theme/wps/sarau-vfd-",
+                    $tint,
+                    "/battery.bmp"
+                )) as &[u8],
+            ),
+            (
+                concat!("wps/sarau-vfd-", $tint, "/led-shf.bmp"),
+                include_bytes!(concat!(
+                    "../rockbox-theme/wps/sarau-vfd-",
+                    $tint,
+                    "/led-shf.bmp"
+                )) as &[u8],
+            ),
+            (
+                concat!("wps/sarau-vfd-", $tint, "/led-rpt.bmp"),
+                include_bytes!(concat!(
+                    "../rockbox-theme/wps/sarau-vfd-",
+                    $tint,
+                    "/led-rpt.bmp"
+                )) as &[u8],
+            ),
+            (
+                concat!("wps/sarau-vfd-", $tint, "/led-hold.bmp"),
+                include_bytes!(concat!(
+                    "../rockbox-theme/wps/sarau-vfd-",
+                    $tint,
+                    "/led-hold.bmp"
+                )) as &[u8],
+            ),
+        ]
+    };
+}
+
 fn theme_files_for_tint(tint: &str) -> Result<Vec<(&'static str, &'static [u8])>, String> {
     let files: &[(&'static str, &'static [u8])] = match tint {
         "brass" => tint_files!("brass"),
@@ -142,6 +251,11 @@ fn theme_files_for_tint(tint: &str) -> Result<Vec<(&'static str, &'static [u8])>
         "terracotta" => tint_files!("terracotta"),
         "indigo" => tint_files!("indigo"),
         "berry" => tint_files!("berry"),
+        "vfd-brass" => vfd_tint_files!("brass"),
+        "vfd-emerald" => vfd_tint_files!("emerald"),
+        "vfd-terracotta" => vfd_tint_files!("terracotta"),
+        "vfd-indigo" => vfd_tint_files!("indigo"),
+        "vfd-berry" => vfd_tint_files!("berry"),
         other => return Err(format!("Tint Rockbox inválido: {other}")),
     };
     let mut out = Vec::with_capacity(THEME_FONTS.len() + files.len());
@@ -438,10 +552,20 @@ fn inspect_device_at(root: &Path, is_custom_path: bool) -> Option<RockboxDevice>
     let used_bytes = total_bytes.saturating_sub(free_bytes);
 
     let active_wps = cfg.get("wps").cloned();
-    let installed_sarau_tint = VALID_TINTS
-        .iter()
-        .find(|t| rb_dir.join(format!("themes/sarau-{t}.cfg")).is_file())
-        .map(|s| (*s).to_owned());
+    let installed_sarau_tint = active_wps
+        .as_deref()
+        .and_then(|w| {
+            VALID_TINTS
+                .iter()
+                .find(|t| w.contains(&format!("sarau-{t}.wps")))
+                .map(|s| (*s).to_owned())
+        })
+        .or_else(|| {
+            VALID_TINTS
+                .iter()
+                .find(|t| rb_dir.join(format!("themes/sarau-{t}.cfg")).is_file())
+                .map(|s| (*s).to_owned())
+        });
 
     let audioscrobbler_enabled = cfg
         .get("audioscrobbler")
@@ -797,39 +921,50 @@ fn activate_sarau_theme_in_config(rb_dir: &Path, tint: &str) -> Result<Option<St
     let wps_val = format!("/.rockbox/wps/sarau-{tint}.wps");
     let sbs_val = format!("/.rockbox/wps/sarau-{tint}.sbs");
     let fg_val = "f0ece4";
-    let bg_val = "181512";
-    let sel_bg = "2c2722";
-    let sel_txt = match tint {
-        "emerald" => "4cb882",
-        "terracotta" => "d96f4b",
-        "indigo" => "6c8ee8",
-        "berry" => "c86bb6",
-        _ => "d4a147",
+    let (bg_val, sel_bg, sel_txt) = match tint {
+        "emerald" => ("181512", "2c2722", "4cb882"),
+        "terracotta" => ("181512", "2c2722", "d96f4b"),
+        "indigo" => ("181512", "2c2722", "6c8ee8"),
+        "berry" => ("181512", "2c2722", "c86bb6"),
+        "vfd-brass" => ("0e1012", "2c2210", "ffd882"),
+        "vfd-emerald" => ("0e1012", "0f2c20", "a6ffd8"),
+        "vfd-terracotta" => ("0e1012", "2e1810", "ffb898"),
+        "vfd-indigo" => ("0e1012", "121e34", "bcd4ff"),
+        "vfd-berry" => ("0e1012", "2a1426", "f4bceb"),
+        _ => ("181512", "2c2722", "d4a147"),
     };
-    patch_rockbox_config(
-        &rb_dir.join("config.cfg"),
-        &[
-            ("wps", &wps_val),
-            ("sbs", &sbs_val),
-            ("font", "/.rockbox/fonts/sarau-13.fnt"),
-            ("foreground color", fg_val),
-            ("background color", bg_val),
-            ("selector type", "bar (color)"),
-            ("line selector start color", sel_bg),
-            ("line selector end color", sel_bg),
-            ("line selector text color", sel_txt),
-            ("show icons", "off"),
-            ("statusbar", "off"),
-            ("scrollbar", "right"),
-            ("scrollbar width", "4"),
-            ("dithering enabled", "on"),
-            ("fms", "-"),
-            ("iconset", "-"),
-            ("viewers iconset", "-"),
-            ("backdrop", "-"),
-            ("ui viewport", "-"),
-        ],
-    )
+    let mut keys: Vec<(&str, &str)> = vec![
+        ("wps", &wps_val),
+        ("sbs", &sbs_val),
+        ("font", "/.rockbox/fonts/sarau-13.fnt"),
+        ("foreground color", fg_val),
+        ("background color", bg_val),
+        ("selector type", "bar (color)"),
+        ("line selector start color", sel_bg),
+        ("line selector end color", sel_bg),
+        ("line selector text color", sel_txt),
+        ("show icons", "off"),
+        ("statusbar", "off"),
+        ("scrollbar", "right"),
+        ("scrollbar width", "4"),
+        ("dithering enabled", "on"),
+        ("fms", "-"),
+        ("iconset", "-"),
+        ("viewers iconset", "-"),
+        ("backdrop", "-"),
+        ("ui viewport", "-"),
+    ];
+    if tint.starts_with("vfd-") {
+        keys.extend_from_slice(&[
+            ("peak meter dbfs", "on"),
+            ("peak meter release", "8"),
+            ("peak meter hold", "500ms"),
+            ("peak meter clip hold", "16"),
+            ("peak meter min", "60"),
+            ("peak meter max", "0"),
+        ]);
+    }
+    patch_rockbox_config(&rb_dir.join("config.cfg"), &keys)
 }
 
 fn install_theme_into_root(root: &Path, tint: &str, activate_now: bool) -> Result<ThemeInstallResult, String> {
@@ -1153,7 +1288,7 @@ pub async fn ipod_export_theme_zip(
                 .unwrap_or_else(|_| std::env::temp_dir()),
         };
         fs::create_dir_all(&out_dir).map_err(|e| format!("Falha ao criar destino: {e}"))?;
-        let zip_path = out_dir.join(format!("sarau-rockbox-{tint}.zip"));
+        let zip_path = out_dir.join(format!("sarau-{tint}.zip"));
         let file = fs::File::create(&zip_path)
             .map_err(|e| format!("Falha ao criar {}: {e}", zip_path.display()))?;
         let mut zip = ZipWriter::new(file);
@@ -1905,6 +2040,24 @@ Incubus\tMorning View\tWish You Were Here\t3\t212\tL\t1700001000\n";
         assert!(patched.contains("ui viewport: -"));
         assert!(patched.contains("iconset: -"));
         assert!(patched.contains("viewers iconset: -"));
+
+        let vfd = install_theme_into_root(tmp.path(), "vfd-brass", true).unwrap();
+        assert_eq!(vfd.tint, "vfd-brass");
+        assert!(rb.join("fonts/sarau-22b.fnt").is_file());
+        assert!(rb.join("themes/sarau-vfd-brass.cfg").is_file());
+        assert!(rb.join("wps/sarau-vfd-brass.wps").is_file());
+        assert!(rb.join("wps/sarau-vfd-brass.sbs").is_file());
+        assert!(rb.join("wps/sarau-vfd-brass/led-shf.bmp").is_file());
+        let vfd_cfg = fs::read_to_string(rb.join("config.cfg")).unwrap();
+        assert!(vfd_cfg.contains("wps: /.rockbox/wps/sarau-vfd-brass.wps"));
+        assert!(vfd_cfg.contains("peak meter dbfs: on"));
+        assert!(vfd_cfg.contains("background color: 0e1012"));
+
+        let all = install_all_themes_into_root(tmp.path(), "vfd-emerald", true).unwrap();
+        assert_eq!(all.tint, "vfd-emerald");
+        for t in VALID_TINTS {
+            assert!(rb.join(format!("themes/sarau-{t}.cfg")).is_file());
+        }
     }
 
     #[test]
