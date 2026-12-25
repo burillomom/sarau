@@ -18,6 +18,7 @@ import {
   Search,
   Sparkles,
   Tags,
+  Trash2,
   Upload,
   Wrench,
   X,
@@ -26,6 +27,7 @@ import type {
   ArtworkOptimizeResult,
   ImportScrobblesResponse,
   IpodAlbumInspection,
+  IpodJunkReport,
   IpodResolveResponse,
   IpodSyncPlan,
   IpodSyncProgress,
@@ -44,15 +46,18 @@ import { isTauriEnvironment } from "../lib/config";
 import {
   ipodArchiveScrobbles,
   ipodCancelSync,
+  ipodCleanJunk,
   ipodConfigureRockbox,
   ipodEjectDevice,
   ipodExecuteSync,
   ipodExportThemeZip,
   ipodInspectAlbums,
+  ipodInstallAllThemes,
   ipodInstallTheme,
   ipodOptimizeArtwork,
   ipodPlanSync,
   ipodReadScrobbles,
+  ipodScanJunk,
   tauriListen,
 } from "../lib/tauriBridge";
 import { useSarauStore } from "../store/useSarauStore";
@@ -82,6 +87,7 @@ export function IpodView() {
   const toggleIpodAlbum = useSarauStore((s) => s.toggleIpodAlbum);
   const toggleIpodArtist = useSarauStore((s) => s.toggleIpodArtist);
   const toggleIpodGenre = useSarauStore((s) => s.toggleIpodGenre);
+  const toggleExcludeIpodArtist = useSarauStore((s) => s.toggleExcludeIpodArtist);
 
   const isTauri = isTauriEnvironment();
   const [tab, setTab] = useState<TabId>("sync");
@@ -115,6 +121,8 @@ export function IpodView() {
   const [inspectBusy, setInspectBusy] = useState(false);
   const [optimizeBusy, setOptimizeBusy] = useState(false);
   const [optimizeReport, setOptimizeReport] = useState<ArtworkOptimizeResult | null>(null);
+  const [junkReport, setJunkReport] = useState<IpodJunkReport | null>(null);
+  const [junkBusy, setJunkBusy] = useState(false);
 
   const activeDevice = useMemo(() => {
     if (ipodDevices.length === 0) return null;
@@ -285,6 +293,62 @@ export function IpodView() {
       setNotice({ kind: "err", text: err instanceof Error ? err.message : "Erro ao instalar." });
     } finally {
       setThemeBusy(false);
+    }
+  };
+
+  const handleInstallAllThemes = async () => {
+    if (!activeDevice) {
+      setNotice({ kind: "err", text: "Conecte o iPod (ou aponte uma pasta .rockbox)." });
+      return;
+    }
+    setThemeBusy(true);
+    setNotice(null);
+    try {
+      const res = await ipodInstallAllThemes(
+        activeDevice.mount_path,
+        ipodSelection.rockbox_tint,
+        activateTheme,
+      );
+      setNotice({
+        kind: "ok",
+        text: `Todos os 5 tints Sarau instalados (${res.files_written} arquivos)${res.activated ? ` e ${ROCKBOX_TINT_META[res.tint as RockboxTint]?.label ?? res.tint} ativado!` : "."}`,
+      });
+      void refreshIpodDevices();
+    } catch (err) {
+      setNotice({ kind: "err", text: err instanceof Error ? err.message : "Erro ao instalar." });
+    } finally {
+      setThemeBusy(false);
+    }
+  };
+
+  const handleScanJunk = async () => {
+    if (!activeDevice) return;
+    setJunkBusy(true);
+    try {
+      setJunkReport(await ipodScanJunk(activeDevice.mount_path));
+    } catch (err) {
+      setNotice({ kind: "err", text: err instanceof Error ? err.message : "Erro ao escanear lixo." });
+    } finally {
+      setJunkBusy(false);
+    }
+  };
+
+  const handleCleanJunk = async () => {
+    if (!activeDevice) return;
+    setJunkBusy(true);
+    setNotice(null);
+    try {
+      const rep = await ipodCleanJunk(activeDevice.mount_path);
+      setJunkReport({ fsck_count: 0, fsck_bytes: 0, trash_bytes: 0, stray_lrc_count: 0, total_bytes: 0 });
+      setNotice({
+        kind: "ok",
+        text: `Limpeza concluída: ${fmtBytes(rep.total_bytes)} liberados (${rep.fsck_count} FSCK, ${rep.stray_lrc_count} .lrc).`,
+      });
+      void refreshIpodDevices();
+    } catch (err) {
+      setNotice({ kind: "err", text: err instanceof Error ? err.message : "Erro ao limpar." });
+    } finally {
+      setJunkBusy(false);
     }
   };
 
@@ -595,6 +659,73 @@ export function IpodView() {
       {tab === "sync" && (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
           <div className="flex flex-col gap-5">
+            {/* Top N Artists Auto-Discography */}
+            <div className="rounded-[10px] border border-border-subtle bg-surface p-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-sm font-semibold text-ink">
+                    Top Artistas automáticos (discografia completa)
+                  </h2>
+                  <p className="text-xs text-ink-muted">
+                    Inclui sempre os álbuns dos artistas que você mais ouve no Sarau.
+                  </p>
+                </div>
+                <div className="inline-flex rounded-[6px] border border-border bg-bg p-0.5 text-xs font-medium">
+                  {[0, 5, 10, 15, 20].map((n) => {
+                    const active = ipodSelection.top_artists_count === n;
+                    return (
+                      <button
+                        key={n}
+                        type="button"
+                        onClick={() =>
+                          void updateIpodSelection({ ...ipodSelection, top_artists_count: n })
+                        }
+                        className={`btn-press rounded-[4px] px-2.5 py-1 tabular-nums ${
+                          active
+                            ? "bg-accent text-accent-ink font-semibold"
+                            : "text-ink-muted hover:text-ink"
+                        }`}
+                      >
+                        {n === 0 ? "Off" : `Top ${n}`}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {resolved?.top_artists && resolved.top_artists.length > 0 && (
+                <div className="mt-3 flex flex-wrap gap-1.5">
+                  {resolved.top_artists.map((a) => (
+                    <button
+                      key={a.id}
+                      type="button"
+                      onClick={() => void toggleExcludeIpodArtist(a.id)}
+                      title="Clique para excluir dos Top Artistas"
+                      className="btn-press inline-flex items-center gap-1.5 rounded-[4px] border border-border-subtle bg-bg/70 px-2.5 py-1 text-xs text-ink hover:border-danger/45"
+                    >
+                      <span className="font-medium">{a.name}</span>
+                      <span className="text-[10px] text-ink-subtle tabular-nums">
+                        {a.album_count} á.
+                      </span>
+                      <X className="h-3 w-3 text-ink-subtle" />
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {ipodSelection.excluded_artist_ids.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    void updateIpodSelection({ ...ipodSelection, excluded_artist_ids: [] })
+                  }
+                  className="btn-press mt-2 text-xs text-accent-strong hover:underline"
+                >
+                  Restaurar {ipodSelection.excluded_artist_ids.length} artista(s) ocultado(s)
+                </button>
+              )}
+            </div>
+
             {/* Selection summary */}
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               {[
@@ -831,6 +962,26 @@ export function IpodView() {
 
             <label className="flex cursor-pointer items-start justify-between gap-3 text-xs">
               <span>
+                <span className="block font-medium text-ink">Playlists automáticas (.m3u8)</span>
+                <span className="text-ink-subtle">
+                  Mais Ouvidas, Favoritas e Mix Top Artistas — espaço zero extra.
+                </span>
+              </span>
+              <input
+                type="checkbox"
+                checked={ipodSelection.auto_playlists}
+                onChange={(e) =>
+                  void updateIpodSelection({
+                    ...ipodSelection,
+                    auto_playlists: e.target.checked,
+                  })
+                }
+                className="mt-0.5 accent-[var(--color-accent)]"
+              />
+            </label>
+
+            <label className="flex cursor-pointer items-start justify-between gap-3 text-xs">
+              <span>
                 <span className="block font-medium text-ink">Otimizar capas embutidas (&gt;150 KB)</span>
                 <span className="text-ink-subtle">
                   Remove capas gigantes da cópia do iPod e salva cover.jpg Baseline.
@@ -963,7 +1114,13 @@ export function IpodView() {
               ) : (
                 <button
                   type="button"
-                  disabled={!activeDevice || !isTauri || (selectionTotalCount === 0 && !ipodSelection.smart_fill_enabled)}
+                  disabled={
+                    !activeDevice ||
+                    !isTauri ||
+                    (selectionTotalCount === 0 &&
+                      ipodSelection.top_artists_count === 0 &&
+                      !ipodSelection.smart_fill_enabled)
+                  }
                   onClick={() => void handleExecuteSync()}
                   className="btn-press inline-flex items-center justify-center gap-2 rounded-[6px] bg-accent px-4 py-2.5 text-xs font-semibold text-accent-ink hover:bg-accent-strong disabled:opacity-50"
                 >
@@ -1050,6 +1207,15 @@ export function IpodView() {
                     <Palette className="h-3.5 w-3.5" />
                   )}
                   <span>Instalar tema no iPod</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={!activeDevice || !isTauri || themeBusy}
+                  onClick={() => void handleInstallAllThemes()}
+                  className="btn-press inline-flex items-center gap-2 rounded-[6px] border border-accent-border bg-accent-soft px-4 py-2.5 text-xs font-semibold text-accent-strong hover:bg-surface-hover disabled:opacity-50"
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  <span>Instalar todos os 5 tints</span>
                 </button>
                 <button
                   type="button"
@@ -1228,6 +1394,38 @@ export function IpodView() {
       {/* TAB 4: INSPECTOR & ARTWORK */}
       {tab === "artwork" && (
         <div className="flex flex-col gap-5">
+          {/* Disk Health & Junk Cleaner */}
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-border-subtle bg-surface p-4">
+            <div>
+              <h2 className="text-sm font-semibold text-ink">Limpeza &amp; Saúde do Disco</h2>
+              <p className="text-xs text-ink-muted tabular-nums">
+                {junkReport
+                  ? `${junkReport.fsck_count} FSCK*.REC (${fmtBytes(junkReport.fsck_bytes)}) · Lixeira ${fmtBytes(junkReport.trash_bytes)} · ${junkReport.stray_lrc_count} .lrc sobrando`
+                  : "Remove arquivos recuperados FSCK*.REC, lixeira (.Trash-*) e letras (.lrc) antigas."}
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={!activeDevice || !isTauri || junkBusy}
+                onClick={() => void handleScanJunk()}
+                className="btn-press inline-flex items-center gap-2 rounded-[6px] border border-border bg-surface-elevated px-3.5 py-2 text-xs font-semibold text-ink hover:bg-surface-hover disabled:opacity-50"
+              >
+                <Search className="h-3.5 w-3.5 text-accent" />
+                <span>Analisar lixo</span>
+              </button>
+              <button
+                type="button"
+                disabled={!activeDevice || !isTauri || junkBusy || (junkReport !== null && junkReport.total_bytes === 0 && junkReport.stray_lrc_count === 0)}
+                onClick={() => void handleCleanJunk()}
+                className="btn-press inline-flex items-center gap-2 rounded-[6px] border border-danger/35 bg-danger-soft px-3.5 py-2 text-xs font-semibold text-danger hover:opacity-90 disabled:opacity-50"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>Limpar lixo</span>
+              </button>
+            </div>
+          </div>
+
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-border-subtle bg-surface p-4">
             <div>
               <h2 className="text-sm font-semibold text-ink">

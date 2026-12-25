@@ -285,6 +285,15 @@ pub struct IpodSyncProgress {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct IpodJunkReport {
+    pub fsck_count: usize,
+    pub fsck_bytes: u64,
+    pub trash_bytes: u64,
+    pub stray_lrc_count: usize,
+    pub total_bytes: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct IpodSyncReport {
     pub copied_tracks: usize,
     pub skipped_tracks: usize,
@@ -782,6 +791,45 @@ pub async fn ipod_eject_device(mount_path: String) -> Result<(), String> {
     .map_err(|e| e.to_string())?
 }
 
+fn activate_sarau_theme_in_config(rb_dir: &Path, tint: &str) -> Result<Option<String>, String> {
+    let wps_val = format!("/.rockbox/wps/sarau-{tint}.wps");
+    let sbs_val = format!("/.rockbox/wps/sarau-{tint}.sbs");
+    let fg_val = "f0ece4";
+    let bg_val = "181512";
+    let sel_bg = "2c2722";
+    let sel_txt = match tint {
+        "emerald" => "4cb882",
+        "terracotta" => "d96f4b",
+        "indigo" => "6c8ee8",
+        "berry" => "c86bb6",
+        _ => "d4a147",
+    };
+    patch_rockbox_config(
+        &rb_dir.join("config.cfg"),
+        &[
+            ("wps", &wps_val),
+            ("sbs", &sbs_val),
+            ("font", "/.rockbox/fonts/sarau-13.fnt"),
+            ("foreground color", fg_val),
+            ("background color", bg_val),
+            ("selector type", "bar (color)"),
+            ("line selector start color", sel_bg),
+            ("line selector end color", sel_bg),
+            ("line selector text color", sel_txt),
+            ("show icons", "off"),
+            ("statusbar", "off"),
+            ("scrollbar", "right"),
+            ("scrollbar width", "4"),
+            ("dithering enabled", "on"),
+            ("fms", "-"),
+            ("iconset", "-"),
+            ("viewers iconset", "-"),
+            ("backdrop", "-"),
+            ("ui viewport", "-"),
+        ],
+    )
+}
+
 fn install_theme_into_root(root: &Path, tint: &str, activate_now: bool) -> Result<ThemeInstallResult, String> {
     let files = theme_files_for_tint(tint)?;
     let rb_dir = root.join(".rockbox");
@@ -797,40 +845,11 @@ fn install_theme_into_root(root: &Path, tint: &str, activate_now: bool) -> Resul
             .map_err(|e| format!("Falha ao gravar {}: {e}", target.display()))?;
     }
 
-    let mut config_backup = None;
-    if activate_now {
-        let wps_val = format!("/.rockbox/wps/sarau-{tint}.wps");
-        let sbs_val = format!("/.rockbox/wps/sarau-{tint}.sbs");
-        let fg_val = "f0ece4";
-        let bg_val = "181512";
-        let sel_bg = "2c2722";
-        let sel_txt = match tint {
-            "emerald" => "4cb882",
-            "terracotta" => "d96f4b",
-            "indigo" => "6c8ee8",
-            "berry" => "c86bb6",
-            _ => "d4a147",
-        };
-        config_backup = patch_rockbox_config(
-            &rb_dir.join("config.cfg"),
-            &[
-                ("wps", &wps_val),
-                ("sbs", &sbs_val),
-                ("font", "/.rockbox/fonts/sarau-13.fnt"),
-                ("foreground color", fg_val),
-                ("background color", bg_val),
-                ("selector type", "bar (color)"),
-                ("line selector start color", sel_bg),
-                ("line selector end color", sel_bg),
-                ("line selector text color", sel_txt),
-                ("show icons", "off"),
-                ("statusbar", "off"),
-                ("scrollbar", "right"),
-                ("scrollbar width", "4"),
-                ("backdrop", "-"),
-            ],
-        )?;
-    }
+    let config_backup = if activate_now {
+        activate_sarau_theme_in_config(&rb_dir, tint)?
+    } else {
+        None
+    };
 
     Ok(ThemeInstallResult {
         tint: tint.to_owned(),
@@ -838,6 +857,256 @@ fn install_theme_into_root(root: &Path, tint: &str, activate_now: bool) -> Resul
         activated: activate_now,
         config_backup,
     })
+}
+
+fn install_all_themes_into_root(
+    root: &Path,
+    active_tint: &str,
+    activate_now: bool,
+) -> Result<ThemeInstallResult, String> {
+    if !VALID_TINTS.contains(&active_tint) {
+        return Err(format!("Tint Rockbox inválido: {active_tint}"));
+    }
+    let mut total_files = 0usize;
+    for t in VALID_TINTS {
+        let res = install_theme_into_root(root, t, false)?;
+        total_files += res.files_written;
+    }
+    let config_backup = if activate_now {
+        activate_sarau_theme_in_config(&root.join(".rockbox"), active_tint)?
+    } else {
+        None
+    };
+    Ok(ThemeInstallResult {
+        tint: active_tint.to_owned(),
+        files_written: total_files,
+        activated: activate_now,
+        config_backup,
+    })
+}
+
+#[tauri::command]
+pub async fn ipod_install_all_themes(
+    mount_path: String,
+    active_tint: String,
+    activate_now: bool,
+) -> Result<ThemeInstallResult, String> {
+    tokio::task::spawn_blocking(move || {
+        let root = validate_rockbox_root(&mount_path)?;
+        install_all_themes_into_root(&root, &active_tint, activate_now)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+fn normalize_fat_name(raw: &str) -> String {
+    raw.chars()
+        .map(|c| match c {
+            '’' | '‘' | '\'' | '"' | '_' | '-' | ':' | '?' | '*' | '/' | '\\' | '…' | '.' => ' ',
+            other => other.to_ascii_lowercase(),
+        })
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn leading_track_prefix(filename: &str) -> Option<String> {
+    let digits: String = filename.chars().take_while(|c| c.is_ascii_digit()).collect();
+    if digits.is_empty() || digits.len() > 3 {
+        return None;
+    }
+    digits.parse::<u32>().ok().map(|n| format!("{n:02}"))
+}
+
+fn find_existing_track_match(root: &Path, planned: &IpodPlannedTrack) -> Option<String> {
+    let rel = validate_safe_rel_path(&planned.rel_path).ok()?;
+    let exact = root.join(&rel);
+    if exact.is_file() && fs::metadata(&exact).map(|m| m.len() > 0).unwrap_or(false) {
+        return Some(rel.to_string_lossy().replace('\\', "/"));
+    }
+
+    // Fallback: case/punctuation-insensitive match inside Music/<Artist>/<Album>/
+    let music_root = root.join("Music");
+    if !music_root.is_dir() {
+        return None;
+    }
+    let want_artist = normalize_fat_name(&planned.artist);
+    let want_album = normalize_fat_name(&planned.album);
+    let want_title = normalize_fat_name(&planned.title);
+    let want_num = planned.track_number.filter(|&n| n > 0).map(|n| format!("{n:02}"));
+
+    let artist_dir = fs::read_dir(&music_root).ok()?.flatten().find_map(|e| {
+        let p = e.path();
+        if !p.is_dir() {
+            return None;
+        }
+        let n = normalize_fat_name(&e.file_name().to_string_lossy());
+        (n == want_artist || (!want_artist.is_empty() && n.contains(&want_artist))).then_some(p)
+    })?;
+
+    let album_dir = fs::read_dir(&artist_dir).ok()?.flatten().find_map(|e| {
+        let p = e.path();
+        if !p.is_dir() {
+            return None;
+        }
+        let name = e.file_name().to_string_lossy().into_owned();
+        let norm = normalize_fat_name(&name);
+        if norm == want_album
+            || (!want_album.is_empty() && norm.ends_with(&want_album))
+            || (!want_album.is_empty() && norm.contains(&want_album))
+        {
+            Some(p)
+        } else {
+            None
+        }
+    })?;
+
+    for entry in fs::read_dir(&album_dir).ok()?.flatten() {
+        let p = entry.path();
+        if !p.is_file() || !is_audio_file(&p) {
+            continue;
+        }
+        if fs::metadata(&p).map(|m| m.len() == 0).unwrap_or(true) {
+            continue;
+        }
+        let fname = entry.file_name().to_string_lossy().into_owned();
+        let stem = p
+            .file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let norm_stem = normalize_fat_name(&stem);
+        let file_num = leading_track_prefix(&fname);
+        let title_ok = !want_title.is_empty() && norm_stem.contains(&want_title);
+        let num_ok = want_num.is_some() && file_num == want_num;
+        if title_ok || (num_ok && (want_title.is_empty() || norm_stem.starts_with(&want_num.clone().unwrap_or_default()))) {
+            if title_ok || (num_ok && stem.split_once(" - ").is_some_and(|(_, t)| normalize_fat_name(t).starts_with(want_title.split_whitespace().next().unwrap_or("")))) {
+                return p
+                    .strip_prefix(root)
+                    .ok()
+                    .map(|r| r.to_string_lossy().replace('\\', "/"));
+            }
+        }
+    }
+    None
+}
+
+fn dir_size_recursive(dir: &Path) -> u64 {
+    let Ok(rd) = fs::read_dir(dir) else {
+        return 0;
+    };
+    let mut sum = 0u64;
+    for entry in rd.flatten() {
+        let p = entry.path();
+        if p.is_dir() {
+            sum = sum.saturating_add(dir_size_recursive(&p));
+        } else if p.is_file() {
+            sum = sum.saturating_add(fs::metadata(&p).map(|m| m.len()).unwrap_or(0));
+        }
+    }
+    sum
+}
+
+fn collect_stray_lrc(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(rd) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in rd.flatten() {
+        let p = entry.path();
+        if p.is_dir() {
+            collect_stray_lrc(&p, out);
+        } else if p
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("lrc"))
+        {
+            out.push(p);
+        }
+    }
+}
+
+fn scan_junk_at(root: &Path) -> IpodJunkReport {
+    let mut fsck_count = 0usize;
+    let mut fsck_bytes = 0u64;
+    let mut trash_bytes = 0u64;
+    if let Ok(rd) = fs::read_dir(root) {
+        for entry in rd.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let upper = name.to_ascii_uppercase();
+            let p = entry.path();
+            if p.is_file() && upper.starts_with("FSCK") && upper.ends_with(".REC") {
+                fsck_count += 1;
+                fsck_bytes =
+                    fsck_bytes.saturating_add(fs::metadata(&p).map(|m| m.len()).unwrap_or(0));
+            } else if p.is_dir() && name.starts_with(".Trash-") {
+                trash_bytes = trash_bytes.saturating_add(dir_size_recursive(&p));
+            }
+        }
+    }
+    let mut lrcs = Vec::new();
+    let music_dir = root.join("Music");
+    if music_dir.is_dir() {
+        collect_stray_lrc(&music_dir, &mut lrcs);
+    }
+    let lrc_bytes: u64 = lrcs
+        .iter()
+        .map(|p| fs::metadata(p).map(|m| m.len()).unwrap_or(0))
+        .sum();
+    let total_bytes = fsck_bytes
+        .saturating_add(trash_bytes)
+        .saturating_add(lrc_bytes);
+    IpodJunkReport {
+        fsck_count,
+        fsck_bytes,
+        trash_bytes,
+        stray_lrc_count: lrcs.len(),
+        total_bytes,
+    }
+}
+
+fn clean_junk_at(root: &Path) -> IpodJunkReport {
+    let report = scan_junk_at(root);
+    if let Ok(rd) = fs::read_dir(root) {
+        for entry in rd.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let upper = name.to_ascii_uppercase();
+            let p = entry.path();
+            if p.is_file() && upper.starts_with("FSCK") && upper.ends_with(".REC") {
+                let _ = fs::remove_file(&p);
+            } else if p.is_dir() && name.starts_with(".Trash-") {
+                let _ = fs::remove_dir_all(&p);
+            }
+        }
+    }
+    let mut lrcs = Vec::new();
+    let music_dir = root.join("Music");
+    if music_dir.is_dir() {
+        collect_stray_lrc(&music_dir, &mut lrcs);
+    }
+    for lrc in lrcs {
+        let _ = fs::remove_file(lrc);
+    }
+    report
+}
+
+#[tauri::command]
+pub async fn ipod_scan_junk(mount_path: String) -> Result<IpodJunkReport, String> {
+    tokio::task::spawn_blocking(move || {
+        let root = validate_rockbox_root(&mount_path)?;
+        Ok(scan_junk_at(&root))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn ipod_clean_junk(mount_path: String) -> Result<IpodJunkReport, String> {
+    tokio::task::spawn_blocking(move || {
+        let root = validate_rockbox_root(&mount_path)?;
+        Ok(clean_junk_at(&root))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -1233,13 +1502,13 @@ fn compute_sync_plan(
     let mut transfer_bytes = 0u64;
 
     for t in tracks {
-        let rel = validate_safe_rel_path(&t.rel_path)?;
-        let norm_rel = rel.to_string_lossy().replace('\\', "/");
-        expected_rels.insert(norm_rel);
-        let target = root.join(&rel);
-        if target.is_file() && fs::metadata(&target).map(|m| m.len() > 0).unwrap_or(false) {
+        if let Some(existing_rel) = find_existing_track_match(root, t) {
+            expected_rels.insert(existing_rel);
             up_to_date_count += 1;
         } else {
+            let rel = validate_safe_rel_path(&t.rel_path)?;
+            let norm_rel = rel.to_string_lossy().replace('\\', "/");
+            expected_rels.insert(norm_rel);
             to_copy_count += 1;
             transfer_bytes = transfer_bytes.saturating_add(t.estimated_bytes);
         }
@@ -1329,6 +1598,7 @@ pub async fn ipod_execute_sync(
     let mut cancelled = false;
     let mut errors = Vec::new();
     let mut seen_album_covers: HashSet<String> = HashSet::new();
+    let mut path_remap: HashMap<String, String> = HashMap::new();
     let total_tracks = tracks.len();
 
     for (idx, t) in tracks.iter().enumerate() {
@@ -1344,11 +1614,19 @@ pub async fn ipod_execute_sync(
             }
         };
         let target = root.join(&rel);
-        let album_dir_abs = root.join(validate_safe_rel_path(&t.album_dir)?);
+        let mut album_dir_abs = root.join(validate_safe_rel_path(&t.album_dir)?);
 
         // 1. Copy lossless original audio file bit-exact (NO transcoding, NO .lrc lyrics).
-        if target.is_file() && fs::metadata(&target).map(|m| m.len() > 0).unwrap_or(false) {
+        if let Some(matched_rel) = find_existing_track_match(&root, t) {
             skipped_tracks += 1;
+            let planned_m3u = format!("../{}", t.rel_path);
+            let actual_m3u = format!("../{matched_rel}");
+            if actual_m3u != planned_m3u {
+                path_remap.insert(planned_m3u, actual_m3u);
+            }
+            if let Some(parent) = root.join(&matched_rel).parent() {
+                album_dir_abs = parent.to_path_buf();
+            }
         } else {
             let _ = app.emit(
                 "ipod-sync-progress",
@@ -1494,7 +1772,8 @@ pub async fn ipod_execute_sync(
                 let target = pl_dir.join(safe_name);
                 let mut content = String::from("#EXTM3U\n");
                 for rp in &pl.track_rel_paths {
-                    content.push_str(rp);
+                    let mapped = path_remap.get(rp).unwrap_or(rp);
+                    content.push_str(mapped);
                     content.push('\n');
                 }
                 if tokio::fs::write(&target, content).await.is_ok() {
@@ -1607,6 +1886,57 @@ Incubus\tMorning View\tWish You Were Here\t3\t212\tL\t1700001000\n";
         assert!(patched.contains("wps: /.rockbox/wps/sarau-emerald.wps"));
         assert!(patched.contains("sbs: /.rockbox/wps/sarau-emerald.sbs"));
         assert!(patched.contains("line selector text color: 4cb882"));
+        assert!(patched.contains("ui viewport: -"));
+        assert!(patched.contains("iconset: -"));
+        assert!(patched.contains("viewers iconset: -"));
+    }
+
+    #[test]
+    fn smart_dedup_matches_fat32_sanitized_track_and_cleans_junk() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        fs::create_dir_all(root.join(".rockbox")).unwrap();
+        let alb = root.join("Music/Arctic Monkeys/2013 - AM");
+        fs::create_dir_all(&alb).unwrap();
+        fs::write(alb.join("01 - Do I Wanna Know_.flac"), vec![7u8; 64]).unwrap();
+        fs::write(alb.join("01 - Do I Wanna Know_.lrc"), b"[00:01] hi").unwrap();
+        fs::write(root.join("FSCK0001.REC"), vec![1u8; 1024]).unwrap();
+        fs::create_dir_all(root.join(".Trash-1000/files")).unwrap();
+        fs::write(root.join(".Trash-1000/files/junk"), vec![2u8; 512]).unwrap();
+
+        let planned = IpodPlannedTrack {
+            track_id: "t1".into(),
+            title: "Do I Wanna Know?".into(),
+            artist: "Arctic Monkeys".into(),
+            album: "AM".into(),
+            album_id: None,
+            year: Some(2013),
+            disc_number: Some(1),
+            track_number: Some(1),
+            cover_art_id: None,
+            suffix: "flac".into(),
+            duration_ms: 272_000,
+            bit_rate: Some(900),
+            estimated_bytes: 64,
+            rel_path: "Music/Arctic Monkeys/2013 - AM/01 - Do I Wanna Know-.flac".into(),
+            album_dir: "Music/Arctic Monkeys/2013 - AM".into(),
+        };
+        assert_eq!(
+            find_existing_track_match(root, &planned).as_deref(),
+            Some("Music/Arctic Monkeys/2013 - AM/01 - Do I Wanna Know_.flac")
+        );
+
+        let junk = scan_junk_at(root);
+        assert_eq!(junk.fsck_count, 1);
+        assert_eq!(junk.fsck_bytes, 1024);
+        assert_eq!(junk.trash_bytes, 512);
+        assert_eq!(junk.stray_lrc_count, 1);
+        let cleaned = clean_junk_at(root);
+        assert_eq!(cleaned.fsck_count, 1);
+        assert!(!root.join("FSCK0001.REC").exists());
+        assert!(!root.join(".Trash-1000").exists());
+        assert!(!alb.join("01 - Do I Wanna Know_.lrc").exists());
+        assert!(alb.join("01 - Do I Wanna Know_.flac").exists());
     }
 
     #[test]

@@ -1110,6 +1110,9 @@ mod tests {
         assert!(initial.artist_ids.is_empty());
         assert!(initial.genres.is_empty());
         assert!(initial.playlist_ids.is_empty());
+        assert_eq!(initial.top_artists_count, 10);
+        assert!(initial.excluded_artist_ids.is_empty());
+        assert!(initial.auto_playlists);
         assert!(!initial.smart_fill_enabled);
         assert!(!initial.delete_unselected);
         assert_eq!(initial.artwork_max_px, 300);
@@ -1118,6 +1121,9 @@ mod tests {
             album_ids: vec!["alb-1".into()],
             genres: vec!["Grunge".into()],
             rockbox_tint: "emerald".into(),
+            top_artists_count: 15,
+            excluded_artist_ids: vec!["art-skip".into()],
+            auto_playlists: false,
             ..initial
         };
         store.save_ipod_selection(&updated).unwrap();

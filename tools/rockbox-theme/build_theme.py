@@ -66,8 +66,9 @@ def hex_rgb(c: Tuple[int, int, int]) -> str:
 # ---------------------------------------------------------------------------
 
 def glyph_bytes_count(width: int, height: int) -> int:
-    raw = (height * width + 1) // 2
-    return (raw + 1) & ~1
+    # Matches Rockbox 14-OpenSans-SemiBold.fnt verified on live ipodvideo 5.5G:
+    # packed 4-bit alpha stream, exact ceil((w * h) / 2) bytes per glyph.
+    return (height * width + 1) // 2
 
 
 def compile_rb12_font(ttf_path: Path, px_size: int, out_path: Path, name: str) -> dict:
@@ -571,6 +572,11 @@ show icons: off
 statusbar: off
 scrollbar: right
 scrollbar width: 4
+dithering enabled: on
+fms: -
+iconset: -
+viewers iconset: -
+backdrop: -
 ui viewport: -
 """
 

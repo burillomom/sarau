@@ -2,6 +2,7 @@ import { isTauriEnvironment, type IslandPosition, type IslandVisibility } from "
 import type {
   ArtworkOptimizeResult,
   IpodAlbumInspection,
+  IpodJunkReport,
   IpodPlannedPlaylist,
   IpodPlannedTrack,
   IpodSyncPlan,
@@ -169,6 +170,26 @@ export function ipodInstallTheme(
     tint,
     activateNow,
   });
+}
+
+export function ipodInstallAllThemes(
+  mountPath: string,
+  activeTint: RockboxTint,
+  activateNow: boolean,
+): Promise<ThemeInstallResult> {
+  return tauriInvokeStrict<ThemeInstallResult>("ipod_install_all_themes", {
+    mountPath,
+    activeTint,
+    activateNow,
+  });
+}
+
+export function ipodScanJunk(mountPath: string): Promise<IpodJunkReport> {
+  return tauriInvokeStrict<IpodJunkReport>("ipod_scan_junk", { mountPath });
+}
+
+export function ipodCleanJunk(mountPath: string): Promise<IpodJunkReport> {
+  return tauriInvokeStrict<IpodJunkReport>("ipod_clean_junk", { mountPath });
 }
 
 export function ipodExportThemeZip(tint: RockboxTint, destDir?: string | null): Promise<string> {

@@ -472,8 +472,14 @@ fn default_rockbox_tint() -> String {
     "brass".into()
 }
 
-/// Persisted selective iPod sync preferences. Empty by default — never auto-syncs
-/// the whole library. No lyrics are synced to the iPod.
+fn default_top_artists_count() -> u32 {
+    10
+}
+
+/// Persisted selective iPod sync preferences. Explicit album/artist/genre/playlist
+/// lists stay empty by default, while `top_artists_count` defaults to 10 so the
+/// user's Top 10 most-played artists are synced automatically unless adjusted.
+/// No lyrics are synced to the iPod.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IpodSyncSelection {
     #[serde(default)]
@@ -484,6 +490,12 @@ pub struct IpodSyncSelection {
     pub genres: Vec<String>,
     #[serde(default)]
     pub playlist_ids: Vec<String>,
+    #[serde(default = "default_top_artists_count")]
+    pub top_artists_count: u32,
+    #[serde(default)]
+    pub excluded_artist_ids: Vec<ArtistId>,
+    #[serde(default = "default_true")]
+    pub auto_playlists: bool,
     #[serde(default)]
     pub smart_fill_enabled: bool,
     #[serde(default)]
@@ -505,6 +517,9 @@ impl Default for IpodSyncSelection {
             artist_ids: Vec::new(),
             genres: Vec::new(),
             playlist_ids: Vec::new(),
+            top_artists_count: default_top_artists_count(),
+            excluded_artist_ids: Vec::new(),
+            auto_playlists: true,
             smart_fill_enabled: false,
             delete_unselected: false,
             reserve_free_mb: default_ipod_reserve_free_mb(),
@@ -513,6 +528,14 @@ impl Default for IpodSyncSelection {
             rockbox_tint: default_rockbox_tint(),
         }
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IpodResolvedArtist {
+    pub id: ArtistId,
+    pub name: String,
+    pub plays: u64,
+    pub album_count: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -554,6 +577,8 @@ pub struct IpodPlannedPlaylist {
 pub struct IpodResolveResponse {
     pub tracks: Vec<IpodPlannedTrack>,
     pub playlists: Vec<IpodPlannedPlaylist>,
+    #[serde(default)]
+    pub top_artists: Vec<IpodResolvedArtist>,
     pub album_count: usize,
     pub total_estimated_bytes: u64,
     pub smart_fill_added_albums: usize,

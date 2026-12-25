@@ -16,8 +16,8 @@ use rand::seq::SliceRandom;
 use sarau_core::{
     Album, AlbumDetail, AlbumListKind, Artist, ClientCommand, ClientMessage, DeviceInfo, Genre,
     HomeShelf, ImportScrobblesRequest, ImportScrobblesResponse, IpodPlannedPlaylist,
-    IpodPlannedTrack, IpodResolveResponse, IpodSyncSelection, Lyrics, LyricsSearchResponse,
-    MixPlaylist, ServerMessage, SubsonicError, Track, PROTOCOL_VERSION,
+    IpodPlannedTrack, IpodResolveResponse, IpodResolvedArtist, IpodSyncSelection, Lyrics,
+    LyricsSearchResponse, MixPlaylist, ServerMessage, SubsonicError, Track, PROTOCOL_VERSION,
 };
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
@@ -3356,6 +3356,7 @@ async fn ipod_save_selection(
     }
     sel.artwork_max_px = sel.artwork_max_px.clamp(200, 600);
     sel.reserve_free_mb = sel.reserve_free_mb.clamp(64, 32_768);
+    sel.top_artists_count = sel.top_artists_count.min(30);
     if !matches!(
         sel.rockbox_tint.as_str(),
         "brass" | "emerald" | "terracotta" | "indigo" | "berry"
@@ -3407,6 +3408,72 @@ async fn ipod_resolve(
     // Collect explicit album IDs strictly from user selection (never whole library).
     let mut selected_album_ids: HashSet<String> = sel.album_ids.iter().cloned().collect();
     let mut album_order: Vec<String> = sel.album_ids.clone();
+    let excluded_artists: HashSet<String> = sel.excluded_artist_ids.iter().cloned().collect();
+    let mut resolved_top_artists: Vec<IpodResolvedArtist> = Vec::new();
+    let stats_opt = state.store.query_stats("all", None, None, 0).ok();
+
+    // Auto-include full discography of the user's Top N artists (default: 10).
+    let top_n = sel.top_artists_count.min(30) as usize;
+    if top_n > 0 {
+        let mut seen_top: HashSet<String> = HashSet::new();
+        let mut candidate_top: Vec<(String, String, u64)> = Vec::new();
+
+        if let Some(ref st) = stats_opt {
+            for a in &st.top_artists {
+                let Some(ref aid) = a.artist_id else {
+                    continue;
+                };
+                if aid.trim().is_empty() || excluded_artists.contains(aid) {
+                    continue;
+                }
+                if seen_top.insert(aid.clone()) {
+                    candidate_top.push((aid.clone(), a.artist.clone(), a.plays));
+                    if candidate_top.len() >= top_n {
+                        break;
+                    }
+                }
+            }
+        }
+
+        if candidate_top.len() < top_n {
+            let freq = state
+                .subsonic
+                .get_album_list(AlbumListKind::Frequent, 80, 0)
+                .await
+                .unwrap_or_default();
+            let rec = state
+                .subsonic
+                .get_album_list(AlbumListKind::Recent, 80, 0)
+                .await
+                .unwrap_or_default();
+            for art in rank_top_artists(&freq, &rec, top_n * 2) {
+                if excluded_artists.contains(&art.id) || !seen_top.insert(art.id.clone()) {
+                    continue;
+                }
+                candidate_top.push((art.id, art.name, 0));
+                if candidate_top.len() >= top_n {
+                    break;
+                }
+            }
+        }
+
+        for (aid, name, plays) in candidate_top {
+            if let Ok(detail) = state.subsonic.get_artist(&aid).await {
+                let alb_count = detail.albums.len();
+                for alb in detail.albums {
+                    if selected_album_ids.insert(alb.id.clone()) {
+                        album_order.push(alb.id);
+                    }
+                }
+                resolved_top_artists.push(IpodResolvedArtist {
+                    id: aid,
+                    name,
+                    plays,
+                    album_count: alb_count,
+                });
+            }
+        }
+    }
 
     // Expand selected artists -> their albums.
     for artist_id in &sel.artist_ids {
@@ -3548,12 +3615,100 @@ async fn ipod_resolve(
         }
     }
 
+    // Smart auto-playlists (zero extra disk space — only reference tracks already on the iPod).
+    if sel.auto_playlists && !planned_tracks.is_empty() {
+        let track_rel_by_id: HashMap<&str, String> = planned_tracks
+            .iter()
+            .map(|t| (t.track_id.as_str(), format!("../{}", t.rel_path)))
+            .collect();
+        let existing_filenames: HashSet<String> =
+            planned_playlists.iter().map(|p| p.filename.clone()).collect();
+
+        // 1) Mais Ouvidas (Sarau)
+        if let Some(ref st) = stats_opt {
+            let top_paths: Vec<String> = st
+                .top_tracks
+                .iter()
+                .filter_map(|t| track_rel_by_id.get(t.track_id.as_str()).cloned())
+                .take(50)
+                .collect();
+            let fname = "01 - Mais Ouvidas (Sarau).m3u8".to_owned();
+            if !top_paths.is_empty() && !existing_filenames.contains(&fname) {
+                planned_playlists.push(IpodPlannedPlaylist {
+                    id: "auto:top".into(),
+                    name: "Mais Ouvidas (Sarau)".into(),
+                    filename: fname,
+                    track_rel_paths: top_paths,
+                });
+            }
+        }
+
+        // 2) Favoritas (Sarau)
+        if let Ok(starred) = state.subsonic.get_starred().await {
+            let fav_paths: Vec<String> = starred
+                .tracks
+                .iter()
+                .filter_map(|t| track_rel_by_id.get(t.id.as_str()).cloned())
+                .collect();
+            let fname = "02 - Favoritas (Sarau).m3u8".to_owned();
+            if !fav_paths.is_empty() && !existing_filenames.contains(&fname) {
+                planned_playlists.push(IpodPlannedPlaylist {
+                    id: "auto:starred".into(),
+                    name: "Favoritas (Sarau)".into(),
+                    filename: fname,
+                    track_rel_paths: fav_paths,
+                });
+            }
+        }
+
+        // 3) Mix Top Artistas (round-robin across artists in the planned set, up to 60 tracks)
+        let mut buckets: Vec<(String, Vec<String>)> = Vec::new();
+        let mut bucket_idx: HashMap<String, usize> = HashMap::new();
+        for t in &planned_tracks {
+            let key = t.artist.to_lowercase();
+            let idx = *bucket_idx.entry(key.clone()).or_insert_with(|| {
+                let pos = buckets.len();
+                buckets.push((key, Vec::new()));
+                pos
+            });
+            buckets[idx].1.push(format!("../{}", t.rel_path));
+        }
+        let mut mix_paths: Vec<String> = Vec::new();
+        let mut round = 0usize;
+        while mix_paths.len() < 60 {
+            let mut added = false;
+            for (_, list) in &buckets {
+                if let Some(p) = list.get(round) {
+                    mix_paths.push(p.clone());
+                    added = true;
+                    if mix_paths.len() >= 60 {
+                        break;
+                    }
+                }
+            }
+            if !added {
+                break;
+            }
+            round += 1;
+        }
+        let mix_fname = "03 - Mix Top Artistas (Sarau).m3u8".to_owned();
+        if mix_paths.len() >= 5 && !existing_filenames.contains(&mix_fname) {
+            planned_playlists.push(IpodPlannedPlaylist {
+                id: "auto:mix".into(),
+                name: "Mix Top Artistas (Sarau)".into(),
+                filename: mix_fname,
+                track_rel_paths: mix_paths,
+            });
+        }
+    }
+
     let album_dirs: HashSet<&str> = planned_tracks.iter().map(|t| t.album_dir.as_str()).collect();
     let album_count = album_dirs.len();
 
     Json(IpodResolveResponse {
         tracks: planned_tracks,
         playlists: planned_playlists,
+        top_artists: resolved_top_artists,
         album_count,
         total_estimated_bytes: total_bytes,
         smart_fill_added_albums,

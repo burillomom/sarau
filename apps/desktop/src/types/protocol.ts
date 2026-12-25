@@ -542,12 +542,22 @@ export interface IpodSyncSelection {
   artist_ids: string[];
   genres: string[];
   playlist_ids: string[];
+  top_artists_count: number;
+  excluded_artist_ids: string[];
+  auto_playlists: boolean;
   smart_fill_enabled: boolean;
   delete_unselected: boolean;
   reserve_free_mb: number;
   artwork_max_px: number;
   strip_heavy_embedded_art: boolean;
   rockbox_tint: RockboxTint;
+}
+
+export interface IpodResolvedArtist {
+  id: string;
+  name: string;
+  plays: number;
+  album_count: number;
 }
 
 export interface IpodPlannedTrack {
@@ -578,6 +588,7 @@ export interface IpodPlannedPlaylist {
 export interface IpodResolveResponse {
   tracks: IpodPlannedTrack[];
   playlists: IpodPlannedPlaylist[];
+  top_artists?: IpodResolvedArtist[];
   album_count: number;
   total_estimated_bytes: number;
   smart_fill_added_albums: number;
@@ -678,6 +689,14 @@ export interface IpodSyncProgress {
   current_item: string;
   bytes_done: number;
   bytes_total: number;
+}
+
+export interface IpodJunkReport {
+  fsck_count: number;
+  fsck_bytes: number;
+  trash_bytes: number;
+  stray_lrc_count: number;
+  total_bytes: number;
 }
 
 export interface IpodSyncReport {

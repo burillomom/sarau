@@ -52,6 +52,9 @@ const EMPTY_IPOD_SELECTION: IpodSyncSelection = {
   artist_ids: [],
   genres: [],
   playlist_ids: [],
+  top_artists_count: 10,
+  excluded_artist_ids: [],
+  auto_playlists: true,
   smart_fill_enabled: false,
   delete_unselected: false,
   reserve_free_mb: 1024,
@@ -123,6 +126,7 @@ interface SarauState {
   toggleIpodArtist: (artistId: string) => Promise<void>;
   toggleIpodGenre: (genre: string) => Promise<void>;
   toggleIpodPlaylist: (playlistId: string) => Promise<void>;
+  toggleExcludeIpodArtist: (artistId: string) => Promise<void>;
   requestAlbumDownload: (payload: RequestDownloadPayload) => Promise<DownloadJob | null>;
 
   sendCommand: (command: ClientCommand) => void;
@@ -653,6 +657,18 @@ export const useSarauStore = create<SarauState>((set, get) => ({
       playlist_ids: exists
         ? cur.playlist_ids.filter((id) => id !== playlistId)
         : [...cur.playlist_ids, playlistId],
+    };
+    await get().updateIpodSelection(next);
+  },
+
+  toggleExcludeIpodArtist: async (artistId) => {
+    const cur = get().ipodSelection;
+    const exists = cur.excluded_artist_ids.includes(artistId);
+    const next: IpodSyncSelection = {
+      ...cur,
+      excluded_artist_ids: exists
+        ? cur.excluded_artist_ids.filter((id) => id !== artistId)
+        : [...cur.excluded_artist_ids, artistId],
     };
     await get().updateIpodSelection(next);
   },
