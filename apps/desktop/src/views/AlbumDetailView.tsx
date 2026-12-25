@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   ChevronDown,
   ChevronUp,
+  HardDrive,
   Heart,
   ListPlus,
   Play,
@@ -25,6 +26,8 @@ export function AlbumDetailView({ id }: { id: string }) {
   const playTracks = useSarauStore((s) => s.playTracks);
   const sendCommand = useSarauStore((s) => s.sendCommand);
   const toggleStar = useSarauStore((s) => s.toggleStar);
+  const ipodSelected = useSarauStore((s) => s.ipodSelection.album_ids.includes(id));
+  const toggleIpodAlbum = useSarauStore((s) => s.toggleIpodAlbum);
   const navigate = useSarauStore((s) => s.navigate);
   const goBack = useSarauStore((s) => s.goBack);
   const currentPlayingTrackId = useSarauStore((s) =>
@@ -252,6 +255,20 @@ export function AlbumDetailView({ id }: { id: string }) {
               className="btn-press inline-flex h-10 w-10 items-center justify-center rounded-[6px] border border-border bg-surface text-ink-muted hover:bg-surface-hover hover:text-ink"
             >
               <Share2 className="h-4 w-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void toggleIpodAlbum(album.id)}
+              title={ipodSelected ? "Remover da seleção do iPod" : "Enviar álbum ao iPod"}
+              className={`btn-press inline-flex h-10 items-center gap-1.5 rounded-[6px] border px-3 text-xs font-medium whitespace-nowrap ${
+                ipodSelected
+                  ? "border-accent-border bg-accent-soft text-accent-strong"
+                  : "border-border bg-surface text-ink-muted hover:bg-surface-hover hover:text-ink"
+              }`}
+            >
+              <HardDrive className="h-3.5 w-3.5" />
+              <span>{ipodSelected ? "No iPod" : "iPod"}</span>
             </button>
           </div>
         </div>

@@ -6,6 +6,7 @@ import {
   ChevronRight,
   FolderTree,
   GripVertical,
+  HardDrive,
   List,
   Loader2,
   Move,
@@ -69,6 +70,8 @@ export function GenresView({ initialGenre }: { initialGenre?: string }) {
   const navigate = useSarauStore((s) => s.navigate);
   const playTracks = useSarauStore((s) => s.playTracks);
   const sendCommand = useSarauStore((s) => s.sendCommand);
+  const ipodGenres = useSarauStore((s) => s.ipodSelection.genres);
+  const toggleIpodGenre = useSarauStore((s) => s.toggleIpodGenre);
 
   const [tree, setTree] = useState<GenreHierarchyResponse | null>(null);
   const [albums, setAlbums] = useState<Album[]>([]);
@@ -1031,6 +1034,26 @@ export function GenresView({ initialGenre }: { initialGenre?: string }) {
                       <Shuffle className="h-3.5 w-3.5" />
                       <span>Mix por álbuns</span>
                     </button>
+                    {(() => {
+                      const inIpod = ipodGenres.some(
+                        (g) => g.trim().toLowerCase() === selectedGenre.trim().toLowerCase(),
+                      );
+                      return (
+                        <button
+                          type="button"
+                          onClick={() => void toggleIpodGenre(selectedGenre)}
+                          title="Inclui este gênero e todos os seus subgêneros"
+                          className={`btn-press inline-flex items-center gap-1.5 rounded-[6px] border px-3 py-2 text-xs font-semibold whitespace-nowrap ${
+                            inIpod
+                              ? "border-accent-border bg-accent-soft text-accent-strong"
+                              : "border-border bg-surface text-ink-muted hover:bg-surface-hover hover:text-ink"
+                          }`}
+                        >
+                          <HardDrive className="h-3.5 w-3.5" />
+                          <span>{inIpod ? "No iPod" : "iPod"}</span>
+                        </button>
+                      );
+                    })()}
                     <button
                       type="button"
                       disabled={Boolean(mixing)}

@@ -455,3 +455,145 @@ pub struct SessionSnapshot {
     #[serde(default)]
     pub sleep_timer: Option<SleepTimer>,
 }
+
+fn default_ipod_reserve_free_mb() -> u64 {
+    1024
+}
+
+fn default_ipod_artwork_max_px() -> u32 {
+    300
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn default_rockbox_tint() -> String {
+    "brass".into()
+}
+
+/// Persisted selective iPod sync preferences. Empty by default — never auto-syncs
+/// the whole library. No lyrics are synced to the iPod.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IpodSyncSelection {
+    #[serde(default)]
+    pub album_ids: Vec<AlbumId>,
+    #[serde(default)]
+    pub artist_ids: Vec<ArtistId>,
+    #[serde(default)]
+    pub genres: Vec<String>,
+    #[serde(default)]
+    pub playlist_ids: Vec<String>,
+    #[serde(default)]
+    pub smart_fill_enabled: bool,
+    #[serde(default)]
+    pub delete_unselected: bool,
+    #[serde(default = "default_ipod_reserve_free_mb")]
+    pub reserve_free_mb: u64,
+    #[serde(default = "default_ipod_artwork_max_px")]
+    pub artwork_max_px: u32,
+    #[serde(default = "default_true")]
+    pub strip_heavy_embedded_art: bool,
+    #[serde(default = "default_rockbox_tint")]
+    pub rockbox_tint: String,
+}
+
+impl Default for IpodSyncSelection {
+    fn default() -> Self {
+        Self {
+            album_ids: Vec::new(),
+            artist_ids: Vec::new(),
+            genres: Vec::new(),
+            playlist_ids: Vec::new(),
+            smart_fill_enabled: false,
+            delete_unselected: false,
+            reserve_free_mb: default_ipod_reserve_free_mb(),
+            artwork_max_px: default_ipod_artwork_max_px(),
+            strip_heavy_embedded_art: true,
+            rockbox_tint: default_rockbox_tint(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IpodPlannedTrack {
+    pub track_id: TrackId,
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+    #[serde(default)]
+    pub album_id: Option<AlbumId>,
+    #[serde(default)]
+    pub year: Option<u32>,
+    #[serde(default)]
+    pub disc_number: Option<u32>,
+    #[serde(default)]
+    pub track_number: Option<u32>,
+    #[serde(default)]
+    pub cover_art_id: Option<String>,
+    pub suffix: String,
+    pub duration_ms: u64,
+    #[serde(default)]
+    pub bit_rate: Option<u32>,
+    pub estimated_bytes: u64,
+    /// Relative path on the iPod filesystem, e.g. `Music/Artist/1971 - Album/01 - Track.flac`.
+    pub rel_path: String,
+    /// Relative album folder on the iPod filesystem, e.g. `Music/Artist/1971 - Album`.
+    pub album_dir: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IpodPlannedPlaylist {
+    pub id: String,
+    pub name: String,
+    pub filename: String,
+    pub track_rel_paths: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IpodResolveResponse {
+    pub tracks: Vec<IpodPlannedTrack>,
+    pub playlists: Vec<IpodPlannedPlaylist>,
+    pub album_count: usize,
+    pub total_estimated_bytes: u64,
+    pub smart_fill_added_albums: usize,
+    pub truncated_by_budget: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RockboxScrobbleEntry {
+    pub artist: String,
+    pub album: String,
+    pub title: String,
+    #[serde(default)]
+    pub track_number: Option<u32>,
+    #[serde(default)]
+    pub duration_sec: u64,
+    /// Audioscrobbler rating: `"L"` (listened) or `"S"` (skipped).
+    pub rating: String,
+    /// Unix timestamp in seconds.
+    pub played_at_sec: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImportScrobblesRequest {
+    pub entries: Vec<RockboxScrobbleEntry>,
+    #[serde(default = "default_rockbox_device_name")]
+    pub device_name: String,
+    #[serde(default)]
+    pub forward_to_navidrome: bool,
+}
+
+fn default_rockbox_device_name() -> String {
+    "iPod 5.5G (Rockbox)".into()
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImportScrobblesResponse {
+    pub total_received: usize,
+    pub imported: usize,
+    pub duplicates: usize,
+    pub skipped: usize,
+    pub unmatched: usize,
+    pub unmatched_samples: Vec<String>,
+}

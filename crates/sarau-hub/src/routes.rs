@@ -15,8 +15,9 @@ use futures_util::{SinkExt, StreamExt};
 use rand::seq::SliceRandom;
 use sarau_core::{
     Album, AlbumDetail, AlbumListKind, Artist, ClientCommand, ClientMessage, DeviceInfo, Genre,
-    HomeShelf, Lyrics, LyricsSearchResponse, MixPlaylist, ServerMessage, SubsonicError, Track,
-    PROTOCOL_VERSION,
+    HomeShelf, ImportScrobblesRequest, ImportScrobblesResponse, IpodPlannedPlaylist,
+    IpodPlannedTrack, IpodResolveResponse, IpodSyncSelection, Lyrics, LyricsSearchResponse,
+    MixPlaylist, ServerMessage, SubsonicError, Track, PROTOCOL_VERSION,
 };
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
@@ -122,6 +123,12 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/weather/current", get(weather_current))
         .route("/api/stats", get(stats_get))
         .route("/api/stats/months", get(stats_months))
+        .route("/api/stats/import-scrobbles", post(stats_import_scrobbles))
+        .route(
+            "/api/ipod/selection",
+            get(ipod_get_selection).put(ipod_save_selection),
+        )
+        .route("/api/ipod/resolve", post(ipod_resolve))
         .route(
             "/api/listenbrainz/config",
             get(listenbrainz_get_config)
@@ -3221,4 +3228,476 @@ mod tests {
             .iter()
             .any(|g| g == "Death Metal" || g == "Alternative Rock"));
     }
+}
+
+// ---------------------------------------------------------------------------
+// iPod 5.5G (Rockbox) Selective Sync & Scrobble Import Routes
+// ---------------------------------------------------------------------------
+
+fn sanitize_ipod_segment(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for ch in raw.chars() {
+        let mapped = match ch {
+            '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' | '\0' => '-',
+            c if c.is_control() => ' ',
+            c => c,
+        };
+        out.push(mapped);
+    }
+    let collapsed = out.split_whitespace().collect::<Vec<_>>().join(" ");
+    let trimmed = collapsed.trim_matches(['.', ' ']);
+    let limited: String = trimmed.chars().take(72).collect();
+    if limited.is_empty() {
+        "Unknown".into()
+    } else {
+        limited
+    }
+}
+
+fn estimate_track_bytes(track: &Track) -> u64 {
+    let secs = (track.duration_ms / 1000).max(1);
+    let ext = track
+        .suffix
+        .as_deref()
+        .unwrap_or("flac")
+        .trim()
+        .to_ascii_lowercase();
+    let kbps: u64 = if let Some(br) = track.bit_rate.filter(|&b| b >= 64) {
+        br as u64
+    } else if ext == "flac" || ext == "wav" || ext == "alac" {
+        920
+    } else {
+        320
+    };
+    (kbps * 1000 / 8) * secs
+}
+
+fn track_to_ipod_planned(track: &Track) -> IpodPlannedTrack {
+    let ext = track
+        .suffix
+        .as_deref()
+        .map(|s| s.trim().trim_start_matches('.').to_ascii_lowercase())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "flac".into());
+    let artist_dir = sanitize_ipod_segment(&track.artist);
+    let album_clean = sanitize_ipod_segment(&track.album);
+    let album_folder = match track.year.filter(|&y| y > 0) {
+        Some(y) => format!("{y} - {album_clean}"),
+        None => album_clean,
+    };
+    let album_dir = format!("Music/{artist_dir}/{album_folder}");
+    let disc = track.disc_number.unwrap_or(1);
+    let num = track.track_number.unwrap_or(0);
+    let title_clean = sanitize_ipod_segment(&track.title);
+    let filename = if disc > 1 {
+        format!("{disc}-{num:02} - {title_clean}.{ext}")
+    } else if num > 0 {
+        format!("{num:02} - {title_clean}.{ext}")
+    } else {
+        format!("{title_clean}.{ext}")
+    };
+    let rel_path = format!("{album_dir}/{filename}");
+    IpodPlannedTrack {
+        track_id: track.id.clone(),
+        title: track.title.clone(),
+        artist: track.artist.clone(),
+        album: track.album.clone(),
+        album_id: track.album_id.clone(),
+        year: track.year,
+        disc_number: track.disc_number,
+        track_number: track.track_number,
+        cover_art_id: track.cover_art_id.clone(),
+        suffix: ext,
+        duration_ms: track.duration_ms,
+        bit_rate: track.bit_rate,
+        estimated_bytes: estimate_track_bytes(track),
+        rel_path,
+        album_dir,
+    }
+}
+
+fn norm_match_key(raw: &str) -> String {
+    raw.trim()
+        .to_lowercase()
+        .chars()
+        .filter(|c| c.is_alphanumeric() || c.is_whitespace())
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+async fn ipod_get_selection(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(auth): Query<AuthQuery>,
+) -> Response {
+    if let Err(resp) = check_auth(&state, &headers, auth.token.as_deref()) {
+        return resp;
+    }
+    match state.store.load_ipod_selection() {
+        Ok(sel) => Json(sel).into_response(),
+        Err(err) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({ "error": err.to_string() })),
+        )
+            .into_response(),
+    }
+}
+
+async fn ipod_save_selection(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(auth): Query<AuthQuery>,
+    Json(mut sel): Json<IpodSyncSelection>,
+) -> Response {
+    if let Err(resp) = check_auth(&state, &headers, auth.token.as_deref()) {
+        return resp;
+    }
+    sel.artwork_max_px = sel.artwork_max_px.clamp(200, 600);
+    sel.reserve_free_mb = sel.reserve_free_mb.clamp(64, 32_768);
+    if !matches!(
+        sel.rockbox_tint.as_str(),
+        "brass" | "emerald" | "terracotta" | "indigo" | "berry"
+    ) {
+        sel.rockbox_tint = "brass".into();
+    }
+    match state.store.save_ipod_selection(&sel) {
+        Ok(()) => Json(sel).into_response(),
+        Err(err) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({ "error": err.to_string() })),
+        )
+            .into_response(),
+    }
+}
+
+#[derive(Debug, Deserialize, Default)]
+struct IpodResolveRequest {
+    #[serde(default)]
+    selection: Option<IpodSyncSelection>,
+    #[serde(default)]
+    budget_bytes: Option<u64>,
+}
+
+async fn ipod_resolve(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(auth): Query<AuthQuery>,
+    body: Option<Json<IpodResolveRequest>>,
+) -> Response {
+    if let Err(resp) = check_auth(&state, &headers, auth.token.as_deref()) {
+        return resp;
+    }
+    let req = body.map(|b| b.0).unwrap_or_default();
+    let sel = match req.selection {
+        Some(s) => s,
+        None => match state.store.load_ipod_selection() {
+            Ok(s) => s,
+            Err(err) => {
+                return (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(serde_json::json!({ "error": err.to_string() })),
+                )
+                    .into_response()
+            }
+        },
+    };
+
+    // Collect explicit album IDs strictly from user selection (never whole library).
+    let mut selected_album_ids: HashSet<String> = sel.album_ids.iter().cloned().collect();
+    let mut album_order: Vec<String> = sel.album_ids.clone();
+
+    // Expand selected artists -> their albums.
+    for artist_id in &sel.artist_ids {
+        if let Ok(detail) = state.subsonic.get_artist(artist_id).await {
+            for alb in detail.albums {
+                if selected_album_ids.insert(alb.id.clone()) {
+                    album_order.push(alb.id);
+                }
+            }
+        }
+    }
+
+    // Expand selected genres + their child subgenres in the hierarchy tree.
+    let mut expanded_genres: HashSet<String> = HashSet::new();
+    for g in &sel.genres {
+        let trimmed = g.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        expanded_genres.insert(trimmed.to_owned());
+        for child in state.genres.descendants_of(trimmed) {
+            expanded_genres.insert(child);
+        }
+    }
+    for genre in expanded_genres {
+        let mut offset = 0u32;
+        loop {
+            let batch = state
+                .subsonic
+                .get_album_list_filtered(AlbumListKind::ByGenre, 200, offset, None, None, Some(&genre))
+                .await
+                .unwrap_or_default();
+            let count = batch.len();
+            for alb in batch {
+                if selected_album_ids.insert(alb.id.clone()) {
+                    album_order.push(alb.id);
+                }
+            }
+            if count < 200 || offset >= 800 {
+                break;
+            }
+            offset += 200;
+        }
+    }
+
+    let mut seen_track_ids: HashSet<String> = HashSet::new();
+    let mut planned_tracks: Vec<IpodPlannedTrack> = Vec::new();
+    let mut planned_playlists: Vec<IpodPlannedPlaylist> = Vec::new();
+    let mut total_bytes: u64 = 0;
+
+    // Fetch albums concurrently in small batches.
+    let album_details = join_all(
+        album_order
+            .iter()
+            .map(|id| state.subsonic.get_album(id)),
+    )
+    .await;
+    for detail in album_details.into_iter().flatten() {
+        for track in detail.tracks {
+            if seen_track_ids.insert(track.id.clone()) {
+                let planned = track_to_ipod_planned(&track);
+                total_bytes = total_bytes.saturating_add(planned.estimated_bytes);
+                planned_tracks.push(planned);
+            }
+        }
+    }
+
+    // Expand selected playlists and emit .m3u8 mappings.
+    for pl_id in &sel.playlist_ids {
+        if let Ok(detail) = state.subsonic.get_playlist(pl_id).await {
+            let mut rel_paths = Vec::new();
+            for track in detail.tracks {
+                let planned = track_to_ipod_planned(&track);
+                if seen_track_ids.insert(track.id.clone()) {
+                    total_bytes = total_bytes.saturating_add(planned.estimated_bytes);
+                    planned_tracks.push(planned.clone());
+                }
+                rel_paths.push(format!("../{}", planned.rel_path));
+            }
+            let safe_name = sanitize_ipod_segment(&detail.playlist.name);
+            planned_playlists.push(IpodPlannedPlaylist {
+                id: detail.playlist.id,
+                name: detail.playlist.name,
+                filename: format!("{safe_name}.m3u8"),
+                track_rel_paths: rel_paths,
+            });
+        }
+    }
+
+    // Optional Smart Fill (OFF by default): fills remaining budget with frequent -> newest -> random albums.
+    let mut smart_fill_added_albums = 0usize;
+    let mut truncated_by_budget = false;
+    if sel.smart_fill_enabled {
+        if let Some(budget) = req.budget_bytes {
+            let mut candidate_albums: Vec<Album> = Vec::new();
+            let mut seen_cand: HashSet<String> = selected_album_ids.clone();
+            for kind in [
+                AlbumListKind::Frequent,
+                AlbumListKind::Newest,
+                AlbumListKind::Random,
+            ] {
+                if let Ok(list) = state.subsonic.get_album_list(kind, 80, 0).await {
+                    for alb in list {
+                        if seen_cand.insert(alb.id.clone()) {
+                            candidate_albums.push(alb);
+                        }
+                    }
+                }
+            }
+            for alb in candidate_albums {
+                if total_bytes >= budget {
+                    truncated_by_budget = true;
+                    break;
+                }
+                let Ok(detail) = state.subsonic.get_album(&alb.id).await else {
+                    continue;
+                };
+                let new_tracks: Vec<IpodPlannedTrack> = detail
+                    .tracks
+                    .into_iter()
+                    .filter(|t| !seen_track_ids.contains(&t.id))
+                    .map(|t| track_to_ipod_planned(&t))
+                    .collect();
+                if new_tracks.is_empty() {
+                    continue;
+                }
+                let alb_bytes: u64 = new_tracks.iter().map(|t| t.estimated_bytes).sum();
+                if total_bytes.saturating_add(alb_bytes) > budget {
+                    truncated_by_budget = true;
+                    continue;
+                }
+                for t in new_tracks {
+                    seen_track_ids.insert(t.track_id.clone());
+                    total_bytes = total_bytes.saturating_add(t.estimated_bytes);
+                    planned_tracks.push(t);
+                }
+                smart_fill_added_albums += 1;
+            }
+        }
+    }
+
+    let album_dirs: HashSet<&str> = planned_tracks.iter().map(|t| t.album_dir.as_str()).collect();
+    let album_count = album_dirs.len();
+
+    Json(IpodResolveResponse {
+        tracks: planned_tracks,
+        playlists: planned_playlists,
+        album_count,
+        total_estimated_bytes: total_bytes,
+        smart_fill_added_albums,
+        truncated_by_budget,
+    })
+    .into_response()
+}
+
+async fn stats_import_scrobbles(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(auth): Query<AuthQuery>,
+    Json(req): Json<ImportScrobblesRequest>,
+) -> Response {
+    if let Err(resp) = check_auth(&state, &headers, auth.token.as_deref()) {
+        return resp;
+    }
+    let total_received = req.entries.len();
+    let mut imported = 0usize;
+    let mut duplicates = 0usize;
+    let mut skipped = 0usize;
+    let mut unmatched = 0usize;
+    let mut unmatched_samples: Vec<String> = Vec::new();
+    let mut search_cache: HashMap<String, Vec<Track>> = HashMap::new();
+
+    for entry in req.entries {
+        if entry.rating.trim().eq_ignore_ascii_case("S") || entry.title.trim().is_empty() {
+            skipped += 1;
+            continue;
+        }
+        let cache_key = norm_match_key(&entry.title);
+        let candidates = match search_cache.get(&cache_key) {
+            Some(c) => c.clone(),
+            None => {
+                let query = if entry.artist.trim().is_empty() {
+                    entry.title.trim().to_owned()
+                } else {
+                    format!("{} {}", entry.artist.trim(), entry.title.trim())
+                };
+                let mut found = state
+                    .subsonic
+                    .search(&query)
+                    .await
+                    .map(|r| r.tracks)
+                    .unwrap_or_default();
+                if found.is_empty() {
+                    found = state
+                        .subsonic
+                        .search(entry.title.trim())
+                        .await
+                        .map(|r| r.tracks)
+                        .unwrap_or_default();
+                }
+                search_cache.insert(cache_key, found.clone());
+                found
+            }
+        };
+
+        let want_title = norm_match_key(&entry.title);
+        let want_artist = norm_match_key(&entry.artist);
+        let want_album = norm_match_key(&entry.album);
+
+        let matched = candidates
+            .iter()
+            .filter(|t| {
+                let t_title = norm_match_key(&t.title);
+                t_title == want_title || t_title.contains(&want_title) || want_title.contains(&t_title)
+            })
+            .max_by_key(|t| {
+                let mut score = 0i32;
+                let t_title = norm_match_key(&t.title);
+                let t_artist = norm_match_key(&t.artist);
+                let t_album = norm_match_key(&t.album);
+                if t_title == want_title {
+                    score += 10;
+                }
+                if !want_artist.is_empty() && t_artist == want_artist {
+                    score += 8;
+                } else if !want_artist.is_empty()
+                    && (t_artist.contains(&want_artist) || want_artist.contains(&t_artist))
+                {
+                    score += 4;
+                }
+                if !want_album.is_empty() && t_album == want_album {
+                    score += 5;
+                } else if !want_album.is_empty()
+                    && (t_album.contains(&want_album) || want_album.contains(&t_album))
+                {
+                    score += 2;
+                }
+                score
+            })
+            .cloned();
+
+        let Some(track) = matched else {
+            unmatched += 1;
+            if unmatched_samples.len() < 8 {
+                unmatched_samples.push(format!("{} — {}", entry.artist, entry.title));
+            }
+            continue;
+        };
+
+        let listened_ms = if entry.duration_sec > 0 {
+            entry.duration_sec * 1000
+        } else {
+            track.duration_ms
+        };
+        let played_at_ms = if entry.played_at_sec > 0 {
+            entry.played_at_sec * 1000
+        } else {
+            now_ms()
+        };
+
+        match state.store.record_historical_play(
+            &track,
+            listened_ms,
+            "ipod-rockbox",
+            &req.device_name,
+            "ipod",
+            played_at_ms,
+        ) {
+            Ok(true) => {
+                imported += 1;
+                if req.forward_to_navidrome {
+                    let _ = state.subsonic.scrobble(&track.id, true).await;
+                }
+            }
+            Ok(false) => {
+                duplicates += 1;
+            }
+            Err(err) => {
+                warn!(error = %err, track = %track.id, "failed to record rockbox scrobble");
+                unmatched += 1;
+            }
+        }
+    }
+
+    Json(ImportScrobblesResponse {
+        total_received,
+        imported,
+        duplicates,
+        skipped,
+        unmatched,
+        unmatched_samples,
+    })
+    .into_response()
 }

@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   Disc3,
   Download,
+  HardDrive,
   Heart,
   Loader2,
   Mic2,
@@ -155,6 +156,8 @@ export function ArtistDetailView({ id }: { id: string }) {
   const navigate = useSarauStore((s) => s.navigate);
   const playTracks = useSarauStore((s) => s.playTracks);
   const toggleStar = useSarauStore((s) => s.toggleStar);
+  const ipodArtistSelected = useSarauStore((s) => s.ipodSelection.artist_ids.includes(id));
+  const toggleIpodArtist = useSarauStore((s) => s.toggleIpodArtist);
   const slskdEnabled = useSarauStore((s) => s.slskdEnabled);
   const downloadJobs = useSarauStore((s) => s.downloadJobs);
   const requestAlbumDownload = useSarauStore((s) => s.requestAlbumDownload);
@@ -357,6 +360,19 @@ export function ArtistDetailView({ id }: { id: string }) {
             >
               <Tag className="h-4 w-4 text-accent" />
               <span>Editar gêneros</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => void toggleIpodArtist(detail.artist.id)}
+              title={ipodArtistSelected ? "Remover artista do iPod" : "Enviar artista inteiro ao iPod"}
+              className={`btn-press inline-flex h-10 items-center gap-1.5 rounded-[6px] border px-3 text-xs font-medium whitespace-nowrap ${
+                ipodArtistSelected
+                  ? "border-accent-border bg-accent-soft text-accent-strong"
+                  : "border-border bg-surface text-ink-muted hover:bg-surface-hover hover:text-ink"
+              }`}
+            >
+              <HardDrive className="h-3.5 w-3.5" />
+              <span>{ipodArtistSelected ? "No iPod" : "iPod"}</span>
             </button>
           </div>
 

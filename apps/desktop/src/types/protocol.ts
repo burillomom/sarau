@@ -534,3 +534,160 @@ export interface HealthResponse {
   slskd_enabled?: boolean;
   tag_editing_enabled?: boolean;
 }
+
+export type RockboxTint = "brass" | "emerald" | "terracotta" | "indigo" | "berry";
+
+export interface IpodSyncSelection {
+  album_ids: string[];
+  artist_ids: string[];
+  genres: string[];
+  playlist_ids: string[];
+  smart_fill_enabled: boolean;
+  delete_unselected: boolean;
+  reserve_free_mb: number;
+  artwork_max_px: number;
+  strip_heavy_embedded_art: boolean;
+  rockbox_tint: RockboxTint;
+}
+
+export interface IpodPlannedTrack {
+  track_id: string;
+  title: string;
+  artist: string;
+  album: string;
+  album_id?: string | null;
+  year?: number | null;
+  disc_number?: number | null;
+  track_number?: number | null;
+  cover_art_id?: string | null;
+  suffix: string;
+  duration_ms: number;
+  bit_rate?: number | null;
+  estimated_bytes: number;
+  rel_path: string;
+  album_dir: string;
+}
+
+export interface IpodPlannedPlaylist {
+  id: string;
+  name: string;
+  filename: string;
+  track_rel_paths: string[];
+}
+
+export interface IpodResolveResponse {
+  tracks: IpodPlannedTrack[];
+  playlists: IpodPlannedPlaylist[];
+  album_count: number;
+  total_estimated_bytes: number;
+  smart_fill_added_albums: number;
+  truncated_by_budget: boolean;
+}
+
+export interface RockboxDevice {
+  mount_path: string;
+  label: string;
+  target?: string | null;
+  version?: string | null;
+  memory_mb?: number | null;
+  total_bytes: number;
+  used_bytes: number;
+  free_bytes: number;
+  pending_scrobbles: number;
+  active_wps?: string | null;
+  installed_sarau_tint?: string | null;
+  audioscrobbler_enabled: boolean;
+  tagcache_autoupdate: boolean;
+  is_custom_path: boolean;
+}
+
+export interface ThemeInstallResult {
+  tint: string;
+  files_written: number;
+  activated: boolean;
+  config_backup?: string | null;
+}
+
+export interface RockboxScrobbleEntry {
+  artist: string;
+  album: string;
+  title: string;
+  track_number?: number | null;
+  duration_sec: number;
+  rating: string;
+  played_at_sec: number;
+}
+
+export interface ParsedScrobbleLog {
+  exists: boolean;
+  tz_mode: string;
+  listened_count: number;
+  skipped_count: number;
+  entries: RockboxScrobbleEntry[];
+}
+
+export interface ImportScrobblesResponse {
+  total_received: number;
+  imported: number;
+  duplicates: number;
+  skipped: number;
+  unmatched: number;
+  unmatched_samples: string[];
+}
+
+export interface IpodAlbumInspection {
+  rel_dir: string;
+  artist: string;
+  album: string;
+  track_count: number;
+  total_size_bytes: number;
+  cover_file?: string | null;
+  cover_width: number;
+  cover_height: number;
+  cover_size_bytes: number;
+  embedded_max_bytes: number;
+  status: "ok" | "missing" | "corrupted" | "progressive" | "oversized" | "heavy_embedded" | string;
+  needs_action: boolean;
+}
+
+export interface ArtworkOptimizeResult {
+  inspected_albums: number;
+  covers_optimized: number;
+  embedded_stripped_files: number;
+  bytes_saved_est: number;
+  errors: number;
+}
+
+export interface IpodSyncPlan {
+  to_copy_count: number;
+  up_to_date_count: number;
+  to_delete_count: number;
+  playlists_count: number;
+  transfer_bytes: number;
+  reclaim_bytes: number;
+  device_free_bytes: number;
+  remaining_bytes: number;
+  fits: boolean;
+  delete_paths: string[];
+}
+
+export interface IpodSyncProgress {
+  phase: string;
+  done: number;
+  total: number;
+  current_item: string;
+  bytes_done: number;
+  bytes_total: number;
+}
+
+export interface IpodSyncReport {
+  copied_tracks: number;
+  skipped_tracks: number;
+  deleted_tracks: number;
+  covers_written: number;
+  embedded_stripped_files: number;
+  playlists_written: number;
+  bytes_transferred: number;
+  cancelled: boolean;
+  errors: string[];
+}

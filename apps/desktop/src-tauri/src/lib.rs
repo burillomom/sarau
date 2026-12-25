@@ -1,3 +1,4 @@
+mod ipod;
 mod island;
 mod media_controls;
 #[cfg(target_os = "linux")]
@@ -42,6 +43,7 @@ fn open_external_url(url: String) -> Result<(), String> {
 pub fn run() {
     tauri::Builder::default()
         .manage(island::IslandManager::default())
+        .manage(ipod::IpodSyncState::default())
         .setup(|app| {
             let media_state = media_controls::MediaControlsState::new(app.handle());
             app.manage(media_state);
@@ -64,6 +66,18 @@ pub fn run() {
             island::get_island_state,
             island::island_command,
             island::focus_main_window,
+            ipod::ipod_list_devices,
+            ipod::ipod_eject_device,
+            ipod::ipod_install_theme,
+            ipod::ipod_export_theme_zip,
+            ipod::ipod_configure_rockbox,
+            ipod::ipod_read_scrobbles,
+            ipod::ipod_archive_scrobbles,
+            ipod::ipod_inspect_albums,
+            ipod::ipod_optimize_artwork,
+            ipod::ipod_plan_sync,
+            ipod::ipod_execute_sync,
+            ipod::ipod_cancel_sync,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Sarau desktop application");

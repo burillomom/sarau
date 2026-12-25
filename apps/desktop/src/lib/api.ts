@@ -15,6 +15,9 @@ import type {
   GenreWriteResult,
   HealthResponse,
   HomeShelf,
+  ImportScrobblesResponse,
+  IpodResolveResponse,
+  IpodSyncSelection,
   ListenBrainzStatus,
   ListeningStats,
   Lyrics,
@@ -25,6 +28,7 @@ import type {
   Playlist,
   PlaylistDetail,
   QrMatrix,
+  RockboxScrobbleEntry,
   SearchResults,
   StarredItems,
   WeatherConfigResponse,
@@ -596,4 +600,42 @@ export function buildWsUrl(config: SarauConfig): string {
   if (config.authToken) params.set("token", config.authToken);
   const qs = params.toString();
   return `${base}/api/ws${qs ? `?${qs}` : ""}`;
+}
+
+export function getIpodSelection(config: SarauConfig): Promise<IpodSyncSelection> {
+  return fetchJson<IpodSyncSelection>(config, "/api/ipod/selection");
+}
+
+export function saveIpodSelection(
+  config: SarauConfig,
+  selection: IpodSyncSelection,
+): Promise<IpodSyncSelection> {
+  return fetchJson<IpodSyncSelection>(config, "/api/ipod/selection", {
+    method: "PUT",
+    body: JSON.stringify(selection),
+  });
+}
+
+export function resolveIpodSelection(
+  config: SarauConfig,
+  payload: { selection?: IpodSyncSelection; budget_bytes?: number },
+): Promise<IpodResolveResponse> {
+  return fetchJson<IpodResolveResponse>(config, "/api/ipod/resolve", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function importRockboxScrobbles(
+  config: SarauConfig,
+  payload: {
+    entries: RockboxScrobbleEntry[];
+    device_name?: string;
+    forward_to_navidrome?: boolean;
+  },
+): Promise<ImportScrobblesResponse> {
+  return fetchJson<ImportScrobblesResponse>(config, "/api/stats/import-scrobbles", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
 }

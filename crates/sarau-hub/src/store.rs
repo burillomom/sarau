@@ -4,7 +4,9 @@ use std::sync::{Arc, Mutex};
 
 use anyhow::{Context, Result};
 use rusqlite::{params, Connection, OptionalExtension};
-use sarau_core::{DeviceInfo, DownloadJob, Lyrics, LyricsSearchHit, PersistedSession, Track};
+use sarau_core::{
+    DeviceInfo, DownloadJob, IpodSyncSelection, Lyrics, LyricsSearchHit, PersistedSession, Track,
+};
 
 use crate::stats::{
     current_month_key, month_key_for_ms, HourBucket, ListeningStats, RecentPlay, StatAlbum,
@@ -165,6 +167,19 @@ impl SessionStore {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         conn.execute("DELETE FROM kv_settings WHERE key = ?1", params![key])?;
         Ok(())
+    }
+
+    pub fn load_ipod_selection(&self) -> Result<IpodSyncSelection> {
+        match self.get_setting("ipod_selection")? {
+            Some(raw) => serde_json::from_str(&raw)
+                .context("failed to deserialize persisted ipod_selection"),
+            None => Ok(IpodSyncSelection::default()),
+        }
+    }
+
+    pub fn save_ipod_selection(&self, sel: &IpodSyncSelection) -> Result<()> {
+        let json = serde_json::to_string(sel)?;
+        self.set_setting("ipod_selection", &json)
     }
 
     pub fn get_album_formats(&self, album_ids: &[String]) -> HashMap<String, String> {
@@ -540,6 +555,62 @@ impl SessionStore {
             ),
             None => ("".into(), "Desconhecido".into(), "unknown".into()),
         };
+
+        let clamped_listened = if track.duration_ms > 0 {
+            listened_ms.min(track.duration_ms)
+        } else {
+            listened_ms
+        };
+
+        conn.execute(
+            "INSERT INTO play_history (
+                track_id, title, artist, artist_id, album, album_id, cover_art_id, genre,
+                duration_ms, listened_ms, device_id, device_name, device_kind, played_at_ms
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+            params![
+                track.id,
+                track.title,
+                track.artist,
+                track.artist_id,
+                track.album,
+                track.album_id,
+                track.cover_art_id,
+                track.genre,
+                track.duration_ms as i64,
+                clamped_listened as i64,
+                device_id,
+                device_name,
+                device_kind,
+                played_at_ms as i64,
+            ],
+        )?;
+        Ok(true)
+    }
+
+    /// Inserts a historical play (e.g. from Rockbox `.scrobbler.log`) with idempotent
+    /// deduplication against ANY existing play of the same track within ±60 seconds.
+    pub fn record_historical_play(
+        &self,
+        track: &Track,
+        listened_ms: u64,
+        device_id: &str,
+        device_name: &str,
+        device_kind: &str,
+        played_at_ms: u64,
+    ) -> Result<bool> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let existing: Option<i64> = conn
+            .query_row(
+                "SELECT id FROM play_history
+                 WHERE track_id = ?1 AND ABS(played_at_ms - ?2) < 60000
+                 LIMIT 1",
+                params![track.id, played_at_ms as i64],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if existing.is_some() {
+            return Ok(false);
+        }
 
         let clamped_listened = if track.duration_ms > 0 {
             listened_ms.min(track.duration_ms)
@@ -1029,5 +1100,59 @@ mod tests {
         // Multi-line phrase matching works too.
         let hits2 = store.search_lyrics_cache("CORAÇÃO VAI", 10);
         assert_eq!(hits2.len(), 1);
+    }
+
+    #[test]
+    fn ipod_selection_defaults_empty_and_round_trips() {
+        let store = SessionStore::in_memory().unwrap();
+        let initial = store.load_ipod_selection().unwrap();
+        assert!(initial.album_ids.is_empty());
+        assert!(initial.artist_ids.is_empty());
+        assert!(initial.genres.is_empty());
+        assert!(initial.playlist_ids.is_empty());
+        assert!(!initial.smart_fill_enabled);
+        assert!(!initial.delete_unselected);
+        assert_eq!(initial.artwork_max_px, 300);
+
+        let updated = IpodSyncSelection {
+            album_ids: vec!["alb-1".into()],
+            genres: vec!["Grunge".into()],
+            rockbox_tint: "emerald".into(),
+            ..initial
+        };
+        store.save_ipod_selection(&updated).unwrap();
+        let loaded = store.load_ipod_selection().unwrap();
+        assert_eq!(loaded, updated);
+    }
+
+    #[test]
+    fn record_historical_play_deduplicates_out_of_order_timestamps() {
+        let store = SessionStore::in_memory().unwrap();
+        let t = sample_track("t-ipod", "alb-construcao", "Chico Buarque", "MPB");
+        let ts_old = 1_700_000_000_000;
+        let ts_new = 1_700_000_500_000;
+        assert!(store
+            .record_historical_play(&t, 180_000, "ipod-rockbox", "iPod 5.5G (Rockbox)", "ipod", ts_new)
+            .unwrap());
+        assert!(store
+            .record_historical_play(&t, 180_000, "ipod-rockbox", "iPod 5.5G (Rockbox)", "ipod", ts_old)
+            .unwrap());
+        // Duplicate within 60s of the older play -> rejected even though newer play exists.
+        assert!(!store
+            .record_historical_play(
+                &t,
+                180_000,
+                "ipod-rockbox",
+                "iPod 5.5G (Rockbox)",
+                "ipod",
+                ts_old + 25_000
+            )
+            .unwrap());
+        let stats = store.query_stats("all", None, None, 0).unwrap();
+        assert_eq!(stats.total_plays, 2);
+        assert!(stats
+            .by_device
+            .iter()
+            .any(|d| d.device_name == "iPod 5.5G (Rockbox)" && d.plays == 2));
     }
 }

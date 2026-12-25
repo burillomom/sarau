@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ArrowLeft, ListMusic, ListPlus, Play, Shuffle } from "lucide-react";
+import { ArrowLeft, HardDrive, ListMusic, ListPlus, Play, Shuffle } from "lucide-react";
 import type { PlaylistDetail } from "../types/protocol";
 import { getPlaylistDetail } from "../lib/api";
 import { formatTotalDuration } from "../lib/format";
@@ -13,6 +13,8 @@ export function PlaylistDetailView({ id }: { id: string }) {
   const playTracks = useSarauStore((s) => s.playTracks);
   const sendCommand = useSarauStore((s) => s.sendCommand);
   const goBack = useSarauStore((s) => s.goBack);
+  const ipodSelected = useSarauStore((s) => s.ipodSelection.playlist_ids.includes(id));
+  const toggleIpodPlaylist = useSarauStore((s) => s.toggleIpodPlaylist);
 
   const [detail, setDetail] = useState<PlaylistDetail | null>(null);
   const [loading, setLoading] = useState(true);
@@ -123,6 +125,18 @@ export function PlaylistDetailView({ id }: { id: string }) {
               className="btn-press inline-flex h-10 w-10 items-center justify-center rounded-full border border-border bg-surface text-ink-muted hover:bg-surface-hover hover:text-ink"
             >
               <ListPlus className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => void toggleIpodPlaylist(playlist.id)}
+              className={`btn-press inline-flex h-10 items-center gap-1.5 rounded-full border px-3.5 text-xs font-medium whitespace-nowrap ${
+                ipodSelected
+                  ? "border-accent-border bg-accent-soft text-accent-strong"
+                  : "border-border bg-surface text-ink-muted hover:bg-surface-hover hover:text-ink"
+              }`}
+            >
+              <HardDrive className="h-3.5 w-3.5" />
+              <span>{ipodSelected ? "No iPod" : "iPod"}</span>
             </button>
           </div>
         </div>

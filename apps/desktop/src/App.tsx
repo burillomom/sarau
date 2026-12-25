@@ -36,6 +36,7 @@ import { PlaylistDetailView } from "./views/PlaylistDetailView";
 import { PlaylistsView } from "./views/PlaylistsView";
 import { SearchView } from "./views/SearchView";
 import { StatsView } from "./views/StatsView";
+import { IpodView } from "./views/IpodView";
 
 export function App() {
   const t = useStrings();
@@ -141,6 +142,8 @@ export function App() {
         return <FavoritesView />;
       case "stats":
         return <StatsView />;
+      case "ipod":
+        return <IpodView />;
       case "downloads":
         return <DownloadsView />;
       case "search":

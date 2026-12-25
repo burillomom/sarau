@@ -3,6 +3,7 @@ import {
   BarChart3,
   Disc3,
   Download,
+  HardDrive,
   Heart,
   Home,
   ListMusic,
@@ -27,6 +28,7 @@ const NAV_ITEMS: Array<{ id: AppView["name"]; label: string; icon: typeof Home }
   { id: "playlists", label: "Playlists", icon: ListMusic },
   { id: "favorites", label: "Favoritos", icon: Heart },
   { id: "stats", label: "Resumo", icon: BarChart3 },
+  { id: "ipod", label: "iPod", icon: HardDrive },
 ];
 
 export function Sidebar() {
@@ -39,6 +41,7 @@ export function Sidebar() {
   const setPartyOpen = useSarauStore((s) => s.setPartyOpen);
   const partyStatus = useSarauStore((s) => s.partyStatus);
   const slskdEnabled = useSarauStore((s) => s.slskdEnabled);
+  const ipodConnected = useSarauStore((s) => s.ipodDevices.length > 0);
   const activeDownloads = useSarauStore(
     (s) =>
       s.downloadJobs.filter(
@@ -55,6 +58,7 @@ export function Sidebar() {
     playlists: t.navPlaylists,
     favorites: t.navFavorites,
     stats: "Resumo",
+    ipod: "iPod",
   };
 
   const isNavActive = (id: AppView["name"]) => {
@@ -113,7 +117,11 @@ export function Sidebar() {
                   <Icon className={`h-4 w-4 shrink-0 ${active ? "text-accent-strong" : ""}`} />
                   <span className="whitespace-nowrap">{navLabels[id] ?? label}</span>
                 </span>
-                {active && <span className="sarau-square-dot relative z-10" aria-hidden="true" />}
+                {id === "ipod" && ipodConnected ? (
+                  <span className="relative z-10 h-1.5 w-1.5 bg-ok" aria-label="Conectado" />
+                ) : (
+                  active && <span className="sarau-square-dot relative z-10" aria-hidden="true" />
+                )}
               </button>
             );
           })}

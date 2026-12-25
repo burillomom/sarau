@@ -1,0 +1,62 @@
+# Sarau WPS (terracotta) - 320x240 iPod Video 5.5G
+%wd
+%X(sarau-terracotta/backdrop-wps.bmp)
+%Fl(2,sarau-11.fnt)
+%Fl(3,sarau-13.fnt)
+%Fl(4,sarau-14b.fnt)
+%Fl(5,sarau-17b.fnt)
+
+%xl(P,sarau-terracotta/playmode.bmp,0,0,5)
+%xl(B,sarau-terracotta/battery.bmp,0,0,11)
+%xl(S,sarau-terracotta/shuffle.bmp,0,0,2)
+%xl(R,sarau-terracotta/repeat.bmp,0,0,5)
+%xl(H,sarau-terracotta/hold.bmp,0,0,2)
+
+# Top bar status cluster
+%V(192,8,8,10,-)
+%?mh<%xd(Hb)|%xd(Ha)>
+%V(205,8,11,10,-)
+%?ps<%xd(Sb)|%xd(Sa)>
+%V(220,8,11,10,-)
+%?mm<%xd(Ra)|%xd(Rb)|%xd(Rc)|%xd(Rd)|%xd(Re)>
+%V(235,8,10,10,-)
+%?mp<%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|%xd(Pe)>
+%V(248,5,34,15,2)%Vf(aba397)
+%ar%?cc<%cH:%cM|>
+%V(286,8,22,10,-)
+%?bp<%?bc<%xd(Ba)|%xd(Bk)>|%?bl<%xd(Bb)|%xd(Bc)|%xd(Bd)|%xd(Be)|%xd(Bf)|%xd(Bg)|%xd(Bh)|%xd(Bi)|%xd(Bj)|%xd(Bk)>>
+
+# Album Art (134x134 centered inside 136x136 architectural frame)
+%?C<%Vd(a)|%Vd(b)>
+%Vl(a,15,35,134,134,-)
+%Cl(0,0,134,134,c,c)
+%Cd
+
+%Vl(b,15,142,134,16,2)%Vf(7f776d)
+%acSEM CAPA
+
+# Right column: track metadata
+%V(160,36,148,22,5)%Vf(f0ece4)
+%s%al%?it<%it|%fn>
+
+%V(160,61,148,18,3)%Vf(d96f4b)
+%s%al%?ia<%ia|%?iA<%iA|%d(2)>>
+
+%V(160,81,148,15,2)%Vf(aba397)
+%s%al%?id<%id|%d(1)>%?iy< · %iy|>
+
+%V(160,101,148,15,2)%Vf(7f776d)
+%al%fc · %fbk · %pp/%pe
+
+%V(167,132,141,14,2)%Vf(7f776d)
+%alA SEGUIR
+
+%V(160,147,148,18,3)%Vf(aba397)
+%s%al%?It<%It|%Fn>
+
+# Bottom console: progress bar + elapsed / volume / total
+%V(14,196,292,6,-)
+%pb(0,0,292,6,sarau-terracotta/pb.bmp)
+
+%V(14,209,292,16,2)%Vf(aba397)
+%al%pc%ac%?mv<VOL %pv dB|%?mp<|TOCANDO|PAUSADO|AVANCANDO|RETROCEDENDO>>%ar%pt

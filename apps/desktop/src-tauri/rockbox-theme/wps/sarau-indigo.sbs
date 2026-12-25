@@ -1,0 +1,27 @@
+# Sarau SBS (indigo) - 320x240 iPod Video 5.5G
+%wd
+%X(sarau-indigo/backdrop-sbs.bmp)
+%Fl(2,sarau-11.fnt)
+%Fl(4,sarau-14b.fnt)
+
+%xl(P,sarau-indigo/playmode.bmp,0,0,5)
+%xl(B,sarau-indigo/battery.bmp,0,0,11)
+
+# Main UI list viewport
+%Vi(-,10,32,300,174,1)
+
+# Header screen title
+%V(82,3,142,19,4)%Vf(f0ece4)
+%s%al%Lt
+
+# Header right: playmode + clock + battery
+%V(235,8,10,10,-)
+%?mp<%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|%xd(Pe)>
+%V(248,5,34,15,2)%Vf(aba397)
+%ar%?cc<%cH:%cM|>
+%V(286,8,22,10,-)
+%?bp<%?bc<%xd(Ba)|%xd(Bk)>|%?bl<%xd(Bb)|%xd(Bc)|%xd(Bd)|%xd(Be)|%xd(Bf)|%xd(Bg)|%xd(Bh)|%xd(Bi)|%xd(Bj)|%xd(Bk)>>
+
+# Bottom mini "Na vitrola" bar
+%V(22,217,286,16,2)%Vf(aba397)
+%?mp<sarau · pronto|%s%al%?it<%it|%fn> · %?ia<%ia|%d(2)>|%s%alPAUSA · %?it<%it|%fn>|%s%al%?it<%it|%fn>|%s%al%?it<%it|%fn>>

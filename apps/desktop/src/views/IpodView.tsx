@@ -1,0 +1,1349 @@
+import { useEffect, useMemo, useState } from "react";
+import {
+  Activity,
+  Archive,
+  Check,
+  CheckCircle2,
+  Disc3,
+  Download,
+  FolderOpen,
+  Unplug,
+  HardDrive,
+  Image as ImageIcon,
+  ListMusic,
+  Loader2,
+  Mic2,
+  Palette,
+  RefreshCw,
+  Search,
+  Sparkles,
+  Tags,
+  Upload,
+  Wrench,
+  X,
+} from "lucide-react";
+import type {
+  ArtworkOptimizeResult,
+  ImportScrobblesResponse,
+  IpodAlbumInspection,
+  IpodResolveResponse,
+  IpodSyncPlan,
+  IpodSyncProgress,
+  IpodSyncReport,
+  ParsedScrobbleLog,
+  RockboxTint,
+  SearchResults,
+} from "../types/protocol";
+import {
+  buildCoverUrl,
+  importRockboxScrobbles,
+  resolveIpodSelection,
+  searchLibrary,
+} from "../lib/api";
+import { isTauriEnvironment } from "../lib/config";
+import {
+  ipodArchiveScrobbles,
+  ipodCancelSync,
+  ipodConfigureRockbox,
+  ipodEjectDevice,
+  ipodExecuteSync,
+  ipodExportThemeZip,
+  ipodInspectAlbums,
+  ipodInstallTheme,
+  ipodOptimizeArtwork,
+  ipodPlanSync,
+  ipodReadScrobbles,
+  tauriListen,
+} from "../lib/tauriBridge";
+import { useSarauStore } from "../store/useSarauStore";
+import { ROCKBOX_TINT_META, RockboxThemePreview } from "../components/RockboxThemePreview";
+
+type TabId = "sync" | "theme" | "scrobbles" | "artwork";
+
+function fmtBytes(bytes: number): string {
+  const abs = Math.abs(bytes);
+  const sign = bytes < 0 ? "-" : "";
+  if (abs >= 1024 ** 3) return `${sign}${(abs / 1024 ** 3).toFixed(2)} GB`;
+  if (abs >= 1024 ** 2) return `${sign}${(abs / 1024 ** 2).toFixed(1)} MB`;
+  if (abs >= 1024) return `${sign}${(abs / 1024).toFixed(0)} KB`;
+  return `${sign}${abs} B`;
+}
+
+export function IpodView() {
+  const config = useSarauStore((s) => s.config);
+  const snapshot = useSarauStore((s) => s.snapshot);
+  const ipodSelection = useSarauStore((s) => s.ipodSelection);
+  const ipodDevices = useSarauStore((s) => s.ipodDevices);
+  const ipodCustomPath = useSarauStore((s) => s.ipodCustomPath);
+  const setIpodCustomPath = useSarauStore((s) => s.setIpodCustomPath);
+  const refreshIpodDevices = useSarauStore((s) => s.refreshIpodDevices);
+  const refreshIpodSelection = useSarauStore((s) => s.refreshIpodSelection);
+  const updateIpodSelection = useSarauStore((s) => s.updateIpodSelection);
+  const toggleIpodAlbum = useSarauStore((s) => s.toggleIpodAlbum);
+  const toggleIpodArtist = useSarauStore((s) => s.toggleIpodArtist);
+  const toggleIpodGenre = useSarauStore((s) => s.toggleIpodGenre);
+
+  const isTauri = isTauriEnvironment();
+  const [tab, setTab] = useState<TabId>("sync");
+  const [selectedMount, setSelectedMount] = useState<string>("");
+  const [manualPathInput, setManualPathInput] = useState(ipodCustomPath);
+  const [notice, setNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
+
+  // Sync tab state
+  const [quickQuery, setQuickQuery] = useState("");
+  const [quickResults, setQuickResults] = useState<SearchResults | null>(null);
+  const [resolving, setResolving] = useState(false);
+  const [resolved, setResolved] = useState<IpodResolveResponse | null>(null);
+  const [plan, setPlan] = useState<IpodSyncPlan | null>(null);
+  const [syncing, setSyncing] = useState(false);
+  const [progress, setProgress] = useState<IpodSyncProgress | null>(null);
+  const [syncReport, setSyncReport] = useState<IpodSyncReport | null>(null);
+
+  // Theme tab state
+  const [activateTheme, setActivateTheme] = useState(true);
+  const [themeBusy, setThemeBusy] = useState(false);
+
+  // Scrobbles tab state
+  const [scrobbleLog, setScrobbleLog] = useState<ParsedScrobbleLog | null>(null);
+  const [scrobbleBusy, setScrobbleBusy] = useState(false);
+  const [forwardNavidrome, setForwardNavidrome] = useState(true);
+  const [archiveAfter, setArchiveAfter] = useState(true);
+  const [importReport, setImportReport] = useState<ImportScrobblesResponse | null>(null);
+
+  // Artwork inspector tab state
+  const [inspection, setInspection] = useState<IpodAlbumInspection[] | null>(null);
+  const [inspectBusy, setInspectBusy] = useState(false);
+  const [optimizeBusy, setOptimizeBusy] = useState(false);
+  const [optimizeReport, setOptimizeReport] = useState<ArtworkOptimizeResult | null>(null);
+
+  const activeDevice = useMemo(() => {
+    if (ipodDevices.length === 0) return null;
+    return ipodDevices.find((d) => d.mount_path === selectedMount) ?? ipodDevices[0];
+  }, [ipodDevices, selectedMount]);
+
+  const currentTrack =
+    snapshot && snapshot.current_index !== null
+      ? (snapshot.queue[snapshot.current_index] ?? null)
+      : null;
+
+  useEffect(() => {
+    void refreshIpodSelection();
+    void refreshIpodDevices();
+  }, [refreshIpodSelection, refreshIpodDevices]);
+
+  useEffect(() => {
+    if (!activeDevice && ipodDevices.length > 0) {
+      setSelectedMount(ipodDevices[0].mount_path);
+    }
+  }, [activeDevice, ipodDevices]);
+
+  useEffect(() => {
+    if (!isTauri) return;
+    let dispose: (() => void) | null = null;
+    void tauriListen<IpodSyncProgress>("ipod-sync-progress", (evt) => {
+      setProgress(evt);
+    }).then((fn) => {
+      dispose = fn;
+    });
+    return () => {
+      dispose?.();
+    };
+  }, [isTauri]);
+
+  useEffect(() => {
+    const q = quickQuery.trim();
+    if (q.length < 2) {
+      setQuickResults(null);
+      return;
+    }
+    let cancelled = false;
+    const id = window.setTimeout(() => {
+      searchLibrary(config, q)
+        .then((res) => {
+          if (!cancelled) setQuickResults(res);
+        })
+        .catch(() => {});
+    }, 220);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(id);
+    };
+  }, [config, quickQuery]);
+
+  const selectionTotalCount =
+    ipodSelection.album_ids.length +
+    ipodSelection.artist_ids.length +
+    ipodSelection.genres.length +
+    ipodSelection.playlist_ids.length;
+
+  const handlePreviewPlan = async () => {
+    setNotice(null);
+    setSyncReport(null);
+    setResolving(true);
+    try {
+      const budgetBytes = activeDevice
+        ? Math.max(
+            0,
+            activeDevice.free_bytes - ipodSelection.reserve_free_mb * 1024 * 1024,
+          )
+        : undefined;
+      const res = await resolveIpodSelection(config, {
+        selection: ipodSelection,
+        budget_bytes: budgetBytes,
+      });
+      setResolved(res);
+      if (activeDevice && isTauri) {
+        const p = await ipodPlanSync(
+          activeDevice.mount_path,
+          res.tracks,
+          res.playlists,
+          ipodSelection.delete_unselected,
+        );
+        setPlan(p);
+      } else {
+        setPlan(null);
+      }
+    } catch (err) {
+      setNotice({
+        kind: "err",
+        text: err instanceof Error ? err.message : "Erro ao calcular plano de sync.",
+      });
+    } finally {
+      setResolving(false);
+    }
+  };
+
+  const handleExecuteSync = async () => {
+    if (!activeDevice) {
+      setNotice({ kind: "err", text: "Conecte o iPod ou informe uma pasta Rockbox." });
+      return;
+    }
+    setNotice(null);
+    setSyncReport(null);
+    setSyncing(true);
+    try {
+      let current = resolved;
+      if (!current) {
+        const budgetBytes = Math.max(
+          0,
+          activeDevice.free_bytes - ipodSelection.reserve_free_mb * 1024 * 1024,
+        );
+        current = await resolveIpodSelection(config, {
+          selection: ipodSelection,
+          budget_bytes: budgetBytes,
+        });
+        setResolved(current);
+      }
+      const report = await ipodExecuteSync({
+        mountPath: activeDevice.mount_path,
+        hubUrl: config.hubUrl,
+        token: config.authToken,
+        tracks: current.tracks,
+        playlists: current.playlists,
+        deleteUnselected: ipodSelection.delete_unselected,
+        artworkMaxPx: ipodSelection.artwork_max_px,
+        stripHeavyEmbeddedArt: ipodSelection.strip_heavy_embedded_art,
+      });
+      setSyncReport(report);
+      setNotice({
+        kind: report.cancelled ? "err" : "ok",
+        text: report.cancelled
+          ? "Sincronização cancelada."
+          : `Concluído: ${report.copied_tracks} copiadas, ${report.covers_written} capas otimizadas, ${report.playlists_written} playlists.`,
+      });
+      void refreshIpodDevices();
+      void handlePreviewPlan();
+    } catch (err) {
+      setNotice({
+        kind: "err",
+        text: err instanceof Error ? err.message : "Falha durante sincronização.",
+      });
+    } finally {
+      setSyncing(false);
+    }
+  };
+
+  const handleInstallTheme = async () => {
+    if (!activeDevice) {
+      setNotice({ kind: "err", text: "Conecte o iPod (ou aponte uma pasta .rockbox)." });
+      return;
+    }
+    setThemeBusy(true);
+    setNotice(null);
+    try {
+      const res = await ipodInstallTheme(
+        activeDevice.mount_path,
+        ipodSelection.rockbox_tint,
+        activateTheme,
+      );
+      setNotice({
+        kind: "ok",
+        text: `Tema Sarau (${ROCKBOX_TINT_META[res.tint as RockboxTint]?.label ?? res.tint}) instalado (${res.files_written} arquivos)${res.activated ? " e ativado no config.cfg!" : "."}`,
+      });
+      void refreshIpodDevices();
+    } catch (err) {
+      setNotice({ kind: "err", text: err instanceof Error ? err.message : "Erro ao instalar." });
+    } finally {
+      setThemeBusy(false);
+    }
+  };
+
+  const handleExportZip = async () => {
+    setThemeBusy(true);
+    setNotice(null);
+    try {
+      const path = await ipodExportThemeZip(ipodSelection.rockbox_tint);
+      setNotice({
+        kind: "ok",
+        text: `Pacote salvo em ${path} — extraia na raiz do iPod e ative o tema no Rockbox.`,
+      });
+    } catch (err) {
+      setNotice({ kind: "err", text: err instanceof Error ? err.message : "Erro ao exportar zip." });
+    } finally {
+      setThemeBusy(false);
+    }
+  };
+
+  const handleReadScrobbles = async () => {
+    if (!activeDevice) return;
+    setScrobbleBusy(true);
+    setNotice(null);
+    try {
+      const log = await ipodReadScrobbles(activeDevice.mount_path);
+      setScrobbleLog(log);
+    } catch (err) {
+      setNotice({ kind: "err", text: err instanceof Error ? err.message : "Erro ao ler log." });
+    } finally {
+      setScrobbleBusy(false);
+    }
+  };
+
+  const handleImportScrobbles = async () => {
+    if (!activeDevice || !scrobbleLog || scrobbleLog.entries.length === 0) return;
+    setScrobbleBusy(true);
+    setNotice(null);
+    try {
+      const rep = await importRockboxScrobbles(config, {
+        entries: scrobbleLog.entries,
+        device_name: activeDevice.target
+          ? `iPod (${activeDevice.target})`
+          : "iPod 5.5G (Rockbox)",
+        forward_to_navidrome: forwardNavidrome,
+      });
+      setImportReport(rep);
+      if (archiveAfter && rep.imported + rep.duplicates > 0) {
+        await ipodArchiveScrobbles(activeDevice.mount_path);
+        setScrobbleLog({ ...scrobbleLog, exists: false, listened_count: 0, entries: [] });
+        void refreshIpodDevices();
+      }
+      setNotice({
+        kind: "ok",
+        text: `Importação concluída: ${rep.imported} plays adicionados ao Sarau Wrapped (${rep.duplicates} duplicados, ${rep.unmatched} não encontrados).`,
+      });
+    } catch (err) {
+      setNotice({ kind: "err", text: err instanceof Error ? err.message : "Erro ao importar." });
+    } finally {
+      setScrobbleBusy(false);
+    }
+  };
+
+  const handleInspectArtwork = async () => {
+    if (!activeDevice) return;
+    setInspectBusy(true);
+    setOptimizeReport(null);
+    setNotice(null);
+    try {
+      const list = await ipodInspectAlbums(activeDevice.mount_path, ipodSelection.artwork_max_px);
+      setInspection(list);
+    } catch (err) {
+      setNotice({ kind: "err", text: err instanceof Error ? err.message : "Erro ao inspecionar." });
+    } finally {
+      setInspectBusy(false);
+    }
+  };
+
+  const handleOptimizeArtwork = async () => {
+    if (!activeDevice) return;
+    setOptimizeBusy(true);
+    setNotice(null);
+    try {
+      const rep = await ipodOptimizeArtwork(
+        activeDevice.mount_path,
+        ipodSelection.artwork_max_px,
+        ipodSelection.strip_heavy_embedded_art,
+      );
+      setOptimizeReport(rep);
+      setNotice({
+        kind: "ok",
+        text: `Capas otimizadas: ${rep.covers_optimized} | Tags pesadas limpas: ${rep.embedded_stripped_files} | Economia est.: ${fmtBytes(rep.bytes_saved_est)}.`,
+      });
+      void handleInspectArtwork();
+    } catch (err) {
+      setNotice({ kind: "err", text: err instanceof Error ? err.message : "Erro ao otimizar." });
+    } finally {
+      setOptimizeBusy(false);
+    }
+  };
+
+  const handleEject = async () => {
+    if (!activeDevice) return;
+    setNotice(null);
+    try {
+      await ipodEjectDevice(activeDevice.mount_path);
+      setNotice({ kind: "ok", text: `${activeDevice.label} ejetado com segurança.` });
+      void refreshIpodDevices();
+    } catch (err) {
+      setNotice({ kind: "err", text: err instanceof Error ? err.message : "Erro ao ejetar." });
+    }
+  };
+
+  const handleToggleRockboxCfg = async (scrobbler: boolean, tagcache: boolean) => {
+    if (!activeDevice) return;
+    try {
+      await ipodConfigureRockbox(activeDevice.mount_path, scrobbler, tagcache);
+      setNotice({ kind: "ok", text: "config.cfg do Rockbox atualizado com sucesso." });
+      void refreshIpodDevices();
+    } catch (err) {
+      setNotice({ kind: "err", text: err instanceof Error ? err.message : "Erro no config.cfg." });
+    }
+  };
+
+  const usedPct =
+    activeDevice && activeDevice.total_bytes > 0
+      ? Math.min(100, Math.round((activeDevice.used_bytes / activeDevice.total_bytes) * 100))
+      : 0;
+
+  return (
+    <div className="flex flex-col gap-6 pb-12">
+      {/* Header */}
+      <header className="flex flex-wrap items-end justify-between gap-4 border-b border-border-subtle pb-5">
+        <div className="flex flex-col gap-1">
+          <div className="flex items-center gap-2 text-xs font-medium text-ink-subtle">
+            <span className="sarau-square-dot" />
+            <span>iPod Video 5.5G · Rockbox · Lossless seletivo</span>
+          </div>
+          <h1 className="text-3xl font-semibold tracking-tight text-ink">iPod &amp; Rockbox</h1>
+          <p className="text-sm text-ink-muted">
+            Sincronize apenas o que você escolher — FLAC/MP3 originais + capas Baseline otimizadas,
+            sem letras.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => void refreshIpodDevices()}
+            className="btn-press inline-flex items-center gap-2 rounded-[6px] border border-border bg-surface px-3.5 py-2 text-xs font-medium text-ink hover:bg-surface-hover"
+          >
+            <RefreshCw className="h-3.5 w-3.5 text-accent" />
+            <span>Detectar USB</span>
+          </button>
+          {activeDevice && !activeDevice.is_custom_path && isTauri && (
+            <button
+              type="button"
+              onClick={() => void handleEject()}
+              className="btn-press inline-flex items-center gap-2 rounded-[6px] border border-border bg-surface px-3.5 py-2 text-xs font-medium text-ink hover:bg-surface-hover"
+            >
+              <Unplug className="h-3.5 w-3.5 text-ink-muted" />
+              <span>Ejetar</span>
+            </button>
+          )}
+        </div>
+      </header>
+
+      {/* Device Status Strip */}
+      <section className="rounded-[10px] border border-border-subtle bg-surface p-4">
+        {activeDevice ? (
+          <div className="flex flex-col gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="flex h-10 w-10 items-center justify-center rounded-[8px] border border-accent-border bg-accent-soft text-accent-strong">
+                  <HardDrive className="h-5 w-5" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm font-semibold text-ink">{activeDevice.label}</span>
+                    <span className="inline-flex items-center gap-1 rounded-[4px] bg-ok-soft px-1.5 py-0.5 text-[10px] font-semibold text-ok">
+                      Conectado
+                    </span>
+                    {activeDevice.is_custom_path && (
+                      <span className="rounded-[4px] border border-border px-1.5 py-0.5 text-[10px] text-ink-muted">
+                        Pasta manual
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-xs text-ink-muted tabular-nums">
+                    {activeDevice.target ?? "rockbox"}
+                    {activeDevice.version ? ` · v${activeDevice.version}` : ""}
+                    {activeDevice.memory_mb ? ` · ${activeDevice.memory_mb} MB RAM` : ""}
+                    {activeDevice.pending_scrobbles > 0
+                      ? ` · ${activeDevice.pending_scrobbles} scrobbles pendentes`
+                      : ""}
+                  </div>
+                </div>
+              </div>
+              <div className="text-right text-xs tabular-nums">
+                <div className="font-semibold text-ink">
+                  {fmtBytes(activeDevice.free_bytes)} livres
+                </div>
+                <div className="text-ink-subtle">
+                  de {fmtBytes(activeDevice.total_bytes)} ({usedPct}% usado)
+                </div>
+              </div>
+            </div>
+            <div className="h-1.5 w-full overflow-hidden rounded-[2px] bg-surface-elevated">
+              <div
+                className="h-full bg-accent transition-all duration-300"
+                style={{ width: `${usedPct}%` }}
+              />
+            </div>
+          </div>
+        ) : (
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-start gap-3">
+              <HardDrive className="mt-0.5 h-5 w-5 shrink-0 text-ink-subtle" />
+              <div>
+                <div className="text-sm font-medium text-ink">
+                  {isTauri
+                    ? "Nenhum iPod com Rockbox detectado no momento"
+                    : "Abra no Sarau Desktop para acessar o USB do iPod"}
+                </div>
+                <p className="text-xs text-ink-muted">
+                  Você já pode montar sua seleção seletiva, visualizar o tema 320×240 e exportar o
+                  pacote .zip mesmo sem o cabo.
+                </p>
+              </div>
+            </div>
+            {isTauri && (
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  value={manualPathInput}
+                  onChange={(e) => setManualPathInput(e.target.value)}
+                  placeholder="/caminho/pasta-rockbox"
+                  className="w-48 rounded-[6px] border border-border bg-bg px-2.5 py-1.5 text-xs text-ink placeholder:text-ink-subtle"
+                />
+                <button
+                  type="button"
+                  onClick={() => setIpodCustomPath(manualPathInput)}
+                  className="btn-press inline-flex items-center gap-1.5 rounded-[6px] border border-border bg-surface-elevated px-3 py-1.5 text-xs font-medium text-ink hover:bg-surface-hover"
+                >
+                  <FolderOpen className="h-3.5 w-3.5 text-accent" />
+                  <span>Apontar</span>
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+
+      {notice && (
+        <div
+          className={`flex items-center justify-between gap-3 rounded-[6px] border px-3.5 py-2.5 text-xs font-medium ${
+            notice.kind === "ok"
+              ? "border-ok/35 bg-ok-soft text-ok"
+              : "border-danger/35 bg-danger-soft text-danger"
+          }`}
+        >
+          <span>{notice.text}</span>
+          <button type="button" onClick={() => setNotice(null)} aria-label="Fechar aviso">
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Sub-tabs */}
+      <div className="flex flex-wrap gap-1 border-b border-border-subtle pb-2">
+        {(
+          [
+            { id: "sync", label: "Sincronizar", icon: Upload },
+            { id: "theme", label: "Tema Sarau (Rockbox)", icon: Palette },
+            { id: "scrobbles", label: "Scrobbles → Wrapped", icon: Activity },
+            { id: "artwork", label: "Inspetor & Capas", icon: ImageIcon },
+          ] as const
+        ).map(({ id, label, icon: Icon }) => {
+          const active = tab === id;
+          return (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setTab(id)}
+              className={`btn-press inline-flex items-center gap-2 rounded-[6px] px-3.5 py-2 text-xs font-semibold ${
+                active
+                  ? "bg-surface-active text-ink"
+                  : "text-ink-muted hover:bg-surface-hover hover:text-ink"
+              }`}
+            >
+              <Icon className={`h-3.5 w-3.5 ${active ? "text-accent-strong" : ""}`} />
+              <span>{label}</span>
+              {id === "sync" && selectionTotalCount > 0 && (
+                <span className="rounded-[3px] bg-accent-soft px-1.5 py-0.2 text-[10px] text-accent-strong tabular-nums">
+                  {selectionTotalCount}
+                </span>
+              )}
+              {id === "scrobbles" && (activeDevice?.pending_scrobbles ?? 0) > 0 && (
+                <span className="rounded-[3px] bg-ok-soft px-1.5 py-0.2 text-[10px] text-ok tabular-nums">
+                  {activeDevice?.pending_scrobbles}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* TAB 1: SELECTIVE SYNC */}
+      {tab === "sync" && (
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+          <div className="flex flex-col gap-5">
+            {/* Selection summary */}
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              {[
+                { label: "Álbuns", count: ipodSelection.album_ids.length, icon: Disc3 },
+                { label: "Artistas", count: ipodSelection.artist_ids.length, icon: Mic2 },
+                { label: "Gêneros", count: ipodSelection.genres.length, icon: Tags },
+                { label: "Playlists", count: ipodSelection.playlist_ids.length, icon: ListMusic },
+              ].map(({ label, count, icon: Icon }) => (
+                <div
+                  key={label}
+                  className="flex items-center justify-between rounded-[8px] border border-border-subtle bg-surface px-3.5 py-3"
+                >
+                  <div className="flex items-center gap-2 text-xs text-ink-muted">
+                    <Icon className="h-3.5 w-3.5 text-accent" />
+                    <span>{label}</span>
+                  </div>
+                  <span className="text-lg font-bold text-ink tabular-nums">{count}</span>
+                </div>
+              ))}
+            </div>
+
+            {/* Selected genre chips */}
+            {ipodSelection.genres.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-xs text-ink-subtle">Gêneros marcados:</span>
+                {ipodSelection.genres.map((g) => (
+                  <button
+                    key={g}
+                    type="button"
+                    onClick={() => void toggleIpodGenre(g)}
+                    className="btn-press inline-flex items-center gap-1.5 rounded-[4px] border border-accent-border bg-accent-soft px-2 py-0.5 text-xs font-medium text-accent-strong"
+                  >
+                    <span>{g}</span>
+                    <X className="h-3 w-3" />
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {/* Quick search to add albums/artists without leaving iPod tab */}
+            <div className="rounded-[10px] border border-border-subtle bg-surface p-4">
+              <div className="mb-3 flex items-center justify-between">
+                <h2 className="text-sm font-semibold text-ink">Adicionar à seleção do iPod</h2>
+                {selectionTotalCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void updateIpodSelection({
+                        ...ipodSelection,
+                        album_ids: [],
+                        artist_ids: [],
+                        genres: [],
+                        playlist_ids: [],
+                      })
+                    }
+                    className="btn-press text-xs text-ink-subtle hover:text-danger"
+                  >
+                    Limpar seleção
+                  </button>
+                )}
+              </div>
+              <div className="relative">
+                <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-ink-subtle" />
+                <input
+                  type="search"
+                  value={quickQuery}
+                  onChange={(e) => setQuickQuery(e.target.value)}
+                  placeholder="Buscar álbum ou artista para enviar ao iPod..."
+                  className="w-full rounded-[6px] border border-border bg-bg py-2 pr-3 pl-9 text-sm text-ink placeholder:text-ink-subtle"
+                />
+              </div>
+
+              {quickResults && (
+                <div className="mt-3 flex flex-col gap-2">
+                  {quickResults.albums.slice(0, 6).map((alb) => {
+                    const checked = ipodSelection.album_ids.includes(alb.id);
+                    return (
+                      <button
+                        key={alb.id}
+                        type="button"
+                        onClick={() => void toggleIpodAlbum(alb.id)}
+                        className="btn-press flex items-center justify-between gap-3 rounded-[6px] border border-border-subtle bg-bg/60 px-3 py-2 text-left hover:border-accent-border"
+                      >
+                        <div className="min-w-0">
+                          <div className="truncate text-sm font-medium text-ink">{alb.name}</div>
+                          <div className="truncate text-xs text-ink-muted">
+                            {alb.artist}
+                            {alb.year ? ` · ${alb.year}` : ""}
+                          </div>
+                        </div>
+                        <span
+                          className={`inline-flex shrink-0 items-center gap-1 rounded-[4px] border px-2 py-0.5 text-[11px] font-semibold ${
+                            checked
+                              ? "border-accent-border bg-accent-soft text-accent-strong"
+                              : "border-border text-ink-muted"
+                          }`}
+                        >
+                          {checked && <Check className="h-3 w-3" />}
+                          <span>{checked ? "No iPod" : "Adicionar"}</span>
+                        </span>
+                      </button>
+                    );
+                  })}
+                  {quickResults.artists.slice(0, 4).map((art) => {
+                    const checked = ipodSelection.artist_ids.includes(art.id);
+                    return (
+                      <button
+                        key={art.id}
+                        type="button"
+                        onClick={() => void toggleIpodArtist(art.id)}
+                        className="btn-press flex items-center justify-between gap-3 rounded-[6px] border border-border-subtle bg-bg/60 px-3 py-2 text-left hover:border-accent-border"
+                      >
+                        <div className="flex min-w-0 items-center gap-2">
+                          <Mic2 className="h-3.5 w-3.5 shrink-0 text-accent" />
+                          <span className="truncate text-sm font-medium text-ink">{art.name}</span>
+                          <span className="text-[10px] text-ink-subtle">Artista inteiro</span>
+                        </div>
+                        <span
+                          className={`inline-flex shrink-0 items-center gap-1 rounded-[4px] border px-2 py-0.5 text-[11px] font-semibold ${
+                            checked
+                              ? "border-accent-border bg-accent-soft text-accent-strong"
+                              : "border-border text-ink-muted"
+                          }`}
+                        >
+                          {checked && <Check className="h-3 w-3" />}
+                          <span>{checked ? "No iPod" : "Adicionar"}</span>
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              <p className="mt-3 text-xs text-ink-subtle">
+                Dica: você também pode marcar álbuns, artistas, ramos da árvore de gêneros e
+                playlists diretamente nas páginas da biblioteca usando o botão{" "}
+                <strong className="text-ink-muted">No iPod</strong>.
+              </p>
+            </div>
+
+            {/* Dry-run Plan Output */}
+            {(resolved || plan) && (
+              <div className="rounded-[10px] border border-border-subtle bg-surface p-4">
+                <h3 className="mb-3 text-sm font-semibold text-ink">Plano diferencial (Dry-Run)</h3>
+                <div className="grid grid-cols-2 gap-3 text-xs sm:grid-cols-4">
+                  <div>
+                    <div className="text-ink-subtle">Álbuns resolvidos</div>
+                    <div className="text-base font-bold text-ink tabular-nums">
+                      {resolved?.album_count ?? 0}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-ink-subtle">A copiar</div>
+                    <div className="text-base font-bold text-accent-strong tabular-nums">
+                      {plan ? `+${plan.to_copy_count}` : resolved?.tracks.length ?? 0}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-ink-subtle">Já em dia</div>
+                    <div className="text-base font-bold text-ok tabular-nums">
+                      {plan ? `=${plan.up_to_date_count}` : "—"}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-ink-subtle">A remover</div>
+                    <div className="text-base font-bold text-danger tabular-nums">
+                      {plan ? `-${plan.to_delete_count}` : "0"}
+                    </div>
+                  </div>
+                </div>
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border-subtle pt-3 text-xs text-ink-muted tabular-nums">
+                  <span>
+                    Transferência estimada:{" "}
+                    <strong className="text-ink">
+                      {fmtBytes(plan ? plan.transfer_bytes : resolved?.total_estimated_bytes ?? 0)}
+                    </strong>
+                  </span>
+                  {plan && (
+                    <span className={plan.fits ? "text-ok" : "text-danger"}>
+                      {plan.fits
+                        ? `Cabe! Sobram ${fmtBytes(plan.remaining_bytes)}`
+                        : `Falta espaço (${fmtBytes(plan.remaining_bytes)})`}
+                    </span>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* Progress bar while syncing */}
+            {syncing && progress && (
+              <div className="rounded-[10px] border border-accent-border bg-surface p-4">
+                <div className="mb-2 flex items-center justify-between gap-2 text-xs">
+                  <span className="flex items-center gap-2 font-medium text-ink">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-accent" />
+                    <span className="truncate">{progress.current_item}</span>
+                  </span>
+                  <span className="shrink-0 text-ink-muted tabular-nums">
+                    {progress.done}/{progress.total}
+                  </span>
+                </div>
+                <div className="h-1.5 w-full overflow-hidden rounded-[2px] bg-surface-elevated">
+                  <div
+                    className="h-full bg-accent transition-all duration-200"
+                    style={{
+                      width: `${progress.total > 0 ? Math.round((progress.done / progress.total) * 100) : 0}%`,
+                    }}
+                  />
+                </div>
+              </div>
+            )}
+
+            {syncReport && syncReport.errors.length > 0 && (
+              <div className="rounded-[8px] border border-danger/35 bg-danger-soft p-3 text-xs text-danger">
+                <div className="font-semibold">
+                  {syncReport.errors.length} falha(s) durante a cópia:
+                </div>
+                <ul className="mt-1 list-disc pl-4">
+                  {syncReport.errors.slice(0, 6).map((e) => (
+                    <li key={e}>{e}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+
+          {/* Right options rail */}
+          <aside className="flex flex-col gap-4 rounded-[10px] border border-border-subtle bg-surface p-4">
+            <h2 className="text-sm font-semibold text-ink">Otimização &amp; Regras</h2>
+            <div className="rounded-[6px] border border-border-subtle bg-bg/60 p-3 text-xs text-ink-muted">
+              Modo estrito: <strong className="text-ink">sem transcodificação</strong> (FLAC/MP3
+              originais) e <strong className="text-ink">sem letras (.lrc)</strong> para fluidez
+              máxima no 5.5G.
+            </div>
+
+            <label className="flex cursor-pointer items-start justify-between gap-3 text-xs">
+              <span>
+                <span className="block font-medium text-ink">Otimizar capas embutidas (&gt;150 KB)</span>
+                <span className="text-ink-subtle">
+                  Remove capas gigantes da cópia do iPod e salva cover.jpg Baseline.
+                </span>
+              </span>
+              <input
+                type="checkbox"
+                checked={ipodSelection.strip_heavy_embedded_art}
+                onChange={(e) =>
+                  void updateIpodSelection({
+                    ...ipodSelection,
+                    strip_heavy_embedded_art: e.target.checked,
+                  })
+                }
+                className="mt-0.5 accent-[var(--color-accent)]"
+              />
+            </label>
+
+            <label className="flex flex-col gap-1 text-xs">
+              <span className="flex justify-between font-medium text-ink tabular-nums">
+                <span>Resolução da capa (cover.jpg)</span>
+                <span className="text-accent-strong">{ipodSelection.artwork_max_px}×{ipodSelection.artwork_max_px}</span>
+              </span>
+              <input
+                type="range"
+                min={200}
+                max={500}
+                step={50}
+                value={ipodSelection.artwork_max_px}
+                onChange={(e) =>
+                  void updateIpodSelection({
+                    ...ipodSelection,
+                    artwork_max_px: Number(e.target.value),
+                  })
+                }
+                className="accent-[var(--color-accent)]"
+              />
+            </label>
+
+            <label className="flex cursor-pointer items-start justify-between gap-3 text-xs">
+              <span>
+                <span className="block font-medium text-ink">Remover faixas não selecionadas</span>
+                <span className="text-ink-subtle">
+                  Desligado por padrão para proteger arquivos que já estão no iPod.
+                </span>
+              </span>
+              <input
+                type="checkbox"
+                checked={ipodSelection.delete_unselected}
+                onChange={(e) =>
+                  void updateIpodSelection({
+                    ...ipodSelection,
+                    delete_unselected: e.target.checked,
+                  })
+                }
+                className="mt-0.5 accent-[var(--color-accent)]"
+              />
+            </label>
+
+            <label className="flex cursor-pointer items-start justify-between gap-3 border-t border-border-subtle pt-3 text-xs">
+              <span>
+                <span className="inline-flex items-center gap-1 font-medium text-ink">
+                  <Sparkles className="h-3 w-3 text-accent" />
+                  Smart Fill (opcional)
+                </span>
+                <span className="block text-ink-subtle">
+                  Completa espaço livre com mais ouvidos e recentes. Desligado por padrão.
+                </span>
+              </span>
+              <input
+                type="checkbox"
+                checked={ipodSelection.smart_fill_enabled}
+                onChange={(e) =>
+                  void updateIpodSelection({
+                    ...ipodSelection,
+                    smart_fill_enabled: e.target.checked,
+                  })
+                }
+                className="mt-0.5 accent-[var(--color-accent)]"
+              />
+            </label>
+
+            {ipodSelection.smart_fill_enabled && (
+              <label className="flex flex-col gap-1 text-xs">
+                <span className="flex justify-between font-medium text-ink tabular-nums">
+                  <span>Reservar livre</span>
+                  <span>{(ipodSelection.reserve_free_mb / 1024).toFixed(1)} GB</span>
+                </span>
+                <input
+                  type="range"
+                  min={512}
+                  max={16384}
+                  step={512}
+                  value={ipodSelection.reserve_free_mb}
+                  onChange={(e) =>
+                    void updateIpodSelection({
+                      ...ipodSelection,
+                      reserve_free_mb: Number(e.target.value),
+                    })
+                  }
+                  className="accent-[var(--color-accent)]"
+                />
+              </label>
+            )}
+
+            <div className="mt-2 flex flex-col gap-2">
+              <button
+                type="button"
+                disabled={resolving || syncing}
+                onClick={() => void handlePreviewPlan()}
+                className="btn-press inline-flex items-center justify-center gap-2 rounded-[6px] border border-border bg-surface-elevated px-4 py-2 text-xs font-semibold text-ink hover:bg-surface-hover disabled:opacity-50"
+              >
+                {resolving ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-accent" />
+                ) : (
+                  <Search className="h-3.5 w-3.5 text-accent" />
+                )}
+                <span>Simular (Dry-Run)</span>
+              </button>
+
+              {syncing ? (
+                <button
+                  type="button"
+                  onClick={() => ipodCancelSync()}
+                  className="btn-press inline-flex items-center justify-center gap-2 rounded-[6px] bg-danger px-4 py-2.5 text-xs font-semibold text-white"
+                >
+                  <X className="h-3.5 w-3.5" />
+                  <span>Cancelar</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={!activeDevice || !isTauri || (selectionTotalCount === 0 && !ipodSelection.smart_fill_enabled)}
+                  onClick={() => void handleExecuteSync()}
+                  className="btn-press inline-flex items-center justify-center gap-2 rounded-[6px] bg-accent px-4 py-2.5 text-xs font-semibold text-accent-ink hover:bg-accent-strong disabled:opacity-50"
+                >
+                  <Upload className="h-3.5 w-3.5" />
+                  <span>Sincronizar agora</span>
+                </button>
+              )}
+            </div>
+          </aside>
+        </div>
+      )}
+
+      {/* TAB 2: SARAU ROCKBOX THEME */}
+      {tab === "theme" && (
+        <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-[minmax(0,1fr)_380px]">
+          <div className="flex flex-col gap-5">
+            <div className="rounded-[10px] border border-border-subtle bg-surface p-5">
+              <h2 className="text-base font-semibold text-ink">
+                Tema oficial Sarau — Gabinete Acústico &amp; Encarte
+              </h2>
+              <p className="mt-1 text-xs text-ink-muted">
+                Desenhado sob medida para a tela 320×240 do iPod Video 5.5G com fonte{" "}
+                <strong className="text-ink">Satoshi</strong> anti-aliased (RB12 4-bit), wordmark
+                vetorial <strong className="text-ink">sarau■</strong> e barra &ldquo;Na
+                vitrola&rdquo; no rodapé dos menus.
+              </p>
+
+              <div className="mt-5 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                {(Object.keys(ROCKBOX_TINT_META) as RockboxTint[]).map((tintKey) => {
+                  const meta = ROCKBOX_TINT_META[tintKey];
+                  const selected = ipodSelection.rockbox_tint === tintKey;
+                  return (
+                    <button
+                      key={tintKey}
+                      type="button"
+                      onClick={() =>
+                        void updateIpodSelection({ ...ipodSelection, rockbox_tint: tintKey })
+                      }
+                      className={`btn-press flex items-center gap-3 rounded-[8px] border p-3 text-left ${
+                        selected
+                          ? "border-accent-border bg-surface-active"
+                          : "border-border-subtle bg-bg/50 hover:border-border"
+                      }`}
+                    >
+                      <span
+                        className="h-5 w-5 shrink-0 rounded-[4px] border border-white/10"
+                        style={{ backgroundColor: meta.swatch }}
+                      />
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 text-sm font-semibold text-ink">
+                          <span>{meta.label}</span>
+                          {selected && <Check className="h-3.5 w-3.5 text-accent-strong" />}
+                        </div>
+                        <div className="truncate text-[11px] text-ink-subtle">{meta.desc}</div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <label className="mt-5 flex cursor-pointer items-center gap-2.5 text-xs text-ink-muted">
+                <input
+                  type="checkbox"
+                  checked={activateTheme}
+                  onChange={(e) => setActivateTheme(e.target.checked)}
+                  className="accent-[var(--color-accent)]"
+                />
+                <span>
+                  Ativar automaticamente no <code className="text-ink">.rockbox/config.cfg</code>{" "}
+                  (cria backup <code className="text-ink">.sarau.bak</code>)
+                </span>
+              </label>
+
+              <div className="mt-5 flex flex-wrap gap-2.5">
+                <button
+                  type="button"
+                  disabled={!activeDevice || !isTauri || themeBusy}
+                  onClick={() => void handleInstallTheme()}
+                  className="btn-press inline-flex items-center gap-2 rounded-[6px] bg-accent px-4 py-2.5 text-xs font-semibold text-accent-ink hover:bg-accent-strong disabled:opacity-50"
+                >
+                  {themeBusy ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Palette className="h-3.5 w-3.5" />
+                  )}
+                  <span>Instalar tema no iPod</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={!isTauri || themeBusy}
+                  onClick={() => void handleExportZip()}
+                  className="btn-press inline-flex items-center gap-2 rounded-[6px] border border-border bg-surface-elevated px-4 py-2.5 text-xs font-semibold text-ink hover:bg-surface-hover disabled:opacity-50"
+                >
+                  <Download className="h-3.5 w-3.5 text-accent" />
+                  <span>Exportar pacote .zip</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <RockboxThemePreview
+            tint={ipodSelection.rockbox_tint}
+            sampleTitle={currentTrack?.title ?? "Construção"}
+            sampleArtist={currentTrack?.artist ?? "Chico Buarque"}
+            sampleAlbum={currentTrack?.album ?? "Construção"}
+            sampleYear={currentTrack?.year ?? 1971}
+            sampleCoverUrl={buildCoverUrl(config, currentTrack?.cover_art_id ?? null, 300)}
+          />
+        </div>
+      )}
+
+      {/* TAB 3: SCROBBLES -> WRAPPED */}
+      {tab === "scrobbles" && (
+        <div className="flex flex-col gap-5">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            <div className="rounded-[10px] border border-border-subtle bg-surface p-5">
+              <h2 className="text-sm font-semibold text-ink">
+                Importar <code className="text-accent-strong">.scrobbler.log</code> → Sarau Wrapped
+              </h2>
+              <p className="mt-1 text-xs text-ink-muted">
+                Tudo que você ouviu offline no iPod entra no seu Resumo mensal, Top Artistas e
+                Ritmo 24h com deduplicação automática (±60s).
+              </p>
+
+              <div className="mt-4 flex flex-col gap-2 text-xs text-ink-muted">
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={forwardNavidrome}
+                    onChange={(e) => setForwardNavidrome(e.target.checked)}
+                    className="accent-[var(--color-accent)]"
+                  />
+                  <span>Encaminhar plays também ao Navidrome</span>
+                </label>
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={archiveAfter}
+                    onChange={(e) => setArchiveAfter(e.target.checked)}
+                    className="accent-[var(--color-accent)]"
+                  />
+                  <span>Arquivar e limpar .scrobbler.log após importar</span>
+                </label>
+              </div>
+
+              <div className="mt-5 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={!activeDevice || !isTauri || scrobbleBusy}
+                  onClick={() => void handleReadScrobbles()}
+                  className="btn-press inline-flex items-center gap-2 rounded-[6px] border border-border bg-surface-elevated px-3.5 py-2 text-xs font-semibold text-ink hover:bg-surface-hover disabled:opacity-50"
+                >
+                  <RefreshCw className="h-3.5 w-3.5 text-accent" />
+                  <span>Ler .scrobbler.log</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={
+                    !activeDevice ||
+                    !scrobbleLog ||
+                    scrobbleLog.listened_count === 0 ||
+                    scrobbleBusy
+                  }
+                  onClick={() => void handleImportScrobbles()}
+                  className="btn-press inline-flex items-center gap-2 rounded-[6px] bg-accent px-4 py-2 text-xs font-semibold text-accent-ink hover:bg-accent-strong disabled:opacity-50"
+                >
+                  {scrobbleBusy ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Archive className="h-3.5 w-3.5" />
+                  )}
+                  <span>Importar para o Wrapped</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="rounded-[10px] border border-border-subtle bg-surface p-5">
+              <h2 className="text-sm font-semibold text-ink">Ajustes rápidos no Rockbox</h2>
+              <p className="mt-1 text-xs text-ink-muted">
+                Configure <code className="text-ink">.rockbox/config.cfg</code> sem navegar pelos
+                submenus.
+              </p>
+              <div className="mt-4 flex flex-col gap-3">
+                <label className="flex cursor-pointer items-center justify-between text-xs">
+                  <span className="font-medium text-ink">Audioscrobbler (.scrobbler.log)</span>
+                  <input
+                    type="checkbox"
+                    disabled={!activeDevice}
+                    checked={activeDevice?.audioscrobbler_enabled ?? false}
+                    onChange={(e) =>
+                      void handleToggleRockboxCfg(
+                        e.target.checked,
+                        activeDevice?.tagcache_autoupdate ?? true,
+                      )
+                    }
+                    className="accent-[var(--color-accent)]"
+                  />
+                </label>
+                <label className="flex cursor-pointer items-center justify-between text-xs">
+                  <span className="font-medium text-ink">Atualização automática do banco (tagcache)</span>
+                  <input
+                    type="checkbox"
+                    disabled={!activeDevice}
+                    checked={activeDevice?.tagcache_autoupdate ?? false}
+                    onChange={(e) =>
+                      void handleToggleRockboxCfg(
+                        activeDevice?.audioscrobbler_enabled ?? true,
+                        e.target.checked,
+                      )
+                    }
+                    className="accent-[var(--color-accent)]"
+                  />
+                </label>
+              </div>
+            </div>
+          </div>
+
+          {scrobbleLog && (
+            <div className="rounded-[10px] border border-border-subtle bg-surface p-4 text-xs">
+              <div className="mb-2 flex items-center justify-between text-ink">
+                <span className="font-semibold">
+                  {scrobbleLog.exists
+                    ? `${scrobbleLog.listened_count} ouvidas · ${scrobbleLog.skipped_count} puladas (TZ: ${scrobbleLog.tz_mode})`
+                    : "Nenhum .scrobbler.log encontrado na raiz do iPod."}
+                </span>
+              </div>
+              {scrobbleLog.entries.length > 0 && (
+                <div className="max-h-60 overflow-y-auto divide-y divide-border-subtle">
+                  {scrobbleLog.entries.slice(0, 40).map((e, i) => (
+                    <div key={`${e.played_at_sec}-${i}`} className="flex justify-between py-1.5">
+                      <span className="truncate text-ink">
+                        {e.artist} — {e.title}
+                      </span>
+                      <span className="shrink-0 pl-3 text-ink-subtle tabular-nums">
+                        {e.rating === "S" ? "Pulada" : "Ouvida"}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {importReport && (
+            <div className="rounded-[10px] border border-ok/35 bg-ok-soft p-4 text-xs text-ink">
+              <div className="font-semibold text-ok">Resumo da importação</div>
+              <div className="mt-1 tabular-nums">
+                Recebidas: {importReport.total_received} · Importadas: {importReport.imported} ·
+                Duplicadas: {importReport.duplicates} · Puladas: {importReport.skipped} · Não
+                encontradas: {importReport.unmatched}
+              </div>
+              {importReport.unmatched_samples.length > 0 && (
+                <div className="mt-2 text-ink-muted">
+                  Amostra não encontrada: {importReport.unmatched_samples.join(", ")}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB 4: INSPECTOR & ARTWORK */}
+      {tab === "artwork" && (
+        <div className="flex flex-col gap-5">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-border-subtle bg-surface p-4">
+            <div>
+              <h2 className="text-sm font-semibold text-ink">
+                Inspetor &amp; Auto-cura de Capas (Baseline JPEG)
+              </h2>
+              <p className="text-xs text-ink-muted">
+                Detecta capas ausentes, corrompidas, JPEG progressivo (SOF2) e tags embutidas
+                pesadas (&gt;150 KB) que causam engasgos no iPod 5.5G.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={!activeDevice || !isTauri || inspectBusy}
+                onClick={() => void handleInspectArtwork()}
+                className="btn-press inline-flex items-center gap-2 rounded-[6px] border border-border bg-surface-elevated px-3.5 py-2 text-xs font-semibold text-ink hover:bg-surface-hover disabled:opacity-50"
+              >
+                {inspectBusy ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-accent" />
+                ) : (
+                  <Search className="h-3.5 w-3.5 text-accent" />
+                )}
+                <span>Escanear iPod</span>
+              </button>
+              <button
+                type="button"
+                disabled={!activeDevice || !isTauri || optimizeBusy}
+                onClick={() => void handleOptimizeArtwork()}
+                className="btn-press inline-flex items-center gap-2 rounded-[6px] bg-accent px-4 py-2 text-xs font-semibold text-accent-ink hover:bg-accent-strong disabled:opacity-50"
+              >
+                {optimizeBusy ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Wrench className="h-3.5 w-3.5" />
+                )}
+                <span>Otimizar &amp; Reparar Capas</span>
+              </button>
+            </div>
+          </div>
+
+          {optimizeReport && (
+            <div className="rounded-[8px] border border-ok/35 bg-ok-soft px-4 py-3 text-xs text-ok tabular-nums">
+              {optimizeReport.inspected_albums} álbuns analisados ·{" "}
+              {optimizeReport.covers_optimized} capas convertidas para Baseline JPEG{" "}
+              {ipodSelection.artwork_max_px}×{ipodSelection.artwork_max_px} ·{" "}
+              {optimizeReport.embedded_stripped_files} tags pesadas limpas ·{" "}
+              {fmtBytes(optimizeReport.bytes_saved_est)} economizados
+            </div>
+          )}
+
+          {inspection && (
+            <div className="overflow-x-auto rounded-[10px] border border-border-subtle bg-surface">
+              {inspection.length === 0 ? (
+                <div className="p-6 text-center text-xs text-ink-muted">
+                  Nenhum álbum encontrado na pasta Music do iPod.
+                </div>
+              ) : (
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-border-subtle text-ink-subtle">
+                    <tr>
+                      <th className="px-4 py-2.5 font-medium">Álbum</th>
+                      <th className="px-3 py-2.5 font-medium">Faixas</th>
+                      <th className="px-3 py-2.5 font-medium">Capa</th>
+                      <th className="px-4 py-2.5 font-medium">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border-subtle">
+                    {inspection.map((a) => (
+                      <tr key={a.rel_dir} className="hover:bg-surface-hover/50">
+                        <td className="px-4 py-2.5">
+                          <div className="font-medium text-ink">{a.album}</div>
+                          <div className="text-[11px] text-ink-muted">{a.artist}</div>
+                        </td>
+                        <td className="px-3 py-2.5 tabular-nums text-ink-muted">
+                          {a.track_count}
+                        </td>
+                        <td className="px-3 py-2.5 tabular-nums text-ink-muted">
+                          {a.cover_width > 0
+                            ? `${a.cover_width}×${a.cover_height} (${fmtBytes(a.cover_size_bytes)})`
+                            : "—"}
+                        </td>
+                        <td className="px-4 py-2.5">
+                          {a.status === "ok" ? (
+                            <span className="inline-flex items-center gap-1 rounded-[4px] bg-ok-soft px-2 py-0.5 font-semibold text-ok">
+                              <CheckCircle2 className="h-3 w-3" />
+                              OK
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 rounded-[4px] bg-accent-soft px-2 py-0.5 font-semibold text-accent-strong">
+                              {a.status === "progressive"
+                                ? "Progressiva"
+                                : a.status === "oversized"
+                                  ? "Gigante"
+                                  : a.status === "corrupted"
+                                    ? "Corrompida"
+                                    : a.status === "heavy_embedded"
+                                      ? "Tag pesada"
+                                      : "Sem capa"}
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          )}
+
+          {!inspection && (
+            <div className="flex items-center justify-center rounded-[10px] border border-dashed border-border py-10 text-xs text-ink-subtle">
+              Clique em &ldquo;Escanear iPod&rdquo; para auditar capas e tags pesadas.
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

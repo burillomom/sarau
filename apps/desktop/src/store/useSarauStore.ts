@@ -2,9 +2,11 @@ import { create } from "zustand";
 import type {
   ClientCommand,
   DownloadJob,
+  IpodSyncSelection,
   PartyStatus,
   Playlist,
   RepeatMode,
+  RockboxDevice,
   ServerMessage,
   SessionSnapshot,
   SleepTimer,
@@ -16,24 +18,47 @@ import {
   checkHealth,
   getCurrentWeather,
   getDownloads,
+  getIpodSelection,
   getPlaylists,
   requestAlbumDownload as apiRequestAlbumDownload,
+  saveIpodSelection,
   setStarred as apiSetStarred,
   type RequestDownloadPayload,
 } from "../lib/api";
 import { AudioEngine } from "../lib/audioEngine";
 import { applyAmbientFromCover } from "../lib/colorExtract";
 import { ConnectClient, type ConnectionState } from "../lib/connect";
-import { applyTint, loadConfig, saveConfig, type AccentTint, type SarauConfig } from "../lib/config";
+import {
+  applyTint,
+  isTauriEnvironment,
+  loadConfig,
+  saveConfig,
+  type AccentTint,
+  type SarauConfig,
+} from "../lib/config";
 import {
   broadcastIslandState,
   configureIsland,
   focusMainWindow,
+  ipodListDevices,
   tauriListen,
   updateOsMediaMetadata,
   updateOsPlaybackState,
   type MediaControlEventPayload,
 } from "../lib/tauriBridge";
+
+const EMPTY_IPOD_SELECTION: IpodSyncSelection = {
+  album_ids: [],
+  artist_ids: [],
+  genres: [],
+  playlist_ids: [],
+  smart_fill_enabled: false,
+  delete_unselected: false,
+  reserve_free_mb: 1024,
+  artwork_max_px: 300,
+  strip_heavy_embedded_art: true,
+  rockbox_tint: "brass",
+};
 
 export type AppView =
   | { name: "home" }
@@ -47,6 +72,7 @@ export type AppView =
   | { name: "playlist"; id: string }
   | { name: "favorites" }
   | { name: "stats" }
+  | { name: "ipod" }
   | { name: "downloads" }
   | { name: "search"; query?: string };
 
@@ -68,6 +94,9 @@ interface SarauState {
   slskdEnabled: boolean;
   tagEditingEnabled: boolean;
   downloadJobs: DownloadJob[];
+  ipodSelection: IpodSyncSelection;
+  ipodDevices: RockboxDevice[];
+  ipodCustomPath: string;
   errorToast: string | null;
 
   init: () => void;
@@ -86,6 +115,14 @@ interface SarauState {
   refreshPlaylists: () => Promise<void>;
   refreshWeather: () => Promise<void>;
   refreshDownloads: () => Promise<void>;
+  refreshIpodSelection: () => Promise<void>;
+  refreshIpodDevices: () => Promise<void>;
+  setIpodCustomPath: (path: string) => void;
+  updateIpodSelection: (next: IpodSyncSelection) => Promise<void>;
+  toggleIpodAlbum: (albumId: string) => Promise<void>;
+  toggleIpodArtist: (artistId: string) => Promise<void>;
+  toggleIpodGenre: (genre: string) => Promise<void>;
+  toggleIpodPlaylist: (playlistId: string) => Promise<void>;
   requestAlbumDownload: (payload: RequestDownloadPayload) => Promise<DownloadJob | null>;
 
   sendCommand: (command: ClientCommand) => void;
@@ -113,6 +150,7 @@ let unlistenMedia: (() => void) | null = null;
 let unlistenIsland: (() => void) | null = null;
 let lastIslandPushMs = 0;
 let downloadsTimer: number | null = null;
+let ipodTimer: number | null = null;
 let weatherTimer: number | null = null;
 let visibilityHandler: (() => void) | null = null;
 let lastWeatherFetchMs = 0;
@@ -195,6 +233,9 @@ export const useSarauStore = create<SarauState>((set, get) => ({
   slskdEnabled: false,
   tagEditingEnabled: false,
   downloadJobs: [],
+  ipodSelection: EMPTY_IPOD_SELECTION,
+  ipodDevices: [],
+  ipodCustomPath: "",
   errorToast: null,
 
   init: () => {
@@ -303,6 +344,8 @@ export const useSarauStore = create<SarauState>((set, get) => ({
           void get().refreshPlaylists();
           void get().refreshWeather();
           void get().refreshDownloads();
+          void get().refreshIpodSelection();
+          void get().refreshIpodDevices();
           void checkHealth(get().config.hubUrl)
             .then((h) => set({ tagEditingEnabled: Boolean(h.tag_editing_enabled) }))
             .catch(() => {});
@@ -351,6 +394,12 @@ export const useSarauStore = create<SarauState>((set, get) => ({
     weatherTimer = window.setInterval(() => {
       void get().refreshWeather();
     }, WEATHER_REFRESH_MS);
+    if (isTauriEnvironment()) {
+      void get().refreshIpodDevices();
+      ipodTimer = window.setInterval(() => {
+        void get().refreshIpodDevices();
+      }, 8000);
+    }
     visibilityHandler = () => {
       if (
         document.visibilityState === "visible" &&
@@ -382,6 +431,10 @@ export const useSarauStore = create<SarauState>((set, get) => ({
     if (downloadsTimer !== null) {
       window.clearTimeout(downloadsTimer);
       downloadsTimer = null;
+    }
+    if (ipodTimer !== null) {
+      window.clearInterval(ipodTimer);
+      ipodTimer = null;
     }
     unlistenMedia?.();
     unlistenMedia = null;
@@ -424,6 +477,8 @@ export const useSarauStore = create<SarauState>((set, get) => ({
           void get().refreshPlaylists();
           void get().refreshWeather();
           void get().refreshDownloads();
+          void get().refreshIpodSelection();
+          void get().refreshIpodDevices();
           void checkHealth(get().config.hubUrl)
             .then((h) => set({ tagEditingEnabled: Boolean(h.tag_editing_enabled) }))
             .catch(() => {});
@@ -516,6 +571,90 @@ export const useSarauStore = create<SarauState>((set, get) => ({
       showToast(set, err instanceof Error ? err.message : "Erro ao iniciar download.");
       return null;
     }
+  },
+
+  refreshIpodSelection: async () => {
+    try {
+      const sel = await getIpodSelection(get().config);
+      set({ ipodSelection: sel });
+    } catch {
+      // non-fatal when offline or connecting to older Hub
+    }
+  },
+
+  refreshIpodDevices: async () => {
+    if (!isTauriEnvironment()) return;
+    try {
+      const cp = get().ipodCustomPath.trim() || null;
+      const list = await ipodListDevices(cp);
+      set({ ipodDevices: list });
+    } catch {
+      // non-fatal
+    }
+  },
+
+  setIpodCustomPath: (path) => {
+    set({ ipodCustomPath: path });
+    void get().refreshIpodDevices();
+  },
+
+  updateIpodSelection: async (next) => {
+    set({ ipodSelection: next });
+    try {
+      const saved = await saveIpodSelection(get().config, next);
+      set({ ipodSelection: saved });
+    } catch (err) {
+      showToast(set, err instanceof Error ? err.message : "Erro ao salvar seleção do iPod.");
+    }
+  },
+
+  toggleIpodAlbum: async (albumId) => {
+    const cur = get().ipodSelection;
+    const exists = cur.album_ids.includes(albumId);
+    const next: IpodSyncSelection = {
+      ...cur,
+      album_ids: exists
+        ? cur.album_ids.filter((id) => id !== albumId)
+        : [...cur.album_ids, albumId],
+    };
+    await get().updateIpodSelection(next);
+  },
+
+  toggleIpodArtist: async (artistId) => {
+    const cur = get().ipodSelection;
+    const exists = cur.artist_ids.includes(artistId);
+    const next: IpodSyncSelection = {
+      ...cur,
+      artist_ids: exists
+        ? cur.artist_ids.filter((id) => id !== artistId)
+        : [...cur.artist_ids, artistId],
+    };
+    await get().updateIpodSelection(next);
+  },
+
+  toggleIpodGenre: async (genre) => {
+    const cur = get().ipodSelection;
+    const key = genre.trim().toLowerCase();
+    const exists = cur.genres.some((g) => g.trim().toLowerCase() === key);
+    const next: IpodSyncSelection = {
+      ...cur,
+      genres: exists
+        ? cur.genres.filter((g) => g.trim().toLowerCase() !== key)
+        : [...cur.genres, genre.trim()],
+    };
+    await get().updateIpodSelection(next);
+  },
+
+  toggleIpodPlaylist: async (playlistId) => {
+    const cur = get().ipodSelection;
+    const exists = cur.playlist_ids.includes(playlistId);
+    const next: IpodSyncSelection = {
+      ...cur,
+      playlist_ids: exists
+        ? cur.playlist_ids.filter((id) => id !== playlistId)
+        : [...cur.playlist_ids, playlistId],
+    };
+    await get().updateIpodSelection(next);
   },
 
   sendCommand: (command) => {

@@ -1,4 +1,16 @@
 import { isTauriEnvironment, type IslandPosition, type IslandVisibility } from "./config";
+import type {
+  ArtworkOptimizeResult,
+  IpodAlbumInspection,
+  IpodPlannedPlaylist,
+  IpodPlannedTrack,
+  IpodSyncPlan,
+  IpodSyncReport,
+  ParsedScrobbleLog,
+  RockboxDevice,
+  RockboxTint,
+  ThemeInstallResult,
+} from "../types/protocol";
 
 export interface IslandStatePayload {
   title: string;
@@ -126,4 +138,115 @@ export function focusMainWindow(): void {
 
 export async function getInitialIslandState(): Promise<IslandStatePayload | null> {
   return tauriInvoke<IslandStatePayload>("get_island_state");
+}
+
+async function tauriInvokeStrict<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  const internals = getTauri();
+  if (!internals?.invoke) {
+    throw new Error("Recurso disponível apenas no aplicativo desktop Sarau.");
+  }
+  return internals.invoke<T>(cmd, args);
+}
+
+export async function ipodListDevices(customPath?: string | null): Promise<RockboxDevice[]> {
+  if (!isTauriEnvironment()) return [];
+  return (await tauriInvoke<RockboxDevice[]>("ipod_list_devices", {
+    customPath: customPath ?? null,
+  })) ?? [];
+}
+
+export function ipodEjectDevice(mountPath: string): Promise<void> {
+  return tauriInvokeStrict<void>("ipod_eject_device", { mountPath });
+}
+
+export function ipodInstallTheme(
+  mountPath: string,
+  tint: RockboxTint,
+  activateNow: boolean,
+): Promise<ThemeInstallResult> {
+  return tauriInvokeStrict<ThemeInstallResult>("ipod_install_theme", {
+    mountPath,
+    tint,
+    activateNow,
+  });
+}
+
+export function ipodExportThemeZip(tint: RockboxTint, destDir?: string | null): Promise<string> {
+  return tauriInvokeStrict<string>("ipod_export_theme_zip", {
+    tint,
+    destDir: destDir ?? null,
+  });
+}
+
+export function ipodConfigureRockbox(
+  mountPath: string,
+  enableScrobbler: boolean,
+  enableTagcacheAutoupdate: boolean,
+): Promise<void> {
+  return tauriInvokeStrict<void>("ipod_configure_rockbox", {
+    mountPath,
+    enableScrobbler,
+    enableTagcacheAutoupdate,
+  });
+}
+
+export function ipodReadScrobbles(mountPath: string): Promise<ParsedScrobbleLog> {
+  return tauriInvokeStrict<ParsedScrobbleLog>("ipod_read_scrobbles", { mountPath });
+}
+
+export function ipodArchiveScrobbles(mountPath: string): Promise<string> {
+  return tauriInvokeStrict<string>("ipod_archive_scrobbles", { mountPath });
+}
+
+export function ipodInspectAlbums(
+  mountPath: string,
+  maxArtPx: number,
+): Promise<IpodAlbumInspection[]> {
+  return tauriInvokeStrict<IpodAlbumInspection[]>("ipod_inspect_albums", {
+    mountPath,
+    maxArtPx,
+  });
+}
+
+export function ipodOptimizeArtwork(
+  mountPath: string,
+  maxArtPx: number,
+  stripEmbedded: boolean,
+): Promise<ArtworkOptimizeResult> {
+  return tauriInvokeStrict<ArtworkOptimizeResult>("ipod_optimize_artwork", {
+    mountPath,
+    maxArtPx,
+    stripEmbedded,
+  });
+}
+
+export function ipodPlanSync(
+  mountPath: string,
+  tracks: IpodPlannedTrack[],
+  playlists: IpodPlannedPlaylist[],
+  deleteUnselected: boolean,
+): Promise<IpodSyncPlan> {
+  return tauriInvokeStrict<IpodSyncPlan>("ipod_plan_sync", {
+    mountPath,
+    tracks,
+    playlists,
+    deleteUnselected,
+  });
+}
+
+export function ipodExecuteSync(params: {
+  mountPath: string;
+  hubUrl: string;
+  token: string;
+  tracks: IpodPlannedTrack[];
+  playlists: IpodPlannedPlaylist[];
+  deleteUnselected: boolean;
+  artworkMaxPx: number;
+  stripHeavyEmbeddedArt: boolean;
+}): Promise<IpodSyncReport> {
+  return tauriInvokeStrict<IpodSyncReport>("ipod_execute_sync", params);
+}
+
+export function ipodCancelSync(): void {
+  void tauriInvoke("ipod_cancel_sync");
 }
