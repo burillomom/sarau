@@ -5,9 +5,11 @@
 
 %xl(P,playmode.bmp,0,0,5)
 %xl(B,battery.bmp,0,0,11)
+%xl(U,usb.bmp,0,0)
 
 # Main UI list viewport
 %Vi(-,10,32,300,174,1)
+%?if(%cs, =, 21)<%Vd(u)%Vd(ub)>
 
 # Header screen title
 %V(82,3,142,19,4)
@@ -27,3 +29,9 @@
 %V(22,217,286,16,2)
 %Vf(aba397)
 %?mp<sarau · pronto|%s%al%?it<%it|%fn> · %?ia<%ia|%d(2)>|%s%alPAUSA · %?it<%it|%fn>|%s%al%?it<%it|%fn>|%s%al%?it<%it|%fn>>
+
+# Custom USB Connected overlay (screen 21 = ACTIVITY_USBSCREEN; fonts disabled during USB)
+%Vl(u,0,0,320,240,-)
+%xd(U)
+%Vl(ub,286,8,22,10,-)
+%?bp<%?bc<%xd(Ba)|%xd(Bk)>|%?bl<%xd(Bb)|%xd(Bc)|%xd(Bd)|%xd(Be)|%xd(Bf)|%xd(Bg)|%xd(Bh)|%xd(Bi)|%xd(Bj)|%xd(Bk)>>

@@ -4,9 +4,11 @@
 
 %xl(P,playmode-sbs.bmp,0,0,5)
 %xl(B,battery.bmp,0,0,11)
+%xl(U,usb.bmp,0,0)
 
 # Main UI list viewport
 %Vi(-,10,30,298,176,1)
+%?if(%cs, =, 21)<%Vd(u)%Vd(ub)>
 
 # Top telemetry well
 %V(10,7,44,14,2)
@@ -27,3 +29,9 @@
 %V(24,216,222,15,2)
 %Vf(a6ffd8)
 %?mp<DECK STANDBY|%s%al%?it<%it|%fn> · %pc/%pt|%s%alPAUSA · %?it<%it|%fn>|%s%al%?it<%it|%fn>|%s%al%?it<%it|%fn>>
+
+# Custom VFD USB Connected overlay (screen 21 = ACTIVITY_USBSCREEN; fonts disabled during USB)
+%Vl(u,0,0,320,240,-)
+%xd(U)
+%Vl(ub,279,9,30,11,-)
+%?bp<%?bc<%xd(Ba)|%xd(Bk)>|%?bl<%xd(Bb)|%xd(Bc)|%xd(Bd)|%xd(Be)|%xd(Bf)|%xd(Bg)|%xd(Bh)|%xd(Bi)|%xd(Bj)|%xd(Bk)>>

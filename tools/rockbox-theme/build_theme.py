@@ -593,6 +593,147 @@ def build_hold_strip(bg_col: Tuple[int, int, int], tint: Tuple[int, int, int]) -
     return img
 
 
+def build_gabinete_usb_screen(tint: Tuple[int, int, int]) -> Image.Image:
+    """Warm obsidian Sarau USB Connected screen (320x240, 24-bit RGB BMP)."""
+    img = Image.new("RGB", (320, 240), BG)
+    d = ImageDraw.Draw(img)
+
+    # Top console bar (battery drawn dynamically at 286,8,22,10)
+    d.rectangle((0, 0, 319, 25), fill=TOPBAR_BG)
+    d.line((0, 25, 319, 25), fill=BORDER, width=1)
+    render_wordmark(img, 14, 7, 12, INK, tint, TOPBAR_BG)
+
+    # Architectural centered card
+    d.rectangle((22, 42, 297, 198), fill=SURFACE, outline=BORDER, width=1)
+    d.rectangle((22, 42, 297, 44), fill=tint)
+
+    # Minimal iPod + data link + host graphic
+    # iPod silhouette (left)
+    d.rounded_rectangle((78, 66, 114, 114), radius=4, fill=ELEVATED, outline=MUTED, width=1)
+    d.rectangle((83, 71, 109, 90), fill=BG, outline=BORDER)
+    d.ellipse((86, 94, 106, 110), outline=MUTED, width=1)
+    d.ellipse((93, 99, 99, 105), fill=tint)
+    # Segmented link + center node
+    for sx in range(122, 198, 8):
+        col = tint if ((sx - 122) // 8) % 2 == 0 else BORDER
+        d.rectangle((sx, 88, sx + 5, 92), fill=col)
+    d.ellipse((152, 82, 168, 98), fill=BG, outline=tint, width=1)
+    d.rectangle((158, 88, 162, 92), fill=tint)
+    # Host / Sarau node (right)
+    d.rounded_rectangle((206, 68, 244, 104), radius=3, fill=ELEVATED, outline=MUTED, width=1)
+    d.rectangle((211, 73, 239, 97), fill=BG, outline=BORDER)
+    d.rectangle((218, 106, 232, 109), fill=MUTED)
+    d.rectangle((212, 109, 238, 111), fill=MUTED)
+    d.rectangle((223, 83, 227, 87), fill=tint)
+
+    f17b = OUT_ROOT / "fonts" / "sarau-17b.fnt"
+    f11 = OUT_ROOT / "fonts" / "sarau-11.fnt"
+    if f17b.is_file() and f11.is_file():
+        render_rb12_text(img, 24, 128, "CONECTADO AO PC", f17b, INK, align="center", box_w=272)
+        render_rb12_text(img, 24, 155, "Sincronização Sarau · Não desconecte", f11, MUTED, align="center", box_w=272)
+        render_rb12_text(img, 24, 174, "USB 2.0  ·  ROCKBOX", f11, tint, align="center", box_w=272)
+
+    # Bottom console bar
+    d.rectangle((0, 213, 319, 239), fill=BOTTOMBAR_BG)
+    d.line((0, 213, 319, 213), fill=BORDER, width=1)
+    if f11.is_file():
+        render_rb12_text(img, 14, 219, "Ejete com segurança antes de remover", f11, SUBTLE, align="center", box_w=292)
+    return img
+
+
+def build_vfd_usb_screen(pal: Dict[str, Tuple[int, int, int]]) -> Image.Image:
+    """Smoked-acrylic VFD Deck USB Connected screen (320x240, 24-bit RGB BMP)."""
+    img = Image.new("RGB", (320, 240), VFD_OUTER)
+    d = ImageDraw.Draw(img)
+    vfd, hi, dim = pal["vfd"], pal["hi"], pal["dim"]
+
+    # Outer faceplate
+    d.rectangle((3, 3, 316, 236), fill=VFD_PANEL, outline=VFD_BEZEL, width=1)
+    # Top telemetry well (battery drawn live at 279,9,30,11)
+    d.rectangle((5, 5, 314, 24), fill=VFD_TOPBAR, outline=VFD_RULE, width=1)
+
+    f11 = OUT_ROOT / "fonts" / "sarau-11.fnt"
+    f17b = OUT_ROOT / "fonts" / "sarau-17b.fnt"
+    if f11.is_file():
+        render_rb12_text(img, 10, 7, "USB LINK", f11, vfd, box_w=64)
+        render_rb12_text(img, 76, 7, "· DATA TRANSFER", f11, MUTED, box_w=160)
+
+    # Recessed centerpiece VFD panel with phosphor reticle corners
+    d.rectangle((18, 36, 301, 198), fill=VFD_ART_BG, outline=dim, width=1)
+    for cx, cy, dx, dy in [
+        (18, 36, 1, 1), (301, 36, -1, 1),
+        (18, 198, 1, -1), (301, 198, -1, -1),
+    ]:
+        d.line((cx, cy, cx + dx * 10, cy), fill=vfd, width=1)
+        d.line((cx, cy, cx, cy + dy * 10), fill=vfd, width=1)
+
+    # Subtle scanline ticks along top/bottom of panel for authentic MiniDisc glow
+    for sx in range(36, 286, 8):
+        d.line((sx, 41, sx + 4, 41), fill=dim, width=1)
+        d.line((sx, 193, sx + 4, 193), fill=dim, width=1)
+
+    # Mini iPod 5.5G silhouette (left)
+    d.rounded_rectangle((56, 56, 98, 112), radius=5, fill=VFD_PANEL, outline=vfd, width=1)
+    d.rectangle((62, 62, 92, 84), fill=VFD_ART_BG, outline=hi, width=1)
+    # Tiny glowing screen bars inside iPod
+    d.rectangle((66, 67, 88, 69), fill=vfd)
+    d.rectangle((66, 73, 82, 75), fill=dim)
+    d.rectangle((66, 78, 86, 80), fill=dim)
+    # Mini clickwheel
+    d.ellipse((65, 88, 89, 108), outline=vfd, width=1)
+    d.ellipse((74, 95, 80, 101), fill=hi)
+
+    # Segmented phosphor bidirectional link + center USB trident badge
+    for i, sx in enumerate(range(108, 144, 7)):
+        col = hi if i % 2 == 0 else vfd
+        d.rectangle((sx, 82, sx + 4, 86), fill=col)
+    for i, sx in enumerate(range(176, 212, 7)):
+        col = vfd if i % 2 == 0 else hi
+        d.rectangle((sx, 82, sx + 4, 86), fill=col)
+
+    # USB emblem diamond/circle
+    d.rectangle((146, 70, 173, 97), fill=VFD_PANEL, outline=hi, width=1)
+    # Classic minimal USB trident icon inside (center 160, 84)
+    d.line((159, 92, 159, 75), fill=hi, width=2)
+    d.polygon([(159, 73), (156, 77), (162, 77)], fill=hi)
+    d.ellipse((156, 90, 162, 95), fill=hi)
+    # Left branch -> square
+    d.line((159, 86, 153, 82), fill=vfd, width=1)
+    d.line((153, 82, 153, 79), fill=vfd, width=1)
+    d.rectangle((151, 77, 155, 80), fill=vfd)
+    # Right branch -> circle
+    d.line((159, 84, 165, 80), fill=vfd, width=1)
+    d.line((165, 80, 165, 78), fill=vfd, width=1)
+    d.ellipse((163, 75, 167, 79), fill=vfd)
+
+    # Mini Host / PC deck block (right)
+    d.rounded_rectangle((220, 62, 266, 96), radius=3, fill=VFD_PANEL, outline=vfd, width=1)
+    d.rectangle((226, 68, 260, 90), fill=VFD_ART_BG, outline=hi, width=1)
+    # Tiny "S" Sarau equalizer/bars inside PC display
+    for bx, bh in [(231, 6), (236, 12), (241, 9), (246, 14), (251, 8)]:
+        d.rectangle((bx, 86 - bh, bx + 3, 86), fill=hi if bh >= 12 else vfd)
+    d.rectangle((236, 98, 250, 102), fill=vfd)
+    d.rectangle((228, 102, 258, 105), fill=hi)
+
+    # Center text block
+    if f17b.is_file():
+        render_rb12_text(img, 20, 120, "CONECTADO AO PC", f17b, hi, align="center", box_w=280)
+    if f11.is_file():
+        render_rb12_text(img, 20, 147, "SYNC SARAU · NÃO DESCONECTE", f11, INK, align="center", box_w=280)
+
+    # Pill spec row
+    d.rounded_rectangle((62, 168, 258, 185), radius=2, fill=pal["sel_bg"], outline=dim, width=1)
+    if f11.is_file():
+        render_rb12_text(img, 62, 169, "USB 2.0  ·  FAT32  ·  ROCKBOX", f11, hi, align="center", box_w=196)
+
+    # Bottom status well + vector sarau wordmark
+    d.rectangle((5, 211, 314, 234), fill=VFD_TOPBAR, outline=VFD_RULE, width=1)
+    if f11.is_file():
+        render_rb12_text(img, 12, 216, "EJETE ANTES DE REMOVER", f11, SUBTLE, box_w=234)
+    render_wordmark(img, 252, 217, 11, INK, vfd, VFD_TOPBAR)
+    return img
+
+
 # ---------------------------------------------------------------------------
 # Rockbox Skin Files (.cfg, .wps, .sbs)
 # ---------------------------------------------------------------------------
@@ -710,9 +851,11 @@ def render_sbs(tint_name: str, tint: Tuple[int, int, int]) -> str:
 
 %xl(P,playmode.bmp,0,0,5)
 %xl(B,battery.bmp,0,0,11)
+%xl(U,usb.bmp,0,0)
 
 # Main UI list viewport
 %Vi(-,10,32,300,174,1)
+%?if(%cs, =, 21)<%Vd(u)%Vd(ub)>
 
 # Header screen title
 %V(82,3,142,19,4)
@@ -732,6 +875,12 @@ def render_sbs(tint_name: str, tint: Tuple[int, int, int]) -> str:
 %V(22,217,286,16,2)
 %Vf({hex_rgb(MUTED)})
 %?mp<sarau · pronto|%s%al%?it<%it|%fn> · %?ia<%ia|%d(2)>|%s%alPAUSA · %?it<%it|%fn>|%s%al%?it<%it|%fn>|%s%al%?it<%it|%fn>>
+
+# Custom USB Connected overlay (screen 21 = ACTIVITY_USBSCREEN; fonts disabled during USB)
+%Vl(u,0,0,320,240,-)
+%xd(U)
+%Vl(ub,286,8,22,10,-)
+%?bp<%?bc<%xd(Ba)|%xd(Bk)>|%?bl<%xd(Bb)|%xd(Bc)|%xd(Bd)|%xd(Be)|%xd(Bf)|%xd(Bg)|%xd(Bh)|%xd(Bi)|%xd(Bj)|%xd(Bk)>>
 """
 
 
@@ -1061,9 +1210,11 @@ def render_vfd_sbs(tint_name: str, pal: Dict[str, Tuple[int, int, int]]) -> str:
 
 %xl(P,playmode-sbs.bmp,0,0,5)
 %xl(B,battery.bmp,0,0,11)
+%xl(U,usb.bmp,0,0)
 
 # Main UI list viewport
 %Vi(-,10,30,298,176,1)
+%?if(%cs, =, 21)<%Vd(u)%Vd(ub)>
 
 # Top telemetry well
 %V(10,7,44,14,2)
@@ -1084,6 +1235,12 @@ def render_vfd_sbs(tint_name: str, pal: Dict[str, Tuple[int, int, int]]) -> str:
 %V(24,216,222,15,2)
 %Vf({vfd_h})
 %?mp<DECK STANDBY|%s%al%?it<%it|%fn> · %pc/%pt|%s%alPAUSA · %?it<%it|%fn>|%s%al%?it<%it|%fn>|%s%al%?it<%it|%fn>>
+
+# Custom VFD USB Connected overlay (screen 21 = ACTIVITY_USBSCREEN; fonts disabled during USB)
+%Vl(u,0,0,320,240,-)
+%xd(U)
+%Vl(ub,279,9,30,11,-)
+%?bp<%?bc<%xd(Ba)|%xd(Bk)>|%?bl<%xd(Bb)|%xd(Bc)|%xd(Bd)|%xd(Be)|%xd(Bf)|%xd(Bg)|%xd(Bh)|%xd(Bi)|%xd(Bj)|%xd(Bk)>>
 """
 
 
@@ -1237,6 +1394,11 @@ def render_vfd_previews(preview_dir: Path) -> None:
         render_rb12_text(board, ox, 281, f"sarau-vfd-{tname}", f11, tpal["hi"], align="center", box_w=320)
     board.save(preview_dir / "rockbox-preview-vfd-all-tints.png")
 
+    # 4. VFD USB Connected Screen 2x preview
+    usb_img = Image.open(asset_dir / "usb.bmp").convert("RGB")
+    usb_img.paste(Image.open(asset_dir / "battery.bmp").crop((0, 0, 30, 11)), (279, 9))
+    usb_img.resize((640, 480), Image.Resampling.NEAREST).save(preview_dir / "rockbox-preview-usb-vfd-brass.png")
+
 
 # ---------------------------------------------------------------------------
 # True-to-hardware 2x Preview Renderer (uses compiled RB12 .fnt & BMPs)
@@ -1361,6 +1523,7 @@ def main() -> None:
         save_bmp(build_shuffle_strip(TOPBAR_BG, tint_rgb), t_dir / "shuffle.bmp")
         save_bmp(build_repeat_strip(TOPBAR_BG, tint_rgb), t_dir / "repeat.bmp")
         save_bmp(build_hold_strip(TOPBAR_BG, tint_rgb), t_dir / "hold.bmp")
+        save_bmp(build_gabinete_usb_screen(tint_rgb), t_dir / "usb.bmp")
 
         cfg_path = OUT_ROOT / "themes" / f"sarau-{tint_name}.cfg"
         cfg_path.parent.mkdir(parents=True, exist_ok=True)
@@ -1384,6 +1547,7 @@ def main() -> None:
         save_bmp(build_vfd_led_strip([("SHF", False), ("SHF", True)], 36, pal), t_dir / "led-shf.bmp")
         save_bmp(build_vfd_led_strip([("RPT", False), ("RPT", True), ("RPT1", True), ("RPTS", True), ("RPTA", True)], 36, pal), t_dir / "led-rpt.bmp")
         save_bmp(build_vfd_led_strip([("HOLD", False), ("HOLD", True)], 42, pal), t_dir / "led-hold.bmp")
+        save_bmp(build_vfd_usb_screen(pal), t_dir / "usb.bmp")
 
         cfg_path = OUT_ROOT / "themes" / f"sarau-vfd-{tint_name}.cfg"
         cfg_path.write_text(render_vfd_cfg(tint_name, pal), encoding="utf-8")

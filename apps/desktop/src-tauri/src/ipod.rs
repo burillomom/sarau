@@ -146,6 +146,11 @@ macro_rules! tint_files {
                 include_bytes!(concat!("../rockbox-theme/wps/sarau-", $tint, "/hold.bmp"))
                     as &[u8],
             ),
+            (
+                concat!("wps/sarau-", $tint, "/usb.bmp"),
+                include_bytes!(concat!("../rockbox-theme/wps/sarau-", $tint, "/usb.bmp"))
+                    as &[u8],
+            ),
         ]
     };
 }
@@ -244,6 +249,11 @@ macro_rules! vfd_tint_files {
                     $tint,
                     "/led-hold.bmp"
                 )) as &[u8],
+            ),
+            (
+                concat!("wps/sarau-vfd-", $tint, "/usb.bmp"),
+                include_bytes!(concat!("../rockbox-theme/wps/sarau-vfd-", $tint, "/usb.bmp"))
+                    as &[u8],
             ),
         ]
     };
@@ -2055,6 +2065,7 @@ Incubus\tMorning View\tWish You Were Here\t3\t212\tL\t1700001000\n";
         assert!(rb.join("wps/sarau-vfd-brass.sbs").is_file());
         assert!(rb.join("wps/sarau-vfd-brass/led-shf.bmp").is_file());
         assert!(rb.join("wps/sarau-vfd-brass/vol.bmp").is_file());
+        assert!(rb.join("wps/sarau-vfd-brass/usb.bmp").is_file());
         let vfd_cfg = fs::read_to_string(rb.join("config.cfg")).unwrap();
         assert!(vfd_cfg.contains("wps: /.rockbox/wps/sarau-vfd-brass.wps"));
         assert!(vfd_cfg.contains("peak meter dbfs: on"));
@@ -2066,6 +2077,8 @@ Incubus\tMorning View\tWish You Were Here\t3\t212\tL\t1700001000\n";
         assert!(!vfd_wps.contains("%X(sarau-"));
         let vfd_sbs = fs::read_to_string(rb.join("wps/sarau-vfd-brass.sbs")).unwrap();
         assert!(!vfd_sbs.contains("%wd"));
+        assert!(vfd_sbs.contains("%xl(U,usb.bmp,0,0)"));
+        assert!(vfd_sbs.contains("%?if(%cs, =, 21)<%Vd(u)%Vd(ub)>"));
 
         let all = install_all_themes_into_root(tmp.path(), "vfd-emerald", true).unwrap();
         assert_eq!(all.tint, "vfd-emerald");
