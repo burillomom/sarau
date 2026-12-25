@@ -1,68 +1,82 @@
 # Sarau VFD Deck WPS (indigo) - 320x240 iPod Video 5.5G
 %wd
-%X(sarau-vfd-indigo/backdrop-wps.bmp)
+%X(backdrop-wps.bmp)
 %Fl(2,sarau-11.fnt)
 %Fl(3,sarau-13.fnt)
-%Fl(4,sarau-14b.fnt)
-%Fl(5,sarau-17b.fnt)
-%Fl(6,sarau-22b.fnt)
+%Fl(4,sarau-17b.fnt)
+%Fl(5,sarau-22b.fnt)
 
-%xl(P,sarau-vfd-indigo/playmode.bmp,0,0,5)
-%xl(B,sarau-vfd-indigo/battery.bmp,0,0,11)
-%xl(S,sarau-vfd-indigo/led-shf.bmp,0,0,2)
-%xl(R,sarau-vfd-indigo/led-rpt.bmp,0,0,5)
-%xl(H,sarau-vfd-indigo/led-hold.bmp,0,0,2)
+%xl(P,playmode.bmp,0,0,5)
+%xl(B,battery.bmp,0,0,11)
+%xl(S,led-shf.bmp,0,0,2)
+%xl(R,led-rpt.bmp,0,0,5)
+%xl(H,led-hold.bmp,0,0,2)
+
+%?C<%Vd(a)|%Vd(b)>
 
 # Top VFD telemetry well
-%V(10,7,48,14,2)%Vf(6ea0ff)
+%V(10,7,48,14,2)
+%Vf(6ea0ff)
 %alDECK A
-%V(60,7,172,14,2)%Vf(aba397)
+%V(60,7,172,14,2)
+%Vf(aba397)
 %s%al%fc · %ffHz · %fbk
-%V(236,7,38,14,2)%Vf(bcd4ff)
+%V(236,7,38,14,2)
+%Vf(bcd4ff)
 %ar%?cc<%cH:%cM|>
 %V(279,9,30,11,-)
 %?bp<%?bc<%xd(Ba)|%xd(Bk)>|%?bl<%xd(Bb)|%xd(Bc)|%xd(Bd)|%xd(Be)|%xd(Bf)|%xd(Bg)|%xd(Bh)|%xd(Bi)|%xd(Bj)|%xd(Bk)>>
 
 # Left album art window (108x108)
-%?C<%Vd(a)|%Vd(b)>
 %Vl(a,14,34,108,108,-)
 %Cl(0,0,108,108,c,c)
 %Cd
-%Vl(b,14,124,108,14,2)%Vf(7f776d)
+%Vl(b,14,124,108,14,2)
+%Vf(7f776d)
 %acNO DISC ART
 
 # Right VFD track metadata
-%V(136,31,110,15,2)%Vf(6ea0ff)
+%V(136,31,110,15,2)
+%Vf(6ea0ff)
 %alTRK %pp/%pe
-%V(248,31,59,15,2)%Vf(bcd4ff)
+%V(248,31,59,15,2)
+%Vf(bcd4ff)
 %ar%fc
 
-%V(136,51,172,22,5)%Vf(bcd4ff)
+%V(136,51,172,22,4)
+%Vf(bcd4ff)
 %s%al%?it<%it|%fn>
 
-%V(136,74,172,17,3)%Vf(f0ece4)
+%V(136,74,172,17,3)
+%Vf(f0ece4)
 %s%al%?ia<%ia|%?iA<%iA|%d(2)>>
 
-%V(136,93,172,15,2)%Vf(aba397)
+%V(136,93,172,15,2)
+%Vf(aba397)
 %s%al%?id<%id|%d(1)>%?iy< · %iy|>
 
 # Real-time stereo L/R Peak Meter
-%V(152,116,153,20,-)%Vf(6ea0ff)%Vb(040506)
+%V(152,116,153,20,-)
+%Vf(6ea0ff)
+%Vb(040506)
 %pm
 
 # Lower VFD digital deck timer & live volume/bitrate readout
 %V(14,167,10,10,-)
 %?mp<%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|%xd(Pe)>
-%V(28,158,84,29,6)%Vf(bcd4ff)
+%V(28,158,84,29,5)
+%Vf(bcd4ff)
 %al%pc
-%V(114,167,72,16,3)%Vf(aba397)
+%V(114,167,72,16,3)
+%Vf(aba397)
 %al/ %pt
-%V(194,167,113,16,2)%Vf(6ea0ff)
+%V(194,167,113,16,2)
+%Vf(6ea0ff)
 %ar%?mv<VOL %pv dB|%fb KBPS>
 
 # Segmented phosphor progress bar
 %V(14,193,292,14,-)
-%pb(0,0,292,14,sarau-vfd-indigo/pb.bmp)
+%pb(0,0,292,14,pb.bmp)
 
 # Bottom LED status rail (wordmark sits cleanly at x=252..308)
 %V(14,219,36,11,-)
@@ -71,6 +85,6 @@
 %?mm<%xd(Ra)|%xd(Rb)|%xd(Rc)|%xd(Rd)|%xd(Re)>
 %V(102,219,42,11,-)
 %?mh<%xd(Hb)|%xd(Ha)>
-%V(150,218,96,14,2)%Vf(7f776d)
+%V(150,218,96,14,2)
+%Vf(7f776d)
 %s%al%?mp<|NEXT %?It<%It|%Fn>|PAUSED|FF|RW>
-%Vb(0e1012)

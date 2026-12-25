@@ -1,22 +1,22 @@
 # Sarau VFD Deck SBS (indigo) - 320x240 iPod Video 5.5G
-%wd
-%X(sarau-vfd-indigo/backdrop-sbs.bmp)
+%X(backdrop-sbs.bmp)
 %Fl(2,sarau-11.fnt)
-%Fl(3,sarau-13.fnt)
-%Fl(4,sarau-14b.fnt)
 
-%xl(P,sarau-vfd-indigo/playmode-sbs.bmp,0,0,5)
-%xl(B,sarau-vfd-indigo/battery.bmp,0,0,11)
+%xl(P,playmode-sbs.bmp,0,0,5)
+%xl(B,battery.bmp,0,0,11)
 
 # Main UI list viewport
 %Vi(-,10,30,298,176,1)
 
 # Top telemetry well
-%V(10,7,44,14,2)%Vf(6ea0ff)
+%V(10,7,44,14,2)
+%Vf(6ea0ff)
 %alMENU
-%V(56,7,176,14,2)%Vf(aba397)
+%V(56,7,176,14,2)
+%Vf(aba397)
 %s%al· %Lt
-%V(236,7,38,14,2)%Vf(bcd4ff)
+%V(236,7,38,14,2)
+%Vf(bcd4ff)
 %ar%?cc<%cH:%cM|>
 %V(279,9,30,11,-)
 %?bp<%?bc<%xd(Ba)|%xd(Bk)>|%?bl<%xd(Bb)|%xd(Bc)|%xd(Bd)|%xd(Be)|%xd(Bf)|%xd(Bg)|%xd(Bh)|%xd(Bi)|%xd(Bj)|%xd(Bk)>>
@@ -24,5 +24,6 @@
 # Bottom live deck well (stops at x=246 cleanly before sarau wordmark)
 %V(11,218,10,10,-)
 %?mp<%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|%xd(Pe)>
-%V(24,216,222,15,2)%Vf(bcd4ff)
+%V(24,216,222,15,2)
+%Vf(bcd4ff)
 %?mp<DECK STANDBY|%s%al%?it<%it|%fn> · %pc/%pt|%s%alPAUSA · %?it<%it|%fn>|%s%al%?it<%it|%fn>|%s%al%?it<%it|%fn>>

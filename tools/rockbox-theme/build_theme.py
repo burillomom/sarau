@@ -627,17 +627,18 @@ def render_wps(tint_name: str, tint: Tuple[int, int, int]) -> str:
     th = hex_rgb(tint)
     return f"""# Sarau WPS ({tint_name}) - 320x240 iPod Video 5.5G
 %wd
-%X(sarau-{tint_name}/backdrop-wps.bmp)
+%X(backdrop-wps.bmp)
 %Fl(2,sarau-11.fnt)
 %Fl(3,sarau-13.fnt)
-%Fl(4,sarau-14b.fnt)
-%Fl(5,sarau-17b.fnt)
+%Fl(4,sarau-17b.fnt)
 
-%xl(P,sarau-{tint_name}/playmode.bmp,0,0,5)
-%xl(B,sarau-{tint_name}/battery.bmp,0,0,11)
-%xl(S,sarau-{tint_name}/shuffle.bmp,0,0,2)
-%xl(R,sarau-{tint_name}/repeat.bmp,0,0,5)
-%xl(H,sarau-{tint_name}/hold.bmp,0,0,2)
+%xl(P,playmode.bmp,0,0,5)
+%xl(B,battery.bmp,0,0,11)
+%xl(S,shuffle.bmp,0,0,2)
+%xl(R,repeat.bmp,0,0,5)
+%xl(H,hold.bmp,0,0,2)
+
+%?C<%Vd(a)|%Vd(b)>
 
 # Top bar status cluster
 %V(192,8,8,10,-)
@@ -648,75 +649,85 @@ def render_wps(tint_name: str, tint: Tuple[int, int, int]) -> str:
 %?mm<%xd(Ra)|%xd(Rb)|%xd(Rc)|%xd(Rd)|%xd(Re)>
 %V(235,8,10,10,-)
 %?mp<%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|%xd(Pe)>
-%V(248,5,34,15,2)%Vf({hex_rgb(MUTED)})
+%V(248,5,34,15,2)
+%Vf({hex_rgb(MUTED)})
 %ar%?cc<%cH:%cM|>
 %V(286,8,22,10,-)
 %?bp<%?bc<%xd(Ba)|%xd(Bk)>|%?bl<%xd(Bb)|%xd(Bc)|%xd(Bd)|%xd(Be)|%xd(Bf)|%xd(Bg)|%xd(Bh)|%xd(Bi)|%xd(Bj)|%xd(Bk)>>
 
 # Album Art (134x134 centered inside 136x136 architectural frame)
-%?C<%Vd(a)|%Vd(b)>
 %Vl(a,15,35,134,134,-)
 %Cl(0,0,134,134,c,c)
 %Cd
 
-%Vl(b,15,142,134,16,2)%Vf({hex_rgb(SUBTLE)})
+%Vl(b,15,142,134,16,2)
+%Vf({hex_rgb(SUBTLE)})
 %acSEM CAPA
 
 # Right column: track metadata
-%V(160,36,148,22,5)%Vf({hex_rgb(INK)})
+%V(160,36,148,22,4)
+%Vf({hex_rgb(INK)})
 %s%al%?it<%it|%fn>
 
-%V(160,61,148,18,3)%Vf({th})
+%V(160,61,148,18,3)
+%Vf({th})
 %s%al%?ia<%ia|%?iA<%iA|%d(2)>>
 
-%V(160,81,148,15,2)%Vf({hex_rgb(MUTED)})
+%V(160,81,148,15,2)
+%Vf({hex_rgb(MUTED)})
 %s%al%?id<%id|%d(1)>%?iy< · %iy|>
 
-%V(160,101,148,15,2)%Vf({hex_rgb(SUBTLE)})
+%V(160,101,148,15,2)
+%Vf({hex_rgb(SUBTLE)})
 %al%fc · %fbk · %pp/%pe
 
-%V(167,132,141,14,2)%Vf({hex_rgb(SUBTLE)})
+%V(167,132,141,14,2)
+%Vf({hex_rgb(SUBTLE)})
 %alA SEGUIR
 
-%V(160,147,148,18,3)%Vf({hex_rgb(MUTED)})
+%V(160,147,148,18,3)
+%Vf({hex_rgb(MUTED)})
 %s%al%?It<%It|%Fn>
 
 # Bottom console: progress bar + elapsed / volume / total
 %V(14,196,292,6,-)
-%pb(0,0,292,6,sarau-{tint_name}/pb.bmp)
+%pb(0,0,292,6,pb.bmp)
 
-%V(14,209,292,16,2)%Vf({hex_rgb(MUTED)})
+%V(14,209,292,16,2)
+%Vf({hex_rgb(MUTED)})
 %al%pc%ac%?mv<VOL %pv dB|%?mp<|TOCANDO|PAUSADO|AVANCANDO|RETROCEDENDO>>%ar%pt
 """
 
 
 def render_sbs(tint_name: str, tint: Tuple[int, int, int]) -> str:
     return f"""# Sarau SBS ({tint_name}) - 320x240 iPod Video 5.5G
-%wd
-%X(sarau-{tint_name}/backdrop-sbs.bmp)
+%X(backdrop-sbs.bmp)
 %Fl(2,sarau-11.fnt)
 %Fl(4,sarau-14b.fnt)
 
-%xl(P,sarau-{tint_name}/playmode.bmp,0,0,5)
-%xl(B,sarau-{tint_name}/battery.bmp,0,0,11)
+%xl(P,playmode.bmp,0,0,5)
+%xl(B,battery.bmp,0,0,11)
 
 # Main UI list viewport
 %Vi(-,10,32,300,174,1)
 
 # Header screen title
-%V(82,3,142,19,4)%Vf({hex_rgb(INK)})
+%V(82,3,142,19,4)
+%Vf({hex_rgb(INK)})
 %s%al%Lt
 
 # Header right: playmode + clock + battery
 %V(235,8,10,10,-)
 %?mp<%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|%xd(Pe)>
-%V(248,5,34,15,2)%Vf({hex_rgb(MUTED)})
+%V(248,5,34,15,2)
+%Vf({hex_rgb(MUTED)})
 %ar%?cc<%cH:%cM|>
 %V(286,8,22,10,-)
 %?bp<%?bc<%xd(Ba)|%xd(Bk)>|%?bl<%xd(Bb)|%xd(Bc)|%xd(Bd)|%xd(Be)|%xd(Bf)|%xd(Bg)|%xd(Bh)|%xd(Bi)|%xd(Bj)|%xd(Bk)>>
 
 # Bottom mini "Na vitrola" bar
-%V(22,217,286,16,2)%Vf({hex_rgb(MUTED)})
+%V(22,217,286,16,2)
+%Vf({hex_rgb(MUTED)})
 %?mp<sarau · pronto|%s%al%?it<%it|%fn> · %?ia<%ia|%d(2)>|%s%alPAUSA · %?it<%it|%fn>|%s%al%?it<%it|%fn>|%s%al%?it<%it|%fn>>
 """
 
@@ -920,72 +931,85 @@ ui viewport: -
 def render_vfd_wps(tint_name: str, pal: Dict[str, Tuple[int, int, int]]) -> str:
     vfd_h = hex_rgb(pal["hi"])
     vfd_m = hex_rgb(pal["vfd"])
-    panel_h = hex_rgb(VFD_PANEL)
     return f"""# Sarau VFD Deck WPS ({tint_name}) - 320x240 iPod Video 5.5G
 %wd
-%X(sarau-vfd-{tint_name}/backdrop-wps.bmp)
+%X(backdrop-wps.bmp)
 %Fl(2,sarau-11.fnt)
 %Fl(3,sarau-13.fnt)
-%Fl(4,sarau-14b.fnt)
-%Fl(5,sarau-17b.fnt)
-%Fl(6,sarau-22b.fnt)
+%Fl(4,sarau-17b.fnt)
+%Fl(5,sarau-22b.fnt)
 
-%xl(P,sarau-vfd-{tint_name}/playmode.bmp,0,0,5)
-%xl(B,sarau-vfd-{tint_name}/battery.bmp,0,0,11)
-%xl(S,sarau-vfd-{tint_name}/led-shf.bmp,0,0,2)
-%xl(R,sarau-vfd-{tint_name}/led-rpt.bmp,0,0,5)
-%xl(H,sarau-vfd-{tint_name}/led-hold.bmp,0,0,2)
+%xl(P,playmode.bmp,0,0,5)
+%xl(B,battery.bmp,0,0,11)
+%xl(S,led-shf.bmp,0,0,2)
+%xl(R,led-rpt.bmp,0,0,5)
+%xl(H,led-hold.bmp,0,0,2)
+
+%?C<%Vd(a)|%Vd(b)>
 
 # Top VFD telemetry well
-%V(10,7,48,14,2)%Vf({vfd_m})
+%V(10,7,48,14,2)
+%Vf({vfd_m})
 %alDECK A
-%V(60,7,172,14,2)%Vf({hex_rgb(MUTED)})
+%V(60,7,172,14,2)
+%Vf({hex_rgb(MUTED)})
 %s%al%fc · %ffHz · %fbk
-%V(236,7,38,14,2)%Vf({vfd_h})
+%V(236,7,38,14,2)
+%Vf({vfd_h})
 %ar%?cc<%cH:%cM|>
 %V(279,9,30,11,-)
 %?bp<%?bc<%xd(Ba)|%xd(Bk)>|%?bl<%xd(Bb)|%xd(Bc)|%xd(Bd)|%xd(Be)|%xd(Bf)|%xd(Bg)|%xd(Bh)|%xd(Bi)|%xd(Bj)|%xd(Bk)>>
 
 # Left album art window (108x108)
-%?C<%Vd(a)|%Vd(b)>
 %Vl(a,14,34,108,108,-)
 %Cl(0,0,108,108,c,c)
 %Cd
-%Vl(b,14,124,108,14,2)%Vf({hex_rgb(SUBTLE)})
+%Vl(b,14,124,108,14,2)
+%Vf({hex_rgb(SUBTLE)})
 %acNO DISC ART
 
 # Right VFD track metadata
-%V(136,31,110,15,2)%Vf({vfd_m})
+%V(136,31,110,15,2)
+%Vf({vfd_m})
 %alTRK %pp/%pe
-%V(248,31,59,15,2)%Vf({vfd_h})
+%V(248,31,59,15,2)
+%Vf({vfd_h})
 %ar%fc
 
-%V(136,51,172,22,5)%Vf({vfd_h})
+%V(136,51,172,22,4)
+%Vf({vfd_h})
 %s%al%?it<%it|%fn>
 
-%V(136,74,172,17,3)%Vf({hex_rgb(INK)})
+%V(136,74,172,17,3)
+%Vf({hex_rgb(INK)})
 %s%al%?ia<%ia|%?iA<%iA|%d(2)>>
 
-%V(136,93,172,15,2)%Vf({hex_rgb(MUTED)})
+%V(136,93,172,15,2)
+%Vf({hex_rgb(MUTED)})
 %s%al%?id<%id|%d(1)>%?iy< · %iy|>
 
 # Real-time stereo L/R Peak Meter
-%V(152,116,153,20,-)%Vf({vfd_m})%Vb({hex_rgb(VFD_ART_BG)})
+%V(152,116,153,20,-)
+%Vf({vfd_m})
+%Vb({hex_rgb(VFD_ART_BG)})
 %pm
 
 # Lower VFD digital deck timer & live volume/bitrate readout
 %V(14,167,10,10,-)
 %?mp<%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|%xd(Pe)>
-%V(28,158,84,29,6)%Vf({vfd_h})
+%V(28,158,84,29,5)
+%Vf({vfd_h})
 %al%pc
-%V(114,167,72,16,3)%Vf({hex_rgb(MUTED)})
+%V(114,167,72,16,3)
+%Vf({hex_rgb(MUTED)})
 %al/ %pt
-%V(194,167,113,16,2)%Vf({vfd_m})
+%V(194,167,113,16,2)
+%Vf({vfd_m})
 %ar%?mv<VOL %pv dB|%fb KBPS>
 
 # Segmented phosphor progress bar
 %V(14,193,292,14,-)
-%pb(0,0,292,14,sarau-vfd-{tint_name}/pb.bmp)
+%pb(0,0,292,14,pb.bmp)
 
 # Bottom LED status rail (wordmark sits cleanly at x=252..308)
 %V(14,219,36,11,-)
@@ -994,9 +1018,9 @@ def render_vfd_wps(tint_name: str, pal: Dict[str, Tuple[int, int, int]]) -> str:
 %?mm<%xd(Ra)|%xd(Rb)|%xd(Rc)|%xd(Rd)|%xd(Re)>
 %V(102,219,42,11,-)
 %?mh<%xd(Hb)|%xd(Ha)>
-%V(150,218,96,14,2)%Vf({hex_rgb(SUBTLE)})
+%V(150,218,96,14,2)
+%Vf({hex_rgb(SUBTLE)})
 %s%al%?mp<|NEXT %?It<%It|%Fn>|PAUSED|FF|RW>
-%Vb({panel_h})
 """
 
 
@@ -1004,24 +1028,24 @@ def render_vfd_sbs(tint_name: str, pal: Dict[str, Tuple[int, int, int]]) -> str:
     vfd_h = hex_rgb(pal["hi"])
     vfd_m = hex_rgb(pal["vfd"])
     return f"""# Sarau VFD Deck SBS ({tint_name}) - 320x240 iPod Video 5.5G
-%wd
-%X(sarau-vfd-{tint_name}/backdrop-sbs.bmp)
+%X(backdrop-sbs.bmp)
 %Fl(2,sarau-11.fnt)
-%Fl(3,sarau-13.fnt)
-%Fl(4,sarau-14b.fnt)
 
-%xl(P,sarau-vfd-{tint_name}/playmode-sbs.bmp,0,0,5)
-%xl(B,sarau-vfd-{tint_name}/battery.bmp,0,0,11)
+%xl(P,playmode-sbs.bmp,0,0,5)
+%xl(B,battery.bmp,0,0,11)
 
 # Main UI list viewport
 %Vi(-,10,30,298,176,1)
 
 # Top telemetry well
-%V(10,7,44,14,2)%Vf({vfd_m})
+%V(10,7,44,14,2)
+%Vf({vfd_m})
 %alMENU
-%V(56,7,176,14,2)%Vf({hex_rgb(MUTED)})
+%V(56,7,176,14,2)
+%Vf({hex_rgb(MUTED)})
 %s%al· %Lt
-%V(236,7,38,14,2)%Vf({vfd_h})
+%V(236,7,38,14,2)
+%Vf({vfd_h})
 %ar%?cc<%cH:%cM|>
 %V(279,9,30,11,-)
 %?bp<%?bc<%xd(Ba)|%xd(Bk)>|%?bl<%xd(Bb)|%xd(Bc)|%xd(Bd)|%xd(Be)|%xd(Bf)|%xd(Bg)|%xd(Bh)|%xd(Bi)|%xd(Bj)|%xd(Bk)>>
@@ -1029,7 +1053,8 @@ def render_vfd_sbs(tint_name: str, pal: Dict[str, Tuple[int, int, int]]) -> str:
 # Bottom live deck well (stops at x=246 cleanly before sarau wordmark)
 %V(11,218,10,10,-)
 %?mp<%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|%xd(Pe)>
-%V(24,216,222,15,2)%Vf({vfd_h})
+%V(24,216,222,15,2)
+%Vf({vfd_h})
 %?mp<DECK STANDBY|%s%al%?it<%it|%fn> · %pc/%pt|%s%alPAUSA · %?it<%it|%fn>|%s%al%?it<%it|%fn>|%s%al%?it<%it|%fn>>
 """
 

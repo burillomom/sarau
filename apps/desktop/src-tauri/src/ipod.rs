@@ -948,6 +948,7 @@ fn activate_sarau_theme_in_config(rb_dir: &Path, tint: &str) -> Result<Option<St
         ("scrollbar", "right"),
         ("scrollbar width", "4"),
         ("dithering enabled", "on"),
+        ("tagcache_autoupdate", "off"),
         ("fms", "-"),
         ("iconset", "-"),
         ("viewers iconset", "-"),
@@ -2052,6 +2053,12 @@ Incubus\tMorning View\tWish You Were Here\t3\t212\tL\t1700001000\n";
         assert!(vfd_cfg.contains("wps: /.rockbox/wps/sarau-vfd-brass.wps"));
         assert!(vfd_cfg.contains("peak meter dbfs: on"));
         assert!(vfd_cfg.contains("background color: 0e1012"));
+        assert!(vfd_cfg.contains("tagcache_autoupdate: off"));
+        let vfd_wps = fs::read_to_string(rb.join("wps/sarau-vfd-brass.wps")).unwrap();
+        assert!(vfd_wps.contains("%X(backdrop-wps.bmp)"));
+        assert!(!vfd_wps.contains("%X(sarau-"));
+        let vfd_sbs = fs::read_to_string(rb.join("wps/sarau-vfd-brass.sbs")).unwrap();
+        assert!(!vfd_sbs.contains("%wd"));
 
         let all = install_all_themes_into_root(tmp.path(), "vfd-emerald", true).unwrap();
         assert_eq!(all.tint, "vfd-emerald");
