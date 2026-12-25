@@ -3359,7 +3359,16 @@ async fn ipod_save_selection(
     sel.top_artists_count = sel.top_artists_count.min(30);
     if !matches!(
         sel.rockbox_tint.as_str(),
-        "brass" | "emerald" | "terracotta" | "indigo" | "berry"
+        "brass"
+            | "emerald"
+            | "terracotta"
+            | "indigo"
+            | "berry"
+            | "vfd-brass"
+            | "vfd-emerald"
+            | "vfd-terracotta"
+            | "vfd-indigo"
+            | "vfd-berry"
     ) {
         sel.rockbox_tint = "brass".into();
     }
