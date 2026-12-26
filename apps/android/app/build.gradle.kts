@@ -12,8 +12,8 @@ android {
         applicationId = "app.sarau"
         minSdk = 24
         targetSdk = 35
-        versionCode = 20
-        versionName = "0.9.1"
+        versionCode = 21
+        versionName = "0.10.0"
     }
 
     val releaseKeystorePath = System.getenv("ANDROID_KEYSTORE_PATH")
