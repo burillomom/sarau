@@ -5,6 +5,7 @@ import type {
   IpodSyncSelection,
   PartyStatus,
   Playlist,
+  PortableAlbumBadge,
   PortableDevicePreset,
   PortableProfile,
   PortableProfilesState,
@@ -23,6 +24,7 @@ import {
   getDownloads,
   getIpodSelection,
   getPlaylists,
+  getPortableAlbumDevices,
   getPortableProfiles,
   requestAlbumDownload as apiRequestAlbumDownload,
   saveIpodSelection,
@@ -166,6 +168,7 @@ interface SarauState {
   tagEditingEnabled: boolean;
   downloadJobs: DownloadJob[];
   portableProfiles: PortableProfilesState;
+  portableAlbumDevices: Record<string, PortableAlbumBadge[]>;
   ipodSelection: IpodSyncSelection;
   ipodDevices: RockboxDevice[];
   ipodCustomPath: string;
@@ -188,6 +191,7 @@ interface SarauState {
   refreshWeather: () => Promise<void>;
   refreshDownloads: () => Promise<void>;
   refreshPortableProfiles: () => Promise<void>;
+  refreshPortableAlbumDevices: () => Promise<void>;
   refreshIpodSelection: () => Promise<void>;
   refreshIpodDevices: () => Promise<void>;
   setIpodCustomPath: (path: string) => void;
@@ -312,6 +316,7 @@ export const useSarauStore = create<SarauState>((set, get) => ({
   tagEditingEnabled: false,
   downloadJobs: [],
   portableProfiles: defaultPortableProfiles(),
+  portableAlbumDevices: {},
   ipodSelection: EMPTY_IPOD_SELECTION,
   ipodDevices: [],
   ipodCustomPath: "",
@@ -652,11 +657,21 @@ export const useSarauStore = create<SarauState>((set, get) => ({
     }
   },
 
+  refreshPortableAlbumDevices: async () => {
+    try {
+      const resp = await getPortableAlbumDevices(get().config);
+      set({ portableAlbumDevices: resp.albums ?? {} });
+    } catch {
+      // non-fatal when offline or connecting to older Hub
+    }
+  },
+
   refreshPortableProfiles: async () => {
     try {
       const state = await getPortableProfiles(get().config);
       const active = getActiveProfileFromState(state);
       set({ portableProfiles: state, ipodSelection: active.selection });
+      void get().refreshPortableAlbumDevices();
     } catch {
       try {
         const sel = await getIpodSelection(get().config);
@@ -704,6 +719,7 @@ export const useSarauStore = create<SarauState>((set, get) => ({
       const saved = await savePortableProfiles(get().config, nextState);
       const active = getActiveProfileFromState(saved);
       set({ portableProfiles: saved, ipodSelection: active.selection });
+      void get().refreshPortableAlbumDevices();
     } catch (err) {
       showToast(set, err instanceof Error ? err.message : "Erro ao trocar perfil portátil.");
     }
@@ -720,6 +736,7 @@ export const useSarauStore = create<SarauState>((set, get) => ({
       const saved = await savePortableProfiles(get().config, nextState);
       const savedActive = getActiveProfileFromState(saved);
       set({ portableProfiles: saved, ipodSelection: savedActive.selection });
+      void get().refreshPortableAlbumDevices();
     } catch (err) {
       showToast(set, err instanceof Error ? err.message : "Erro ao salvar perfil portátil.");
     }
@@ -764,6 +781,7 @@ export const useSarauStore = create<SarauState>((set, get) => ({
       const saved = await savePortableProfiles(get().config, nextState);
       const savedActive = getActiveProfileFromState(saved);
       set({ portableProfiles: saved, ipodSelection: savedActive.selection });
+      void get().refreshPortableAlbumDevices();
     } catch (err) {
       showToast(set, err instanceof Error ? err.message : "Erro ao criar perfil portátil.");
     }
@@ -787,6 +805,7 @@ export const useSarauStore = create<SarauState>((set, get) => ({
       const saved = await savePortableProfiles(get().config, nextState);
       const savedActive = getActiveProfileFromState(saved);
       set({ portableProfiles: saved, ipodSelection: savedActive.selection });
+      void get().refreshPortableAlbumDevices();
     } catch (err) {
       showToast(set, err instanceof Error ? err.message : "Erro ao remover perfil portátil.");
     }
@@ -803,6 +822,7 @@ export const useSarauStore = create<SarauState>((set, get) => ({
       const saved = await savePortableProfiles(get().config, nextState);
       const savedActive = getActiveProfileFromState(saved);
       set({ portableProfiles: saved, ipodSelection: savedActive.selection });
+      void get().refreshPortableAlbumDevices();
     } catch {
       try {
         const savedSel = await saveIpodSelection(get().config, next);

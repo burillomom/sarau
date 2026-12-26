@@ -178,6 +178,7 @@ import app.sarau.ui.components.VisualizerStyle
 import app.sarau.ui.components.rememberLiveClock
 import app.sarau.ui.phone.ALBUM_SORT_OPTIONS
 import app.sarau.ui.phone.AlbumCarousel
+import app.sarau.ui.phone.PortableDeviceBadgesRow
 import app.sarau.ui.phone.CoverThumb
 import app.sarau.ui.phone.DeviceSheetContent
 import app.sarau.ui.phone.HomeLeadGatefoldCard
@@ -1577,6 +1578,8 @@ private fun TabletAlbumDetailView(
 
     val offlineIdx by container.offlineStore.index.collectAsState()
     val dlProgressMap by container.offlineStore.downloadingAlbums.collectAsState()
+    val portableDevices by container.portableAlbumDevices.collectAsState()
+    val albumDeviceBadges = portableDevices[id].orEmpty()
     val isOffline = offlineIdx.albums.containsKey(id)
     val dlProgress = dlProgressMap[id]
 
@@ -1656,6 +1659,13 @@ private fun TabletAlbumDetailView(
                     color = colors.inkMuted,
                     fontSize = 11.sp,
                     modifier = Modifier.clip(CircleShape).background(colors.surfaceElevated.copy(alpha = 0.78f)).border(1.dp, colors.border.copy(alpha = 0.4f), CircleShape).padding(horizontal = 12.dp, vertical = 5.dp),
+                )
+            }
+            if (albumDeviceBadges.isNotEmpty()) {
+                PortableDeviceBadgesRow(
+                    badges = albumDeviceBadges,
+                    compact = false,
+                    centered = true,
                 )
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {

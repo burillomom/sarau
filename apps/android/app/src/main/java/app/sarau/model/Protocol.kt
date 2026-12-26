@@ -81,6 +81,20 @@ data class AlbumDetail(
 )
 
 @Serializable
+data class PortableAlbumBadge(
+    @SerialName("profile_id") val profileId: String,
+    val name: String,
+    @SerialName("short_label") val shortLabel: String,
+    val preset: String = "generic_dap",
+    val synced: Boolean = false,
+)
+
+@Serializable
+data class PortableAlbumDevicesResponse(
+    val albums: Map<String, List<PortableAlbumBadge>> = emptyMap(),
+)
+
+@Serializable
 data class Artist(
     val id: String,
     val name: String,

@@ -27,6 +27,7 @@ import app.sarau.model.MixPlaylist
 import app.sarau.model.PartyStatus
 import app.sarau.model.Playlist
 import app.sarau.model.PlaylistDetail
+import app.sarau.model.PortableAlbumDevicesResponse
 import app.sarau.model.QrMatrix
 import app.sarau.model.RemoveGenreRequest
 import app.sarau.model.RenameGenreRequest
@@ -108,6 +109,9 @@ class SarauApi(
     }
 
     suspend fun getHome(config: SarauConfig): HomeShelf = getJson(config, "/api/library/home")
+
+    suspend fun getPortableAlbumDevices(config: SarauConfig): PortableAlbumDevicesResponse =
+        getJson(config, "/api/portable/album-devices")
 
     suspend fun getMix(
         config: SarauConfig,

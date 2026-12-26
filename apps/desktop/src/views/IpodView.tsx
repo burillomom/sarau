@@ -44,6 +44,7 @@ import type {
 import {
   buildCoverUrl,
   importRockboxScrobbles,
+  reportPortableSyncedAlbums,
   resolvePortableProfile,
   searchLibrary,
 } from "../lib/api";
@@ -135,6 +136,7 @@ export function IpodView() {
   const setIpodCustomPath = useSarauStore((s) => s.setIpodCustomPath);
   const refreshIpodDevices = useSarauStore((s) => s.refreshIpodDevices);
   const refreshPortableProfiles = useSarauStore((s) => s.refreshPortableProfiles);
+  const refreshPortableAlbumDevices = useSarauStore((s) => s.refreshPortableAlbumDevices);
   const setActivePortableProfile = useSarauStore((s) => s.setActivePortableProfile);
   const updateActivePortableProfile = useSarauStore((s) => s.updateActivePortableProfile);
   const createPortableProfile = useSarauStore((s) => s.createPortableProfile);
@@ -302,6 +304,11 @@ export function IpodView() {
           ipodSelection.delete_unselected,
         );
         setPlan(p);
+        if (p.present_album_ids && p.present_album_ids.length > 0) {
+          void reportPortableSyncedAlbums(config, activeProfile.id, p.present_album_ids)
+            .then(() => refreshPortableAlbumDevices())
+            .catch(() => {});
+        }
       } else {
         setPlan(null);
       }
@@ -351,6 +358,11 @@ export function IpodView() {
         collapseGenres: activeProfile.collapse_genres,
       });
       setSyncReport(report);
+      if (!report.cancelled && report.synced_album_ids && report.synced_album_ids.length > 0) {
+        void reportPortableSyncedAlbums(config, activeProfile.id, report.synced_album_ids)
+          .then(() => refreshPortableAlbumDevices())
+          .catch(() => {});
+      }
       setNotice({
         kind: report.cancelled ? "err" : "ok",
         text: report.cancelled

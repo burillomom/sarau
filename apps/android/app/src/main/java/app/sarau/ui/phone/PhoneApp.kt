@@ -199,6 +199,7 @@ import app.sarau.model.LyricsSearchHit
 import app.sarau.model.LyricsSearchResponse
 import app.sarau.model.PlaybackStatus
 import app.sarau.model.PlaylistDetail
+import app.sarau.model.PortableAlbumBadge
 import app.sarau.model.RepeatMode
 import app.sarau.model.RequestDownloadBody
 import app.sarau.model.SearchResults
@@ -2172,6 +2173,69 @@ private fun HomeTab(
 }
 
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
+internal fun PortableDeviceBadgesRow(
+    badges: List<PortableAlbumBadge>,
+    compact: Boolean,
+    centered: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
+    if (badges.isEmpty()) return
+    val colors = LocalSarauColors.current
+    val horizontalArr = if (centered) {
+        Arrangement.spacedBy(if (compact) 4.dp else 6.dp, Alignment.CenterHorizontally)
+    } else {
+        Arrangement.spacedBy(if (compact) 4.dp else 6.dp)
+    }
+    FlowRow(
+        horizontalArrangement = horizontalArr,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = modifier,
+    ) {
+        badges.forEach { badge ->
+            val bg = if (badge.synced) colors.ok.copy(alpha = 0.16f) else colors.surfaceElevated
+            val fg = if (badge.synced) colors.ok else colors.inkSubtle
+            val borderCol = if (badge.synced) colors.ok.copy(alpha = 0.42f) else colors.border.copy(alpha = 0.45f)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(bg)
+                    .border(1.dp, borderCol, RoundedCornerShape(4.dp))
+                    .padding(
+                        horizontal = if (compact) 5.dp else 8.dp,
+                        vertical = if (compact) 2.dp else 4.dp,
+                    ),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(if (compact) 5.dp else 6.dp)
+                        .clip(CircleShape)
+                        .then(
+                            if (badge.synced) Modifier.background(fg)
+                            else Modifier.border(1.dp, fg, CircleShape),
+                        ),
+                )
+                Text(
+                    text = if (compact) {
+                        badge.shortLabel
+                    } else if (badge.synced) {
+                        "No ${badge.shortLabel}"
+                    } else {
+                        "Na fila · ${badge.shortLabel}"
+                    },
+                    color = fg,
+                    fontSize = if (compact) 9.sp else 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+@Composable
 internal fun AlbumCarousel(
     title: String,
     albums: List<Album>,
@@ -2182,6 +2246,7 @@ internal fun AlbumCarousel(
     trailingAction: (@Composable () -> Unit)? = null,
 ) {
     val colors = LocalSarauColors.current
+    val portableDevices by container.portableAlbumDevices.collectAsState()
     val horizontalPad = if (edgeToEdge) 16.dp else 0.dp
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(
@@ -2253,6 +2318,10 @@ internal fun AlbumCarousel(
                             )
                         }
                     }
+                    portableDevices[album.id]?.takeIf { it.isNotEmpty() }?.let { badges ->
+                        Spacer(Modifier.height(4.dp))
+                        PortableDeviceBadgesRow(badges = badges, compact = true)
+                    }
                 }
             }
         }
@@ -2282,6 +2351,7 @@ internal fun AlbumCatalogGrid(
     onOpenAlbum: (String) -> Unit,
 ) {
     val colors = LocalSarauColors.current
+    val portableDevices by container.portableAlbumDevices.collectAsState()
     val coverSize = if (columns <= 2) 600 else 400
     val shape = RoundedCornerShape(6.dp)
     LazyVerticalGrid(
@@ -2354,6 +2424,10 @@ internal fun AlbumCatalogGrid(
                             maxLines = 1,
                         )
                     }
+                }
+                portableDevices[album.id]?.takeIf { it.isNotEmpty() }?.let { badges ->
+                    Spacer(Modifier.height(4.dp))
+                    PortableDeviceBadgesRow(badges = badges, compact = true)
                 }
             }
         }
@@ -3417,6 +3491,8 @@ private fun AlbumDetailScreen(
 
     val offlineIdx by container.offlineStore.index.collectAsState()
     val dlProgressMap by container.offlineStore.downloadingAlbums.collectAsState()
+    val portableDevices by container.portableAlbumDevices.collectAsState()
+    val albumDeviceBadges = portableDevices[id].orEmpty()
     val isOffline = offlineIdx.albums.containsKey(id)
     val dlProgress = dlProgressMap[id]
 
@@ -3608,6 +3684,14 @@ private fun AlbumDetailScreen(
                                 fontWeight = FontWeight.Medium,
                             )
                         }
+                    }
+                    if (albumDeviceBadges.isNotEmpty()) {
+                        Spacer(Modifier.height(8.dp))
+                        PortableDeviceBadgesRow(
+                            badges = albumDeviceBadges,
+                            compact = false,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                     }
                     genreNotice?.let { msg ->
                         Spacer(Modifier.height(8.dp))

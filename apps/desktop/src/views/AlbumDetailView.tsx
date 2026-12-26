@@ -28,6 +28,17 @@ export function AlbumDetailView({ id }: { id: string }) {
   const toggleStar = useSarauStore((s) => s.toggleStar);
   const ipodSelected = useSarauStore((s) => s.ipodSelection.album_ids.includes(id));
   const toggleIpodAlbum = useSarauStore((s) => s.toggleIpodAlbum);
+  const deviceBadges = useSarauStore((s) => s.portableAlbumDevices[id]);
+  const activeProfileShort = useSarauStore((s) => {
+    const p =
+      s.portableProfiles.profiles.find((x) => x.id === s.portableProfiles.active_profile_id) ??
+      s.portableProfiles.profiles[0];
+    if (!p) return "Portátil";
+    if (p.preset === "ipod_rockbox") return "iPod";
+    if (p.preset === "echo_mini") return "Echo Mini";
+    if (p.preset === "sony_walkman") return "Sony";
+    return p.name.slice(0, 12);
+  });
   const navigate = useSarauStore((s) => s.navigate);
   const goBack = useSarauStore((s) => s.goBack);
   const currentPlayingTrackId = useSarauStore((s) =>
@@ -192,6 +203,27 @@ export function AlbumDetailView({ id }: { id: string }) {
             </button>
           </div>
 
+          {deviceBadges && deviceBadges.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {deviceBadges.map((b) => (
+                <button
+                  key={b.profile_id}
+                  type="button"
+                  onClick={() => navigate({ name: "ipod" })}
+                  title={b.synced ? `Sincronizado em ${b.name}` : `Na fila para ${b.name}`}
+                  className={`btn-press inline-flex items-center gap-1.5 rounded-[4px] border px-2 py-0.5 text-xs font-medium ${
+                    b.synced
+                      ? "border-ok/35 bg-ok-soft text-ok"
+                      : "border-border-subtle bg-surface-elevated text-ink-muted"
+                  }`}
+                >
+                  <HardDrive className="h-3 w-3" />
+                  <span>{b.synced ? `No ${b.short_label}` : `Na fila · ${b.short_label}`}</span>
+                </button>
+              ))}
+            </div>
+          )}
+
           {genreNotice && (
             <button
               type="button"
@@ -260,7 +292,11 @@ export function AlbumDetailView({ id }: { id: string }) {
             <button
               type="button"
               onClick={() => void toggleIpodAlbum(album.id)}
-              title={ipodSelected ? "Remover da seleção do iPod" : "Enviar álbum ao iPod"}
+              title={
+                ipodSelected
+                  ? `Remover da seleção de ${activeProfileShort}`
+                  : `Enviar álbum para ${activeProfileShort}`
+              }
               className={`btn-press inline-flex h-10 items-center gap-1.5 rounded-[6px] border px-3 text-xs font-medium whitespace-nowrap ${
                 ipodSelected
                   ? "border-accent-border bg-accent-soft text-accent-strong"
@@ -268,7 +304,7 @@ export function AlbumDetailView({ id }: { id: string }) {
               }`}
             >
               <HardDrive className="h-3.5 w-3.5" />
-              <span>{ipodSelected ? "No iPod" : "iPod"}</span>
+              <span>{ipodSelected ? `No ${activeProfileShort}` : activeProfileShort}</span>
             </button>
           </div>
         </div>

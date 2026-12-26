@@ -620,6 +620,20 @@ export interface PortableProfile {
   sanitize_tags: boolean;
   collapse_genres: boolean;
   selection: IpodSyncSelection;
+  synced_album_ids?: string[];
+  last_synced_ms?: number | null;
+}
+
+export interface PortableAlbumBadge {
+  profile_id: string;
+  name: string;
+  short_label: string;
+  preset: PortableDevicePreset;
+  synced: boolean;
+}
+
+export interface PortableAlbumDevicesResponse {
+  albums: Record<string, PortableAlbumBadge[]>;
 }
 
 export interface PortableProfilesState {
@@ -714,6 +728,7 @@ export interface IpodSyncPlan {
   remaining_bytes: number;
   fits: boolean;
   delete_paths: string[];
+  present_album_ids?: string[];
 }
 
 export interface IpodSyncProgress {
@@ -745,4 +760,5 @@ export interface IpodSyncReport {
   bytes_transferred: number;
   cancelled: boolean;
   errors: string[];
+  synced_album_ids?: string[];
 }

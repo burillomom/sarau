@@ -25,6 +25,7 @@ import app.sarau.model.DeviceInfo
 import app.sarau.model.PartyStatus
 import app.sarau.model.PlaybackStatus
 import app.sarau.model.Playlist
+import app.sarau.model.PortableAlbumBadge
 import app.sarau.model.RepeatMode
 import app.sarau.model.ServerMessage
 import app.sarau.model.SessionSnapshot
@@ -66,6 +67,11 @@ class SarauAppContainer(context: Context) {
 
     private val _playlists = MutableStateFlow<List<Playlist>>(emptyList())
     val playlists: StateFlow<List<Playlist>> = _playlists
+
+    private val _portableAlbumDevices =
+        MutableStateFlow<Map<String, List<PortableAlbumBadge>>>(emptyMap())
+    val portableAlbumDevices: StateFlow<Map<String, List<PortableAlbumBadge>>> =
+        _portableAlbumDevices.asStateFlow()
 
     private val _errorMessage = MutableStateFlow<String?>(null)
     val errorMessage: StateFlow<String?> = _errorMessage
@@ -187,6 +193,7 @@ class SarauAppContainer(context: Context) {
                 if (state == ConnectionState.CONNECTED) {
                     refreshPlaylists()
                     refreshWeather(force = false)
+                    refreshPortableAlbumDevices()
                 }
             }
         }
@@ -336,6 +343,13 @@ class SarauAppContainer(context: Context) {
         scope.launch {
             runCatching { api.getPlaylists(_config.value) }
                 .onSuccess { _playlists.value = it }
+        }
+    }
+
+    fun refreshPortableAlbumDevices() {
+        scope.launch {
+            runCatching { api.getPortableAlbumDevices(_config.value) }
+                .onSuccess { _portableAlbumDevices.value = it.albums }
         }
     }
 

@@ -17,7 +17,8 @@ use sarau_core::{
     Album, AlbumDetail, AlbumListKind, Artist, ClientCommand, ClientMessage, DeviceInfo, Genre,
     HomeShelf, ImportScrobblesRequest, ImportScrobblesResponse, IpodPlannedPlaylist,
     IpodPlannedTrack, IpodResolveResponse, IpodResolvedArtist, IpodSyncSelection, Lyrics,
-    PortableAudioMode, PortableProfile, PortableProfilesState,
+    PortableAlbumBadge, PortableAlbumDevicesResponse, PortableAudioMode, PortableProfile,
+    PortableProfilesState,
     LyricsSearchResponse, MixPlaylist, ServerMessage, SubsonicError, Track, PROTOCOL_VERSION,
 };
 use serde::{Deserialize, Serialize};
@@ -135,6 +136,11 @@ pub fn build_router(state: AppState) -> Router {
             get(portable_get_profiles).put(portable_save_profiles),
         )
         .route("/api/portable/resolve", post(portable_resolve))
+        .route("/api/portable/album-devices", get(portable_album_devices))
+        .route(
+            "/api/portable/profiles/{id}/synced",
+            put(portable_update_synced),
+        )
         .route(
             "/api/listenbrainz/config",
             get(listenbrainz_get_config)
@@ -3119,6 +3125,23 @@ mod tests {
     }
 
     #[test]
+    fn builds_portable_album_badges_deduping_synced_over_queued() {
+        let mut p1 = PortableProfilesState::default_seeded(IpodSyncSelection::default())
+            .profiles
+            .remove(0);
+        p1.synced_album_ids = vec!["alb-1".into()];
+        let q1: HashSet<String> = ["alb-1".to_owned(), "alb-2".to_owned()].into_iter().collect();
+        let resp = build_album_device_badges(&[p1], &[q1]);
+        let b1 = resp.albums.get("alb-1").unwrap();
+        assert_eq!(b1.len(), 1);
+        assert!(b1[0].synced);
+        assert_eq!(b1[0].short_label, "iPod");
+        let b2 = resp.albums.get("alb-2").unwrap();
+        assert_eq!(b2.len(), 1);
+        assert!(!b2[0].synced);
+    }
+
+    #[test]
     fn track_to_portable_planned_transcodes_suffix_and_subdir_for_sony() {
         let mut t = sample_track("t1");
         t.artist = "Los Hermanos".into();
@@ -3522,6 +3545,273 @@ async fn portable_save_profiles(
     }
     match state.store.save_portable_profiles(&payload) {
         Ok(()) => Json(payload).into_response(),
+        Err(err) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({ "error": err.to_string() })),
+        )
+            .into_response(),
+    }
+}
+
+#[derive(Debug, Deserialize, Default)]
+struct PortableSyncedUpdateRequest {
+    #[serde(default)]
+    album_ids: Vec<String>,
+    #[serde(default)]
+    synced_at_ms: Option<u64>,
+}
+
+async fn resolve_profile_album_ids(
+    state: &AppState,
+    sel: &IpodSyncSelection,
+) -> HashSet<String> {
+    let mut selected: HashSet<String> = sel.album_ids.iter().cloned().collect();
+    let excluded_artists: HashSet<String> = sel.excluded_artist_ids.iter().cloned().collect();
+    let excluded_albums: HashSet<String> = sel
+        .excluded_album_ids
+        .iter()
+        .filter(|id| !sel.album_ids.contains(id))
+        .cloned()
+        .collect();
+    let stats_opt = state.store.query_stats("all", None, None, 0).ok();
+
+    let top_n = sel.top_artists_count.min(30) as usize;
+    if top_n > 0 {
+        let mut seen_top: HashSet<String> = HashSet::new();
+        let mut candidate_top: Vec<String> = Vec::new();
+        if let Some(ref st) = stats_opt {
+            for a in &st.top_artists {
+                let Some(ref aid) = a.artist_id else {
+                    continue;
+                };
+                if aid.trim().is_empty() || excluded_artists.contains(aid) {
+                    continue;
+                }
+                if seen_top.insert(aid.clone()) {
+                    candidate_top.push(aid.clone());
+                    if candidate_top.len() >= top_n {
+                        break;
+                    }
+                }
+            }
+        }
+        if candidate_top.len() < top_n {
+            let freq = state
+                .subsonic
+                .get_album_list(AlbumListKind::Frequent, 80, 0)
+                .await
+                .unwrap_or_default();
+            let rec = state
+                .subsonic
+                .get_album_list(AlbumListKind::Recent, 80, 0)
+                .await
+                .unwrap_or_default();
+            for art in rank_top_artists(&freq, &rec, top_n * 2) {
+                if excluded_artists.contains(&art.id) || !seen_top.insert(art.id.clone()) {
+                    continue;
+                }
+                candidate_top.push(art.id);
+                if candidate_top.len() >= top_n {
+                    break;
+                }
+            }
+        }
+        let fetched = join_all(candidate_top.into_iter().map(|aid| {
+            let sub = state.subsonic.clone();
+            async move { sub.get_artist(&aid).await.ok() }
+        }))
+        .await;
+        for detail in fetched.into_iter().flatten() {
+            for alb in detail.albums {
+                if !excluded_albums.contains(&alb.id) {
+                    selected.insert(alb.id);
+                }
+            }
+        }
+    }
+
+    if !sel.artist_ids.is_empty() {
+        let fetched = join_all(sel.artist_ids.iter().map(|aid| {
+            let sub = state.subsonic.clone();
+            let id = aid.clone();
+            async move { sub.get_artist(&id).await.ok() }
+        }))
+        .await;
+        for detail in fetched.into_iter().flatten() {
+            for alb in detail.albums {
+                if !excluded_albums.contains(&alb.id) {
+                    selected.insert(alb.id);
+                }
+            }
+        }
+    }
+
+    let mut expanded_genres: HashSet<String> = HashSet::new();
+    for g in &sel.genres {
+        let trimmed = g.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        expanded_genres.insert(trimmed.to_owned());
+        for child in state.genres.descendants_of(trimmed) {
+            expanded_genres.insert(child);
+        }
+    }
+    for genre in expanded_genres {
+        let mut offset = 0u32;
+        loop {
+            let batch = state
+                .subsonic
+                .get_album_list_filtered(
+                    AlbumListKind::ByGenre,
+                    200,
+                    offset,
+                    None,
+                    None,
+                    Some(&genre),
+                )
+                .await
+                .unwrap_or_default();
+            let count = batch.len();
+            for alb in batch {
+                if !excluded_albums.contains(&alb.id) {
+                    selected.insert(alb.id);
+                }
+            }
+            if count < 200 || offset >= 800 {
+                break;
+            }
+            offset += 200;
+        }
+    }
+
+    if !sel.playlist_ids.is_empty() {
+        let fetched = join_all(sel.playlist_ids.iter().map(|pid| {
+            let sub = state.subsonic.clone();
+            let id = pid.clone();
+            async move { sub.get_playlist(&id).await.ok() }
+        }))
+        .await;
+        for detail in fetched.into_iter().flatten() {
+            for tr in detail.tracks {
+                if let Some(aid) = tr.album_id {
+                    if !aid.trim().is_empty() && !excluded_albums.contains(&aid) {
+                        selected.insert(aid);
+                    }
+                }
+            }
+        }
+    }
+
+    selected
+}
+
+fn build_album_device_badges(
+    profiles: &[PortableProfile],
+    queued_per_profile: &[HashSet<String>],
+) -> PortableAlbumDevicesResponse {
+    let mut albums: HashMap<String, Vec<PortableAlbumBadge>> = HashMap::new();
+    for (profile, queued) in profiles.iter().zip(queued_per_profile.iter()) {
+        let short_label = profile.short_label();
+        let synced_set: HashSet<&str> =
+            profile.synced_album_ids.iter().map(String::as_str).collect();
+        for aid in &profile.synced_album_ids {
+            let list = albums.entry(aid.clone()).or_default();
+            if !list.iter().any(|b| b.profile_id == profile.id) {
+                list.push(PortableAlbumBadge {
+                    profile_id: profile.id.clone(),
+                    name: profile.name.clone(),
+                    short_label: short_label.clone(),
+                    preset: profile.preset,
+                    synced: true,
+                });
+            }
+        }
+        for aid in queued {
+            if synced_set.contains(aid.as_str()) {
+                continue;
+            }
+            let list = albums.entry(aid.clone()).or_default();
+            if !list.iter().any(|b| b.profile_id == profile.id) {
+                list.push(PortableAlbumBadge {
+                    profile_id: profile.id.clone(),
+                    name: profile.name.clone(),
+                    short_label: short_label.clone(),
+                    preset: profile.preset,
+                    synced: false,
+                });
+            }
+        }
+    }
+    PortableAlbumDevicesResponse { albums }
+}
+
+async fn portable_album_devices(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(auth): Query<AuthQuery>,
+) -> Response {
+    if let Err(resp) = check_auth(&state, &headers, auth.token.as_deref()) {
+        return resp;
+    }
+    let all = match state.store.load_portable_profiles() {
+        Ok(s) => s,
+        Err(err) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({ "error": err.to_string() })),
+            )
+                .into_response()
+        }
+    };
+    let queued_per_profile = join_all(
+        all.profiles
+            .iter()
+            .map(|p| resolve_profile_album_ids(&state, &p.selection)),
+    )
+    .await;
+    Json(build_album_device_badges(&all.profiles, &queued_per_profile)).into_response()
+}
+
+async fn portable_update_synced(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Query(auth): Query<AuthQuery>,
+    Json(payload): Json<PortableSyncedUpdateRequest>,
+) -> Response {
+    if let Err(resp) = check_auth(&state, &headers, auth.token.as_deref()) {
+        return resp;
+    }
+    let mut all = match state.store.load_portable_profiles() {
+        Ok(s) => s,
+        Err(err) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({ "error": err.to_string() })),
+            )
+                .into_response()
+        }
+    };
+    let Some(profile) = all.profiles.iter_mut().find(|p| p.id == id) else {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(serde_json::json!({ "error": "Perfil portátil não encontrado." })),
+        )
+            .into_response();
+    };
+    let mut unique: Vec<String> = payload
+        .album_ids
+        .into_iter()
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty())
+        .collect();
+    unique.sort();
+    unique.dedup();
+    profile.synced_album_ids = unique;
+    profile.last_synced_ms = Some(payload.synced_at_ms.unwrap_or_else(now_ms));
+    match state.store.save_portable_profiles(&all) {
+        Ok(()) => Json(all).into_response(),
         Err(err) => (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(serde_json::json!({ "error": err.to_string() })),

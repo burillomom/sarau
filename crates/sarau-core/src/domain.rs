@@ -642,6 +642,35 @@ pub struct PortableProfile {
     pub collapse_genres: bool,
     #[serde(default)]
     pub selection: IpodSyncSelection,
+    #[serde(default)]
+    pub synced_album_ids: Vec<AlbumId>,
+    #[serde(default)]
+    pub last_synced_ms: Option<u64>,
+}
+
+impl PortableProfile {
+    pub fn short_label(&self) -> String {
+        match self.preset {
+            PortableDevicePreset::IpodRockbox => "iPod".into(),
+            PortableDevicePreset::EchoMini => "Echo Mini".into(),
+            PortableDevicePreset::SonyWalkman => "Sony".into(),
+            PortableDevicePreset::GenericDap => self.name.chars().take(12).collect(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PortableAlbumBadge {
+    pub profile_id: String,
+    pub name: String,
+    pub short_label: String,
+    pub preset: PortableDevicePreset,
+    pub synced: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PortableAlbumDevicesResponse {
+    pub albums: std::collections::HashMap<AlbumId, Vec<PortableAlbumBadge>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -682,6 +711,8 @@ impl PortableProfilesState {
                     sanitize_tags: false,
                     collapse_genres: false,
                     selection: ipod_selection,
+                    synced_album_ids: Vec::new(),
+                    last_synced_ms: None,
                 },
                 PortableProfile {
                     id: "echo-mini".into(),
@@ -694,6 +725,8 @@ impl PortableProfilesState {
                     sanitize_tags: true,
                     collapse_genres: true,
                     selection: echo_sel,
+                    synced_album_ids: Vec::new(),
+                    last_synced_ms: None,
                 },
                 PortableProfile {
                     id: "sony-walkman".into(),
@@ -706,6 +739,8 @@ impl PortableProfilesState {
                     sanitize_tags: true,
                     collapse_genres: true,
                     selection: sony_sel,
+                    synced_album_ids: Vec::new(),
+                    last_synced_ms: None,
                 },
             ],
         }

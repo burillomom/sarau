@@ -409,6 +409,7 @@ pub struct IpodSyncPlan {
     pub remaining_bytes: i64,
     pub fits: bool,
     pub delete_paths: Vec<String>,
+    pub present_album_ids: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -443,6 +444,7 @@ pub struct IpodSyncReport {
     pub bytes_transferred: u64,
     pub cancelled: bool,
     pub errors: Vec<String>,
+    pub synced_album_ids: Vec<String>,
 }
 
 // ---------------------------------------------------------------------------
@@ -1827,6 +1829,7 @@ fn compute_sync_plan(
     delete_unselected: bool,
 ) -> Result<IpodSyncPlan, String> {
     let mut expected_rels: HashSet<String> = HashSet::new();
+    let mut present_albums: HashSet<String> = HashSet::new();
     let mut to_copy_count = 0usize;
     let mut up_to_date_count = 0usize;
     let mut transfer_bytes = 0u64;
@@ -1835,6 +1838,11 @@ fn compute_sync_plan(
         if let Some(existing_rel) = find_existing_track_match(root, t) {
             expected_rels.insert(existing_rel);
             up_to_date_count += 1;
+            if let Some(ref aid) = t.album_id {
+                if !aid.trim().is_empty() {
+                    present_albums.insert(aid.clone());
+                }
+            }
         } else {
             let rel = validate_safe_rel_path(&t.rel_path)?;
             let norm_rel = rel.to_string_lossy().replace('\\', "/");
@@ -1864,6 +1872,8 @@ fn compute_sync_plan(
     let (_, device_free_bytes) = fs_space(root);
     let remaining_bytes =
         device_free_bytes as i64 + reclaim_bytes as i64 - transfer_bytes as i64;
+    let mut present_album_ids: Vec<String> = present_albums.into_iter().collect();
+    present_album_ids.sort();
     Ok(IpodSyncPlan {
         to_copy_count,
         up_to_date_count,
@@ -1875,6 +1885,7 @@ fn compute_sync_plan(
         remaining_bytes,
         fits: remaining_bytes >= 0,
         delete_paths,
+        present_album_ids,
     })
 }
 
@@ -2047,6 +2058,7 @@ pub async fn ipod_execute_sync(
     let mut seen_album_covers: HashSet<String> = HashSet::new();
     let mut cover_cache: HashMap<String, Option<Vec<u8>>> = HashMap::new();
     let mut path_remap: HashMap<String, String> = HashMap::new();
+    let mut synced_albums: HashSet<String> = HashSet::new();
     let total_tracks = tracks.len();
 
     for (idx, t) in tracks.iter().enumerate() {
@@ -2097,6 +2109,11 @@ pub async fn ipod_execute_sync(
         // 1. Copy audio file using profile's audio mode (NO .lrc lyrics).
         if let Some(matched_rel) = find_existing_track_match(&root, t) {
             skipped_tracks += 1;
+            if let Some(ref aid) = t.album_id {
+                if !aid.trim().is_empty() {
+                    synced_albums.insert(aid.clone());
+                }
+            }
             let planned_m3u = format!("../{}", t.rel_path);
             let actual_m3u = format!("../{matched_rel}");
             if actual_m3u != planned_m3u {
@@ -2124,8 +2141,8 @@ pub async fn ipod_execute_sync(
                 }
             }
             let stream_path = match eff_audio_mode.as_str() {
-                "mp3_320" => format!("/api/media/stream/{}?format=mp3&maxBitRate=320", t.track_id),
-                "mp3_192" => format!("/api/media/stream/{}?format=mp3&maxBitRate=192", t.track_id),
+                "mp3320" | "mp3_320" => format!("/api/media/stream/{}?format=mp3&maxBitRate=320", t.track_id),
+                "mp3192" | "mp3_192" => format!("/api/media/stream/{}?format=mp3&maxBitRate=192", t.track_id),
                 _ => format!("/api/media/stream/{}?format=raw", t.track_id),
             };
             let url = auth_header_url(&hub_url, &stream_path, &token);
@@ -2169,6 +2186,11 @@ pub async fn ipod_execute_sync(
                 Ok(written) => {
                     copied_tracks += 1;
                     bytes_transferred = bytes_transferred.saturating_add(written);
+                    if let Some(ref aid) = t.album_id {
+                        if !aid.trim().is_empty() {
+                            synced_albums.insert(aid.clone());
+                        }
+                    }
                     let needs_tag_pass = eff_sanitize_tags
                         || eff_collapse_genres
                         || eff_artwork_mode == "embed_baseline"
@@ -2283,6 +2305,8 @@ pub async fn ipod_execute_sync(
         },
     );
 
+    let mut synced_album_ids: Vec<String> = synced_albums.into_iter().collect();
+    synced_album_ids.sort();
     Ok(IpodSyncReport {
         copied_tracks,
         skipped_tracks,
@@ -2293,6 +2317,7 @@ pub async fn ipod_execute_sync(
         bytes_transferred,
         cancelled,
         errors,
+        synced_album_ids,
     })
 }
 

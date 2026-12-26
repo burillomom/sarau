@@ -27,6 +27,7 @@ import type {
   PartyStatus,
   Playlist,
   PlaylistDetail,
+  PortableAlbumDevicesResponse,
   PortableProfile,
   PortableProfilesState,
   QrMatrix,
@@ -650,6 +651,27 @@ export function resolvePortableProfile(
     method: "POST",
     body: JSON.stringify(payload),
   });
+}
+
+export function getPortableAlbumDevices(
+  config: SarauConfig,
+): Promise<PortableAlbumDevicesResponse> {
+  return fetchJson<PortableAlbumDevicesResponse>(config, "/api/portable/album-devices");
+}
+
+export function reportPortableSyncedAlbums(
+  config: SarauConfig,
+  profileId: string,
+  albumIds: string[],
+): Promise<PortableProfilesState> {
+  return fetchJson<PortableProfilesState>(
+    config,
+    `/api/portable/profiles/${encodeURIComponent(profileId)}/synced`,
+    {
+      method: "PUT",
+      body: JSON.stringify({ album_ids: albumIds }),
+    },
+  );
 }
 
 export function importRockboxScrobbles(

@@ -27,6 +27,7 @@ export function AlbumCard({ album, hideArtist = false, priority = false }: Album
   const navigate = useSarauStore((s) => s.navigate);
   const config = useSarauStore((s) => s.config);
   const playTracks = useSarauStore((s) => s.playTracks);
+  const deviceBadges = useSarauStore((s) => s.portableAlbumDevices[album.id]);
 
   const handleQuickPlay = async (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -102,6 +103,29 @@ export function AlbumCard({ album, hideArtist = false, priority = false }: Album
           ) : null}
         </span>
       </button>
+      {deviceBadges && deviceBadges.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1 pt-0.5">
+          {deviceBadges.map((b) => (
+            <span
+              key={b.profile_id}
+              title={b.synced ? `Sincronizado em ${b.name}` : `Na fila para ${b.name}`}
+              className={`inline-flex items-center gap-1 rounded-[3px] border px-1.5 py-0.2 text-[10px] font-medium leading-4 ${
+                b.synced
+                  ? "border-ok/35 bg-ok-soft text-ok"
+                  : "border-border-subtle bg-surface-elevated text-ink-subtle"
+              }`}
+            >
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  b.synced ? "bg-ok" : "border border-current"
+                }`}
+                aria-hidden="true"
+              />
+              <span>{b.short_label}</span>
+            </span>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
