@@ -7,7 +7,7 @@ home_art = false
 [colors]
 background = "#121110"
 text = "#f2e7d0"
-text_secondary = "#c9ba9d"
+text_secondary = "#e2b046"
 text_tertiary = "#8f816a"
 selection_background = "#d49a2a"
 selection_top = "#e0aa3c"
