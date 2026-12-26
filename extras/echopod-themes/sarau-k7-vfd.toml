@@ -1,0 +1,160 @@
+name = "Sarau K7 VFD"
+author = "Sarau"
+description = "80s Hi-Fi VFD cassette deck with phosphor amber reels, 7-seg counter, cover art and 5 Sarau accents"
+selection = "selection"
+home_art = false
+
+[colors]
+background = "#08090a"
+text = "#ffe498"
+text_secondary = "#e8b44c"
+text_tertiary = "#8a6d32"
+selection_background = "#f0b848"
+selection_top = "#ffd270"
+selection_shine = "#fff0bf"
+selection_text = "#0a0804"
+header_background = "#0e1012"
+header_top = "#1a1c20"
+header_text = "#ffe498"
+divider = "#2d2515"
+scrollbar_thumb = "#8a6d32"
+danger = "#ff6a42"
+success = "#7ce09b"
+chevron = "#f0b848"
+
+[spacing]
+row_height = 24
+padding = 8
+scrollbar_width = 3
+scrollbar_inset = 2
+
+[boxes.selection]
+fill = ["selection_top", "selection_background"]
+shine = "selection_shine"
+shine_height = 1
+ink = "selection_text"
+radius = 2
+inset = [4, 1]
+
+[boxes.selection_flat]
+fill = "selection_background"
+ink = "selection_text"
+radius = 2
+inset = [4, 1]
+
+[boxes.selection_outline]
+fill = "background"
+border = "selection_top"
+border_width = 1
+border_edges = "all"
+ink = "selection_top"
+radius = 2
+inset = [4, 1]
+
+[boxes.header]
+fill = ["header_top", "header_background"]
+border = "divider"
+border_width = 1
+border_edges = ["bottom"]
+ink = "header_text"
+
+[boxes.toast]
+fill = "header_background"
+border = "selection_background"
+border_width = 1
+border_edges = "all"
+ink = "text"
+radius = 3
+
+[boxes.section]
+fill = "header_background"
+border = "selection_background"
+border_width = 1
+border_edges = "all"
+ink = "text"
+radius = 3
+
+[boxes.scrollbar_thumb]
+fill = "scrollbar_thumb"
+ink = "background"
+radius = 1
+
+[boxes.progress_track]
+fill = "divider"
+ink = "background"
+
+[boxes.progress_fill]
+fill = "selection_background"
+ink = "background"
+
+[boxes.progress_active]
+fill = "danger"
+ink = "background"
+
+[[accents]]
+name = "Brass"
+selection_background = "#f0b848"
+selection_top = "#ffd270"
+selection_shine = "#fff0bf"
+
+[[accents]]
+name = "Emerald"
+selection_background = "#48d88a"
+selection_top = "#72e8a8"
+selection_shine = "#c8fae0"
+
+[[accents]]
+name = "Terracotta"
+selection_background = "#ff784a"
+selection_top = "#ff9872"
+selection_shine = "#ffd2c0"
+
+[[accents]]
+name = "Indigo"
+selection_background = "#7892ff"
+selection_top = "#9cb0ff"
+selection_shine = "#d8e0ff"
+
+[[accents]]
+name = "Berry"
+selection_background = "#f06aa8"
+selection_top = "#f692c0"
+selection_shine = "#fcc8e0"
+
+[fonts.title]
+file = "satoshi_bold.ttf"
+size = 15
+
+[fonts.body]
+file = "satoshi_medium.ttf"
+size = 13
+
+[fonts.small]
+file = "satoshi_regular.ttf"
+size = 10
+
+[now_playing_scene]
+file = "sarau-k7-vfd-np.scene"
+
+[now_playing_scene.chrome]
+background = "#08090a"
+header_top = "#1a1c20"
+header_background = "#0e1012"
+divider = "#3b2c10"
+header_text = "#ffe498"
+text_tertiary = "#e8b44c"
+success = "#7ce09b"
+danger = "#ff6a42"
+
+[home_scene]
+file = "sarau-k7-vfd-home.scene"
+
+[home_scene.chrome]
+background = "#08090a"
+header_top = "#1a1c20"
+header_background = "#0e1012"
+divider = "#3b2c10"
+header_text = "#ffe498"
+text_tertiary = "#e8b44c"
+success = "#7ce09b"
+danger = "#ff6a42"

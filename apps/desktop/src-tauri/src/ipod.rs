@@ -500,7 +500,12 @@ fn detect_portable_kind(root: &Path, label: &str) -> String {
         return "ipod_rockbox".into();
     }
     let upper = label.to_ascii_uppercase();
-    if upper.contains("ECHO") || upper.contains("SNOWSKY") || upper.contains("FIIO") {
+    if upper.contains("ECHO")
+        || upper.contains("SNOWSKY")
+        || upper.contains("FIIO")
+        || root.join(".echo").is_dir()
+        || root.join("Themes").is_dir()
+    {
         return "echo_mini".into();
     }
     if upper.contains("WALKMAN")
@@ -1154,6 +1159,44 @@ fn install_all_themes_into_root(
         activated: activate_now,
         config_backup,
     })
+}
+
+const ECHOPOD_SARAU_K7: &[u8] = include_bytes!("../assets/echopod/Sarau K7.echotheme");
+const ECHOPOD_SARAU_K7_VFD: &[u8] = include_bytes!("../assets/echopod/Sarau K7 VFD.echotheme");
+
+fn install_echopod_themes_into_root(root: &Path) -> Result<ThemeInstallResult, String> {
+    let themes_dir = root.join("Themes");
+    fs::create_dir_all(&themes_dir).map_err(|e| format!("Falha ao criar /Themes: {e}"))?;
+    let files = [
+        ("Sarau K7.echotheme", ECHOPOD_SARAU_K7),
+        ("Sarau K7 VFD.echotheme", ECHOPOD_SARAU_K7_VFD),
+    ];
+    for (name, bytes) in files {
+        let dest = themes_dir.join(name);
+        fs::write(&dest, bytes).map_err(|e| format!("Falha ao gravar {name}: {e}"))?;
+    }
+    #[cfg(unix)]
+    {
+        let _ = std::process::Command::new("sync").status();
+    }
+    Ok(ThemeInstallResult {
+        tint: "sarau-k7".into(),
+        files_written: files.len(),
+        activated: false,
+        config_backup: None,
+    })
+}
+
+#[tauri::command]
+pub async fn portable_install_echopod_themes(
+    mount_path: String,
+) -> Result<ThemeInstallResult, String> {
+    tokio::task::spawn_blocking(move || {
+        let root = validate_portable_root(&mount_path)?;
+        install_echopod_themes_into_root(&root)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -2488,6 +2531,16 @@ Incubus\tMorning View\tWish You Were Here\t3\t212\tL\t1700001000\n";
         assert_eq!(detect_portable_kind(tmp.path(), "ECHO_MINI"), "echo_mini");
         assert_eq!(detect_portable_kind(tmp.path(), "WALKMAN"), "sony_walkman");
         assert_eq!(detect_portable_kind(tmp.path(), "USB_STICK"), "generic_dap");
+
+        // EchoPod microSD detection + theme install
+        let echo_sd = tempfile::tempdir().unwrap();
+        fs::create_dir_all(echo_sd.path().join(".echo")).unwrap();
+        assert_eq!(detect_portable_kind(echo_sd.path(), "SD"), "echo_mini");
+        let res = install_echopod_themes_into_root(echo_sd.path()).unwrap();
+        assert_eq!(res.files_written, 2);
+        assert!(echo_sd.path().join("Themes/Sarau K7.echotheme").is_file());
+        assert!(echo_sd.path().join("Themes/Sarau K7 VFD.echotheme").is_file());
+
         fs::create_dir_all(tmp.path().join(".rockbox")).unwrap();
         assert_eq!(detect_portable_kind(tmp.path(), "ANY"), "ipod_rockbox");
     }

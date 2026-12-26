@@ -1,0 +1,71 @@
+const DECK = #121110
+const PANEL = #1c1916
+const SHELL_HI = #3a342e
+const LABEL = #f2e7d0
+const RULE = #c4b293
+const INK = #1d1916
+const INK_SOFT = #5f5243
+const BRASS = #d49a2a
+const BRASS_HI = #f5d78c
+const TERRA = #c65a34
+
+rect(x, y, width, height, DECK)
+
+if width > height {
+    // Left native EchoPod menu
+    menu(0, y, 184, height)
+    rect(185, y + 6, 1, height - 12, SHELL_HI)
+
+    // Right J-card mini cassette deck
+    rounded(194, y + 7, 118, height - 14, 4, PANEL)
+    rect(194, y + 7, 118, 3, BRASS)
+    rect(194, y + 10, 118, 2, TERRA)
+
+    text("SARAU", small, 202, y + 16, 46, 12, left, LABEL)
+    rect(241, y + 20, 4, 4, BRASS)
+    text("C-90", small, 272, y + 16, 32, 12, right, INK_SOFT)
+
+    if has_cover {
+        rounded(218, y + 32, 70, 70, 3, LABEL)
+        cover(220, y + 34, 66)
+    } else {
+        rounded(218, y + 32, 70, 70, 3, #262320)
+        rect(218, y + 76, 70, 3, BRASS)
+        rect(218, y + 79, 70, 9, TERRA)
+        text("K7", title, 218, y + 48, 70, 20, center, LABEL)
+    }
+
+    if present(song) {
+        line(song, small, 200, y + 106, 106, 12, center, LABEL)
+        line(artist, small, 200, y + 118, 106, 11, center, #c9ba9d)
+        bar(204, y + 131, 98, 3, #302b25, BRASS, BRASS_HI)
+    } else {
+        text("PRONTO", small, 200, y + 108, 106, 12, center, BRASS)
+        text("FITA II", small, 200, y + 120, 106, 11, center, #8f816a)
+    }
+} else {
+    // Portrait Home (170 x 280 below header)
+    menu(0, y, width, 162)
+    rect(8, y + 165, 154, 1, SHELL_HI)
+
+    rounded(8, y + 172, 154, 100, 4, LABEL)
+    rect(8, y + 172, 154, 3, BRASS)
+    rect(8, y + 175, 154, 4, TERRA)
+    if has_cover {
+        cover(14, y + 186, 72)
+    } else {
+        rect(14, y + 186, 72, 72, #262320)
+        text("K7", title, 14, y + 210, 72, 20, center, LABEL)
+    }
+    text("SARAU", small, 92, y + 188, 60, 12, left, INK)
+    rect(131, y + 192, 4, 4, BRASS)
+    rect(92, y + 202, 62, 1, RULE)
+    if present(song) {
+        line(song, body, 92, y + 206, 64, 18, left, INK)
+        line(artist, small, 92, y + 225, 64, 14, left, INK_SOFT)
+        bar(92, y + 247, 64, 4, RULE, TERRA, BRASS)
+    } else {
+        text("PRONTO", body, 92, y + 212, 64, 16, left, TERRA)
+        text("C-90 II", small, 92, y + 230, 64, 12, left, INK_SOFT)
+    }
+}

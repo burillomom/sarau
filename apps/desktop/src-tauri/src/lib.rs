@@ -70,6 +70,7 @@ pub fn run() {
             ipod::ipod_eject_device,
             ipod::ipod_install_theme,
             ipod::ipod_install_all_themes,
+            ipod::portable_install_echopod_themes,
             ipod::ipod_export_theme_zip,
             ipod::ipod_configure_rockbox,
             ipod::ipod_read_scrobbles,

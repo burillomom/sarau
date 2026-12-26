@@ -184,6 +184,12 @@ export function ipodInstallAllThemes(
   });
 }
 
+export function portableInstallEchopodThemes(mountPath: string): Promise<ThemeInstallResult> {
+  return tauriInvokeStrict<ThemeInstallResult>("portable_install_echopod_themes", {
+    mountPath,
+  });
+}
+
 export function ipodScanJunk(mountPath: string): Promise<IpodJunkReport> {
   return tauriInvokeStrict<IpodJunkReport>("ipod_scan_junk", { mountPath });
 }

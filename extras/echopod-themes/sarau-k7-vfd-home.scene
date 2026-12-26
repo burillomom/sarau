@@ -1,0 +1,68 @@
+const BG = #08090a
+const GLASS = #101113
+const BEZEL = #26221a
+const PHOS_HI = #ffe6a0
+const PHOS = #f0b848
+const PHOS_DIM = #5a441a
+const GHOST = #261e0c
+
+rect(x, y, width, height, BG)
+
+if width > height {
+    menu(0, y, 184, height)
+    rect(186, y + 6, 1, height - 12, BEZEL)
+
+    rounded(194, y + 7, 118, height - 14, 4, GLASS)
+    outline(194, y + 7, 118, height - 14, BEZEL)
+    text("SARAU", small, 202, y + 13, 46, 11, left, PHOS_HI)
+    rect(241, y + 16, 4, 4, PHOS)
+    text("VFD", small, 274, y + 13, 30, 11, right, PHOS_DIM)
+
+    rounded(218, y + 29, 70, 70, 3, BEZEL)
+    if has_cover {
+        cover(220, y + 31, 66)
+    } else {
+        rect(220, y + 31, 66, 66, BG)
+        lattice(220, y + 31, 66, 66, 6, GHOST)
+        text("K7", title, 220, y + 54, 66, 20, center, PHOS)
+    }
+
+    if present(song) {
+        line(song, small, 200, y + 104, 106, 12, center, PHOS_HI)
+        line(artist, small, 200, y + 116, 106, 11, center, PHOS)
+        let lit = progress(16)
+        repeat seg from 0 to 16 {
+            rect(205 + seg * 6, y + 131, 4, 5, seg < lit ? PHOS : GHOST)
+        }
+    } else {
+        text("STANDBY", small, 200, y + 107, 106, 12, center, PHOS)
+        text("DECK II", small, 200, y + 119, 106, 11, center, PHOS_DIM)
+    }
+} else {
+    menu(0, y, width, 162)
+    rect(8, y + 165, 154, 1, BEZEL)
+
+    rounded(8, y + 172, 154, 100, 4, GLASS)
+    outline(8, y + 172, 154, 100, BEZEL)
+    rounded(14, y + 186, 72, 72, 3, BEZEL)
+    if has_cover {
+        cover(16, y + 188, 68)
+    } else {
+        rect(16, y + 188, 68, 68, BG)
+        lattice(16, y + 188, 68, 68, 6, GHOST)
+        text("K7", title, 16, y + 212, 68, 20, center, PHOS)
+    }
+    text("SARAU", small, 92, y + 188, 56, 12, left, PHOS_HI)
+    rect(131, y + 191, 4, 4, PHOS)
+    if present(song) {
+        line(song, body, 92, y + 206, 64, 18, left, PHOS_HI)
+        line(artist, small, 92, y + 225, 64, 14, left, PHOS)
+        let lit = progress(11)
+        repeat seg from 0 to 11 {
+            rect(92 + seg * 6, y + 247, 4, 5, seg < lit ? PHOS : GHOST)
+        }
+    } else {
+        text("STANDBY", body, 92, y + 212, 64, 16, left, PHOS)
+        text("C-90 VFD", small, 92, y + 230, 64, 12, left, PHOS_DIM)
+    }
+}

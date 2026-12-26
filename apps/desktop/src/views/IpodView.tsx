@@ -63,6 +63,7 @@ import {
   ipodPlanSync,
   ipodReadScrobbles,
   ipodScanJunk,
+  portableInstallEchopodThemes,
   tauriListen,
 } from "../lib/tauriBridge";
 import { useSarauStore } from "../store/useSarauStore";
@@ -388,6 +389,29 @@ export function IpodView() {
       void refreshIpodDevices();
     } catch (err) {
       setNotice({ kind: "err", text: err instanceof Error ? err.message : "Erro ao instalar." });
+    } finally {
+      setThemeBusy(false);
+    }
+  };
+
+  const handleInstallEchoPodThemes = async () => {
+    if (!activeDevice) {
+      setNotice({ kind: "err", text: "Conecte o cartão SD do Echo Mini primeiro." });
+      return;
+    }
+    setThemeBusy(true);
+    setNotice(null);
+    try {
+      const res = await portableInstallEchopodThemes(activeDevice.mount_path);
+      setNotice({
+        kind: "ok",
+        text: `Temas Sarau K7 & Sarau K7 VFD instalados em /Themes (${res.files_written} arquivos). Ative em Settings → Display → Theme no EchoPod.`,
+      });
+    } catch (err) {
+      setNotice({
+        kind: "err",
+        text: err instanceof Error ? err.message : "Erro ao instalar temas EchoPod.",
+      });
     } finally {
       setThemeBusy(false);
     }
@@ -1494,6 +1518,33 @@ export function IpodView() {
                 </button>
               )}
             </div>
+
+            {activeProfile.preset === "echo_mini" && (
+              <div className="mt-2 flex flex-col gap-2 rounded-[8px] border border-accent-border/40 bg-bg/60 p-3 text-xs">
+                <div className="flex items-center gap-1.5 font-semibold text-ink">
+                  <Palette className="h-3.5 w-3.5 text-accent-strong" />
+                  <span>Temas Sarau K7 (EchoPod)</span>
+                </div>
+                <p className="text-[11px] leading-relaxed text-ink-muted">
+                  Copia <strong className="text-ink">Sarau K7</strong> (TDK 80s) e{" "}
+                  <strong className="text-ink">Sarau K7 VFD</strong> (fósforo âmbar + 7-seg) para{" "}
+                  <code className="text-ink">/Themes/</code> com 5 accents Sarau.
+                </p>
+                <button
+                  type="button"
+                  disabled={!activeDevice || !isTauri || themeBusy}
+                  onClick={() => void handleInstallEchoPodThemes()}
+                  className="btn-press inline-flex items-center justify-center gap-2 rounded-[6px] border border-accent-border bg-accent-soft px-3 py-2 text-xs font-semibold text-accent-strong hover:bg-surface-hover disabled:opacity-50"
+                >
+                  {themeBusy ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Palette className="h-3.5 w-3.5" />
+                  )}
+                  <span>Instalar Sarau K7 + VFD no SD</span>
+                </button>
+              </div>
+            )}
           </aside>
         </div>
       )}

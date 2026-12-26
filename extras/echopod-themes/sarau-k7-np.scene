@@ -1,0 +1,182 @@
+const DECK = #121110
+const SHELL = #262320
+const SHELL_HI = #3f3933
+const SHELL_DEEP = #181614
+const WINDOW = #0e0d0c
+const TAPE = #6e4226
+const LABEL = #f2e7d0
+const LABEL_DIM = #dfd1b5
+const RULE = #c4b293
+const INK = #1d1916
+const INK_SOFT = #5f5243
+const BRASS = #d49a2a
+const BRASS_HI = #f5d78c
+const TERRA = #c65a34
+const SCREW = #8f8476
+
+let icon_kind = badge == none && !playing ? pause : badge
+let turn = (0 - tick * 8) & 255
+
+rect(x, y, width, height, DECK)
+
+if width > height {
+    // Full 80s cassette shell
+    rounded(8, 26, 304, 141, 6, SHELL)
+    rect(14, 27, 292, 1, SHELL_HI)
+    rect(14, 166, 292, 1, SHELL_DEEP)
+
+    // 4 corner screws
+    ring(15 * 16 + 8, 33 * 16 + 8, 48, 0, SCREW)
+    rect(13, 33, 5, 1, SHELL_DEEP)
+    rect(15, 31, 1, 5, SHELL_DEEP)
+    ring(304 * 16 + 8, 33 * 16 + 8, 48, 0, SCREW)
+    rect(302, 33, 5, 1, SHELL_DEEP)
+    rect(304, 31, 1, 5, SHELL_DEEP)
+    ring(15 * 16 + 8, 159 * 16 + 8, 48, 0, SCREW)
+    rect(13, 159, 5, 1, SHELL_DEEP)
+    rect(15, 157, 1, 5, SHELL_DEEP)
+    ring(304 * 16 + 8, 159 * 16 + 8, 48, 0, SCREW)
+    rect(302, 159, 5, 1, SHELL_DEEP)
+    rect(304, 157, 1, 5, SHELL_DEEP)
+
+    // Cream parchment cassette label
+    rounded(22, 31, 276, 94, 3, LABEL)
+
+    // Left: real album cover or vintage C-90 placeholder
+    if has_cover {
+        rect(25, 34, 88, 88, LABEL_DIM)
+        cover(26, 35, 86)
+    } else {
+        rect(26, 35, 86, 86, SHELL)
+        rect(26, 93, 86, 4, BRASS)
+        rect(26, 97, 86, 12, TERRA)
+        rect(26, 109, 86, 3, BRASS)
+        text("C-90", title, 26, 48, 86, 20, center, LABEL)
+        text("TYPE II", small, 26, 68, 86, 14, center, BRASS)
+        text("SARAU", small, 26, 96, 86, 14, center, LABEL)
+    }
+
+    // Right: ruled cassette header + stripes + reel window
+    text("SARAU", small, 120, 34, 48, 12, left, INK)
+    rect(159, 38, 4, 4, BRASS)
+    text("TYPE II · 90", small, 168, 34, 80, 12, left, INK_SOFT)
+    rect(254, 34, 38, 12, SHELL)
+    text(codec, small, 254, 34, 38, 12, center, LABEL)
+    rect(120, 47, 172, 1, RULE)
+
+    // Track title & artist / lyric / feedback
+    line(song, title, 120, 49, 172, 17, left, INK)
+    rect(120, 67, 172, 1, RULE)
+    if present(feedback) {
+        text(feedback, body, 120, 68, 172, 15, left, TERRA)
+    } else if present(lyric) {
+        line(lyric, body, 120, 68, 172, 15, left, INK)
+    } else {
+        line(artist, body, 120, 68, 172, 15, left, INK_SOFT)
+    }
+
+    // Iconic 80s racing stripes flanking reel window
+    rect(116, 84, 182, 4, BRASS)
+    rect(116, 88, 182, 28, TERRA)
+    rect(116, 116, 182, 4, BRASS)
+    text("A", title, 116, 89, 18, 26, center, LABEL)
+    text("II", small, 280, 91, 18, 22, center, LABEL)
+
+    // Smoked acrylic dual-reel window
+    rounded(134, 84, 146, 36, 4, SHELL)
+    rounded(136, 86, 142, 32, 3, WINDOW)
+    let played = progress(360 * 360 - 168 * 168)
+    let left_pack = isqrt(360 * 360 - played) & -16
+    let right_pack = isqrt(168 * 168 + played) & -16
+    clip(136, 86, 142, 32)
+    repeat reel from 0 to 2 {
+        let cx = (reel == 0 ? 166 : 248) * 16 + 8
+        let cy = 102 * 16 + 8
+        ring(cx, cy, reel == 0 ? left_pack : right_pack, 0, TAPE)
+        ring(cx, cy, 144, 0, LABEL)
+        ring(cx, cy, 88, 0, WINDOW)
+        repeat tooth from 0 to 3 {
+            let a = (turn + tooth * 85) & 255
+            ring(cx + 72 * sin(a) / 255, cy - 72 * cos(a) / 255, 26, 0, LABEL)
+        }
+    }
+    unclip()
+    // Center window indicator
+    icon(icon_kind, 200, 95, 14, 14, LABEL_DIM)
+
+    // Bottom capstan trapezoid with live progress/volume bar
+    trapezoid(70, 130, 180, 37, 13, SHELL_HI)
+    trapezoid(74, 132, 172, 35, 12, SHELL_DEEP)
+    ring(100 * 16 + 8, 144 * 16 + 8, 52, 0, WINDOW)
+    ring(220 * 16 + 8, 144 * 16 + 8, 52, 0, WINDOW)
+    ring(126 * 16 + 8, 152 * 16 + 8, 30, 0, WINDOW)
+    ring(194 * 16 + 8, 152 * 16 + 8, 30, 0, WINDOW)
+    rect(88, 149, 144, 12, WINDOW)
+    bar(92, 153, 136, 4, #332c25, BRASS, BRASS_HI)
+    times(small, 22, 142, 276, 14, LABEL_DIM, LABEL_DIM)
+} else {
+    // Portrait layout (170 x 280 below y=40 header)
+    let top = y + 6
+
+    // Framed album cover
+    rounded(28, top, 114, 114, 4, LABEL)
+    if has_cover {
+        cover(31, top + 3, 108)
+    } else {
+        rect(31, top + 3, 108, 108, SHELL)
+        rect(31, top + 76, 108, 4, BRASS)
+        rect(31, top + 80, 108, 14, TERRA)
+        rect(31, top + 94, 108, 3, BRASS)
+        text("C-90", title, 31, top + 32, 108, 22, center, LABEL)
+        text("SARAU", small, 31, top + 80, 108, 14, center, LABEL)
+    }
+
+    // Mini cassette deck window with spinning reels
+    let cas = top + 122
+    rounded(8, cas, 154, 62, 5, SHELL)
+    rect(14, cas + 1, 142, 1, SHELL_HI)
+    rect(16, cas + 5, 138, 4, BRASS)
+    rect(16, cas + 9, 138, 32, TERRA)
+    rect(16, cas + 41, 138, 4, BRASS)
+    rounded(32, cas + 9, 106, 32, 4, SHELL)
+    rounded(34, cas + 11, 102, 28, 3, WINDOW)
+    let played = progress(304 * 304 - 144 * 144)
+    let left_pack = isqrt(304 * 304 - played) & -16
+    let right_pack = isqrt(144 * 144 + played) & -16
+    clip(34, cas + 11, 102, 28)
+    repeat reel from 0 to 2 {
+        let cx = (reel == 0 ? 58 : 112) * 16 + 8
+        let cy = (cas + 25) * 16 + 8
+        ring(cx, cy, reel == 0 ? left_pack : right_pack, 0, TAPE)
+        ring(cx, cy, 128, 0, LABEL)
+        ring(cx, cy, 80, 0, WINDOW)
+        repeat tooth from 0 to 3 {
+            let a = (turn + tooth * 85) & 255
+            ring(cx + 64 * sin(a) / 255, cy - 64 * cos(a) / 255, 22, 0, LABEL)
+        }
+    }
+    unclip()
+    icon(icon_kind, 78, cas + 18, 14, 14, LABEL_DIM)
+    text("A", small, 18, cas + 18, 12, 14, center, LABEL)
+    text("90", small, 139, cas + 18, 15, 14, center, LABEL)
+    bar(24, cas + 51, 122, 4, #332c25, BRASS, BRASS_HI)
+
+    // Ruled J-card metadata block
+    let card = top + 190
+    rounded(8, card, 154, 78, 3, LABEL)
+    rect(8, card, 154, 3, TERRA)
+    line(song, title, 14, card + 6, 142, 18, center, INK)
+    rect(14, card + 25, 142, 1, RULE)
+    if present(lyric) {
+        line(lyric, body, 14, card + 27, 142, 16, center, INK)
+    } else {
+        line(artist, body, 14, card + 27, 142, 16, center, INK_SOFT)
+    }
+    rect(14, card + 44, 142, 1, RULE)
+    if present(feedback) {
+        text(feedback, small, 14, card + 46, 142, 13, center, TERRA)
+    } else {
+        line(album, small, 14, card + 46, 142, 13, center, INK_SOFT)
+    }
+    times(small, 14, card + 61, 142, 12, INK, INK_SOFT)
+}
