@@ -35,9 +35,18 @@ Un **sarau** es un encuentro íntimo brasileño donde la música fluye de forma 
 | **Navidrome 100% privado** | Credenciales y archivos permanecen en tu LAN; clientes y Alexa acceden mediante proxies firmados con HMAC. |
 | **Android, Tablet, Auto & Fire TV** | App única Jetpack Compose + Media3 con **descargas offline**, **Android Auto**, **widget**, **Samsung Modes & Routines (`MediaButtonReceiver`)**, **Party Mode**, **Sleep Timer**, **tarjetas 9:16 para Stories (Álbum & Wrapped)** y UI 10-foot con visualizador. |
 | **Desktop Tauri v2 + Dynamic Island** | Windows, macOS y Linux — con **Dynamic Island** en overlay Wayland (`zwlr_layer_shell_v1`) y cliente Web/PWA. |
+| **Reproductores portátiles (DAP Sync)** | Perfiles USB copy-only para **iPod (Rockbox)**, **FiiO Snowsky Echo Mini (EchoPod)**, **Sony Walkman** y reproductores personalizados: formato de audio, portadas JPEG baseline, limpieza `ID3v2.3` + género único, **etiquetas de dispositivo** en PC y Android, y **temas en 1 clic** (`Gabinete` / `VFD Deck` / `Sarau K7`). |
+| **Árbol de Géneros y tags** | Organiza géneros en jerarquía padre/hijo y edita etiquetas FLAC/MP3 opcionalmente (`SARAU_MUSIC_DIR`). |
+| **ListenBrainz y Wrapped offline** | Envía reproducciones a ListenBrainz e importa `.scrobbler.log` de Rockbox al Wrapped mensual. |
 | **Alexa directa (sin Home Assistant)** | Inicio de sesión Amazon PKCE integrado + flujo continuo MP3 con `ffmpeg` para controles locales sin `HTTP 429`. |
 | **Tema dinámico y letras LRC** | 6 paletas + extracción automática del color dominante de la portada y letras sincronizadas. |
 | **Multilingüe** | **English**, **Português (BR)** y **Español** en apps, documentación y modelos Alexa. |
+
+## Reproductores Portátiles y Temas
+
+![Sarau Portables](./docs/assets/en/portables-showcase.png)
+
+Sincroniza sin tocar tu biblioteca de Navidrome e instala temas personalizados para Rockbox (`320×240`) y EchoPod (`320×170`) desde Sarau Desktop. Consulta **[`docs/PORTABLES.md`](./docs/PORTABLES.md)**.
 
 ## Arquitectura
 
@@ -84,7 +93,8 @@ Abre `http://<ip-del-servidor>:4545` en dos dispositivos, reproduce una canción
 
 ## Guías completas
 
-- **[`docs/SETUP.es.md`](./docs/SETUP.es.md)** — Tutorial paso a paso (Docker, **`slskd`**, Web/PWA, Desktop + Wayland Dynamic Island, Android/Auto/Fire TV/Samsung, daemon y FAQ).
+- **[`docs/SETUP.es.md`](./docs/SETUP.es.md)** — Tutorial paso a paso (Docker, **`slskd`**, Web/PWA, Desktop + Wayland Dynamic Island, Android/Auto/Fire TV/Samsung, **Portátiles**, **ListenBrainz**, **Árbol de Géneros**, daemon y FAQ).
+- **[`docs/PORTABLES.md`](./docs/PORTABLES.md)** — Guía completa de sincronización USB, etiquetas de dispositivo y temas Rockbox/EchoPod.
 - **[`docs/ALEXA_SETUP.es.md`](./docs/ALEXA_SETUP.es.md)** — Configuración directa de Amazon Echo / Alexa.
 - **[`docs/PROTOCOL.md`](./docs/PROTOCOL.md)** — Especificación del protocolo WebSocket Connect v1.
 

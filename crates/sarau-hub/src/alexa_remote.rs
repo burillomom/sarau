@@ -45,11 +45,11 @@ pub struct AlexaRemoteConfig {
 }
 
 fn default_domain() -> String {
-    "amazon.com.br".into()
+    "amazon.com".into()
 }
 
 fn default_locale() -> String {
-    "pt-BR".into()
+    "en-US".into()
 }
 
 fn default_invocation() -> String {

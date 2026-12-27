@@ -60,8 +60,8 @@ export function SetupModal() {
 
   // Direct Alexa Remote state
   const [alexaStatus, setAlexaStatus] = useState<AlexaRemoteStatus | null>(null);
-  const [alexaDomain, setAlexaDomain] = useState("amazon.com.br");
-  const [alexaLocale, setAlexaLocale] = useState("pt-BR");
+  const [alexaDomain, setAlexaDomain] = useState("amazon.com");
+  const [alexaLocale, setAlexaLocale] = useState("en-US");
   const [alexaInvocation, setAlexaInvocation] = useState("sarau");
   const [alexaCookie, setAlexaCookie] = useState("");
   const [alexaBusy, setAlexaBusy] = useState(false);

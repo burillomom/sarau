@@ -18,10 +18,11 @@ from __future__ import annotations
 
 import argparse
 import math
+import os
 import re
 import struct
 from pathlib import Path
-from typing import Dict, List, Tuple
+from typing import Dict, List, Optional, Tuple
 
 from PIL import Image, ImageDraw, ImageFont
 
@@ -1300,18 +1301,23 @@ def render_vfd_wps_image(tint_name: str, pal: Dict[str, Tuple[int, int, int]], s
     return wps
 
 
-def render_vfd_previews(preview_dir: Path) -> None:
+def render_vfd_previews(preview_dir: Path, cover_path: Optional[Path] = None) -> None:
     preview_dir.mkdir(parents=True, exist_ok=True)
-    # Build sample cover (Abbey Road if mounted, else clean disc placeholder)
-    sample_cover = None
-    for cand in [
-        Path("/run/media/burillomom/IPOD/Music/The Beatles/1969 - Abbey Road/cover.jpg"),
-    ]:
-        if cand.is_file():
-            try:
-                sample_cover = Image.open(cand).convert("RGB").resize((108, 108), Image.Resampling.LANCZOS)
-            except Exception:
-                pass
+    # Build sample cover from --cover / SARAU_PREVIEW_COVER if provided, else procedural disc art
+    resolved_cover: Optional[Path] = cover_path
+    if resolved_cover is None:
+        env_cover = os.environ.get("SARAU_PREVIEW_COVER", "").strip()
+        if env_cover:
+            resolved_cover = Path(env_cover)
+
+    loaded_cover = None
+    if resolved_cover is not None and resolved_cover.is_file():
+        try:
+            loaded_cover = Image.open(resolved_cover).convert("RGB").resize((108, 108), Image.Resampling.LANCZOS)
+        except Exception:
+            loaded_cover = None
+
+    sample_cover = loaded_cover
     if sample_cover is None:
         sample_cover = Image.new("RGB", (108, 108), (0x1B, 0x16, 0x11))
         cd = ImageDraw.Draw(sample_cover)
@@ -1375,9 +1381,9 @@ def render_vfd_previews(preview_dir: Path) -> None:
     for idx, tname in enumerate(names):
         ox = 12 + idx * (320 + 12)
         tpal = VFD_TINTS[tname]
-        # Per-tint disc cover when Abbey Road is unavailable
-        if Path("/run/media/burillomom/IPOD/Music/The Beatles/1969 - Abbey Road/cover.jpg").is_file():
-            cov = sample_cover
+        # Use provided cover when available, otherwise procedural per-tint disc art
+        if loaded_cover is not None:
+            cov = loaded_cover
         else:
             cov = Image.new("RGB", (108, 108), (0x12, 0x13, 0x16))
             cd = ImageDraw.Draw(cov)
@@ -1493,6 +1499,12 @@ def render_previews(preview_dir: Path, tint_name: str, tint: Tuple[int, int, int
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--preview-dir", type=Path, default=None)
+    parser.add_argument(
+        "--cover",
+        type=Path,
+        default=None,
+        help="Optional sample album cover image used when rendering previews (or set SARAU_PREVIEW_COVER).",
+    )
     args = parser.parse_args()
 
     # 1. Compile Satoshi fonts into RB12 .fnt
@@ -1558,7 +1570,7 @@ def main() -> None:
     # 3. Render visual preview PNGs if requested
     if args.preview_dir is not None:
         render_previews(args.preview_dir, "brass", TINTS["brass"])
-        render_vfd_previews(args.preview_dir)
+        render_vfd_previews(args.preview_dir, cover_path=args.cover)
         print(f"Previews saved to {args.preview_dir}")
 
 

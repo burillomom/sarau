@@ -14,10 +14,13 @@ This guide walks you from zero to **Sarau** playing across every room — while 
 4. [Web Client & PWA Installation](#4-web-client--pwa-installation)
 5. [Native Desktop App (Tauri v2)](#5-native-desktop-app-tauri-v2)
 6. [Android, Tablet, Android Auto & Fire TV Stick (single APK)](#6-android-tablet-android-auto--fire-tv-stick-single-apk)
-7. [Headless Daemon (`sarau-daemon`)](#7-headless-daemon-sarau-daemon)
-8. [Direct Alexa Integration](#8-direct-alexa-integration)
-9. [Security & Privacy](#9-security--privacy)
-10. [Troubleshooting (FAQ)](#10-troubleshooting-faq)
+7. [Portable Players, DAP Sync & Custom Themes](#7-portable-players-dap-sync--custom-themes)
+8. [ListenBrainz Scrobbling & Monthly Wrapped](#8-listenbrainz-scrobbling--monthly-wrapped)
+9. [Genre Hierarchy & In-Place Audio Tag Editing](#9-genre-hierarchy--in-place-audio-tag-editing)
+10. [Headless Daemon (`sarau-daemon`)](#10-headless-daemon-sarau-daemon)
+11. [Direct Alexa Integration](#11-direct-alexa-integration)
+12. [Security & Privacy](#12-security--privacy)
+13. [Troubleshooting (FAQ)](#13-troubleshooting-faq)
 
 ---
 
@@ -131,12 +134,14 @@ git pull && docker compose up -d --build
 | `SARAU_ALEXA_DEVICE_NAME` | No | `Alexa` | Fallback virtual device name before Echo discovery. |
 | `SARAU_ALEXA_PUBLIC_URL` | No | *(empty)* | Public HTTPS URL pointing **only** to `/api/alexa` (e.g. `https://your-host.ts.net/sarau-alexa`). |
 | `SARAU_ALEXA_SECRET` | No | *(ephemeral)* | HMAC-SHA256 signing key for Alexa media URLs. Generate with `openssl rand -hex 32`. |
-| `SARAU_ALEXA_DOMAIN` | No | `amazon.com.br` | Amazon marketplace (`amazon.com`, `amazon.co.uk`, `amazon.de`, `amazon.com.br`, etc.). |
-| `SARAU_ALEXA_LOCALE` | No | `pt-BR` | Skill & wake-phrase locale (`en-US`, `en-GB`, `pt-BR`, `es-ES`, etc.). |
+| `SARAU_ALEXA_DOMAIN` | No | `amazon.com` | Amazon marketplace (`amazon.com`, `amazon.co.uk`, `amazon.de`, `amazon.com.br`, `amazon.es`, etc.). |
+| `SARAU_ALEXA_LOCALE` | No | `en-US` | Skill & wake-phrase locale (`en-US`, `en-GB`, `pt-BR`, `es-ES`, etc.). |
 | `SARAU_ALEXA_INVOCATION` | No | `sarau` | Invocation name configured on your Alexa Skill. |
 | `SARAU_ALEXA_COOKIE` | No | *(empty)* | Optional Alexa Remote cookie (normally filled automatically via the built-in PKCE sign-in UI). |
 | `SARAU_SLSKD_URL` | No | *(empty)* | URL of your `slskd` instance reachable from the container (e.g. `http://192.168.1.10:5030`). |
 | `SARAU_SLSKD_API_KEY` | No | *(empty)* | API key matching `SLSKD_API_KEY` on your `slskd` container. |
+| `SARAU_MUSIC_DIR` | No | *(empty)* | Optional read-write mount path (e.g. `/music`) enabling in-place FLAC/MP3 genre tag editing from the Genre Hierarchy UI. |
+| `TZ` | No | `UTC` | Container timezone used for clocks, logs, and monthly Wrapped rollovers. |
 
 ### 2.2 Verify the Hub
 
@@ -337,7 +342,56 @@ Open **Sarau** → **Settings** (gear icon) → enter your **Hub URL** (e.g. `ht
 
 ---
 
-## 7. Headless Daemon (`sarau-daemon`)
+## 7. Portable Players, DAP Sync & Custom Themes
+
+Sync albums from your Hub to USB digital audio players (DAPs) with **copy-only per-device profiles** — keeping your Navidrome library completely untouched:
+
+- Built-in profiles for **iPod 5.5G / Classic (Rockbox)**, **FiiO Snowsky Echo Mini (stock & EchoPod)**, and **Sony Walkman USB sticks**, plus unlimited custom profiles.
+- Per-profile audio transcoding (`FLAC 16/44`, `MP3 320 CBR`, `MP3 192 CBR`), baseline JPEG artwork sizing (`Folder`, `Embedded ID3`, `Both`, `None`), ID3v2.3 compatibility, and single-genre collapse.
+- Bundled 1-click themes: Rockbox **`Gabinete` + `VFD Deck`** (5 phosphor tints, dynamic volume bar, custom USB screen) and EchoPod **`Sarau K7` + `Sarau K7 VFD`**.
+- **Album presence badges** (`On iPod`, `On Echo Mini`, `Queued`) synced automatically across Desktop and Android.
+
+For the full walkthrough, theme customization, and `.scrobbler.log` import steps, see **[`docs/PORTABLES.md`](./PORTABLES.md)**.
+
+---
+
+## 8. ListenBrainz Scrobbling & Monthly Wrapped
+
+Sarau records listening stats locally in SQLite to power **Stats** and **monthly Wrapped** (including 9:16 Stories share cards). You can also forward plays to [ListenBrainz](https://listenbrainz.org/) (or any compatible API like Maloja/Koito):
+
+1. Open **Settings → Hub → ListenBrainz**.
+2. Keep `https://api.listenbrainz.org` (or enter your self-hosted compatible URL).
+3. Paste your **User Token** (from ListenBrainz *Settings → User token*) and click **Save**.
+4. Offline Rockbox plays can also be imported via **Portables → Import `.scrobbler.log`** (deduplicated automatically).
+
+---
+
+## 9. Genre Hierarchy & In-Place Audio Tag Editing
+
+Sarau includes a **Genre Hierarchy Tree** that lets you organize flat genres into parent/child trees (e.g. `Rock` → `Post-Punk` → `Shoegaze`), create custom genres, lock curated albums, and optionally write updated genre tags directly back to your audio files.
+
+To enable in-place tag writing, create a `docker-compose.override.yml` next to `docker-compose.yml` (gitignored) mounting your music library **read-write** at `/music` and set `SARAU_MUSIC_DIR=/music` in `.env`:
+
+```yaml
+services:
+  sarau-hub:
+    volumes:
+      - /path/to/your/music:/music:rw
+```
+
+Then restart the container:
+
+```bash
+echo "SARAU_MUSIC_DIR=/music" >> ~/sarau/.env
+docker compose up -d
+```
+
+> [!WARNING]
+> Only enable `SARAU_MUSIC_DIR` if you want Sarau to edit genre tags directly inside your FLAC/MP3 files on disk. Always keep backups of your music library. If `SARAU_MUSIC_DIR` is empty, the Genre Hierarchy Tree still works cleanly in read-only / virtual mode.
+
+---
+
+## 10. Headless Daemon (`sarau-daemon`)
 
 Turn a Raspberry Pi or spare Linux box wired to speakers into a first-class Sarau Connect endpoint:
 
@@ -354,21 +408,21 @@ journalctl --user -u sarau-daemon -f
 
 ---
 
-## 8. Direct Alexa Integration
+## 11. Direct Alexa Integration
 
 For Echo playback with no Home Assistant, 1-click Amazon PKCE sign-in, and continuous `ffmpeg` MP3 control, see **[`docs/ALEXA_SETUP.md`](./ALEXA_SETUP.md)**.
 
 ---
 
-## 9. Security & Privacy
+## 12. Security & Privacy
 
-- Never commit `.env` or `./data/` (both are gitignored).
+- Never commit `.env`, `docker-compose.override.yml`, or `./data/` (all are gitignored).
 - Never expose Navidrome (`:4533`) or `slskd` (`:5030`) to the internet. Only `/api/alexa` is exposed publicly, and media URLs use **6-hour HMAC-SHA256 signatures**.
 - Set `SARAU_AUTH_TOKEN` when serving over untrusted networks, and prefer [Tailscale](https://tailscale.com/) or WireGuard for remote access.
 
 ---
 
-## 10. Troubleshooting (FAQ)
+## 13. Troubleshooting (FAQ)
 
 | Symptom | Likely cause | Fix |
 | :--- | :--- | :--- |
@@ -377,6 +431,10 @@ For Echo playback with no Home Assistant, 1-click Amazon PKCE sign-in, and conti
 | Download button / **Downloads** view missing | `SARAU_SLSKD_URL` or `SARAU_SLSKD_API_KEY` empty in Hub `.env`. | Set both, run `docker compose up -d`, and confirm `slskd auto-downloader enabled` in `docker logs sarau-hub`. |
 | Partial files left behind by `slskd` | `SLSKD_REMOTE_FILE_MANAGEMENT` is not enabled. | Set `SLSKD_REMOTE_FILE_MANAGEMENT=true` on the `slskd` container and restart it. |
 | Album downloaded by `slskd` never appears in Navidrome | `slskd` `/downloads` mount doesn't match Navidrome's music folder. | Mount the exact same host music directory to `/downloads` in `slskd` and verify file permissions. |
+| Tag editing disabled in Genre Hierarchy | `SARAU_MUSIC_DIR` not set or mounted read-only. | Mount your music folder with `:rw` at `/music`, set `SARAU_MUSIC_DIR=/music`, and verify container write permissions. |
+| USB player not detected in **Portables** | Volume not mounted under `/run/media/$USER`, `/media/$USER`, or `/mnt`. | Mount the player in your file manager and click **Refresh** in Portables. |
+| EchoPod themes button says `.echo/Themes` missing | EchoPod hasn't initialized its directory or wrong partition mounted. | Boot EchoPod once with the microSD card inserted, or mount the card root containing `.echo/Themes/`. |
+| ListenBrainz scrobbles rejected | Invalid user token or wrong API URL. | Regenerate your token in ListenBrainz Settings and re-save it under **Settings → Hub → ListenBrainz**. |
 | Sarau missing from **Samsung Modes & Routines → Play music** | APK older than `v0.7.1` or restricted battery mode. | Install `v0.7.1+`, open Sarau once, and set **Settings → Apps → Sarau → Battery → Unrestricted**. |
 | Browser doesn't start audio on handoff | Autoplay policy blocked unmuted playback. | Click **Play** once in that browser tab to unlock audio. |
 | `adb: device offline` on Fire TV | Device went to sleep. | Wake TV and run `adb disconnect <ip>:5555 && adb connect <ip>:5555`. |

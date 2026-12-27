@@ -10,7 +10,11 @@ use crate::coordinator::now_ms;
 use crate::store::SessionStore;
 
 const CACHE_TTL_MS: u64 = 14 * 24 * 60 * 60 * 1000;
-const USER_AGENT: &str = "Sarau/0.6.1 (https://github.com/burillomom/sarau)";
+const USER_AGENT: &str = concat!(
+    "Sarau/",
+    env!("CARGO_PKG_VERSION"),
+    " (+https://github.com/burillomom/sarau)"
+);
 
 #[derive(Debug, Deserialize)]
 struct MbReleaseSearchResp {

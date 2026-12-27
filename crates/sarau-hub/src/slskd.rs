@@ -591,13 +591,13 @@ impl SlskdManager {
             return;
         }
 
-        // Wait for watch_beets.sh -> beets -> organize_library -> Navidrome scan.
+        // Wait for post-download library import (if any) and Navidrome scan.
         self.update_job(&id, |j| {
             j.status = DownloadJobStatus::Processing;
             j.completed_tracks = j.total_tracks;
             j.percent = 100;
             j.status_detail =
-                "Download concluído · Beets organizando tags e Navidrome escaneando...".into();
+                "Download concluído · aguardando importação e scan do Navidrome...".into();
         });
 
         self.wait_for_navidrome(id, job, downloaded_tracks, cancel)
@@ -623,13 +623,13 @@ impl SlskdManager {
                 return;
             }
             if self.has_other_downloading_jobs(&id) {
-                // watch_beets.sh waits until all active downloads finish before importing.
+                // Give concurrent downloads time to finish before waiting on Navidrome indexing.
                 wait_start = Instant::now();
                 if !was_waiting_batch {
                     was_waiting_batch = true;
                     self.update_job(&id, |j| {
                         j.status_detail =
-                            "Baixado · aguardando outros downloads terminarem para o Beets importar..."
+                            "Baixado · aguardando outros downloads terminarem antes da indexação..."
                                 .into();
                     });
                 }
@@ -637,7 +637,7 @@ impl SlskdManager {
                 was_waiting_batch = false;
                 self.update_job(&id, |j| {
                     j.status_detail =
-                        "Download concluído · Beets organizando tags e Navidrome escaneando..."
+                        "Download concluído · aguardando importação e scan do Navidrome..."
                             .into();
                 });
             }
@@ -679,7 +679,7 @@ impl SlskdManager {
             j.status_detail = if found_album_id.is_some() {
                 "Pronto na sua biblioteca!".into()
             } else {
-                "Baixado no slskd · o Beets/Navidrome finaliza em instantes".into()
+                "Baixado no slskd · o Navidrome finaliza a indexação em instantes".into()
             };
         });
     }
@@ -994,7 +994,7 @@ impl SlskdManager {
             }
         }
 
-        // Also delete partial files left on disk so watch_beets never imports an incomplete album.
+        // Also delete partial files left on disk so library watchers never import an incomplete album.
         let Some(leaf) = remote_leaf_dir(&cand.directory) else {
             return;
         };

@@ -13,7 +13,11 @@ use crate::coordinator::now_ms;
 use crate::store::SessionStore;
 
 const CACHE_TTL_MS: u64 = 7 * 24 * 60 * 60 * 1000;
-const USER_AGENT: &str = "Sarau/0.6.1 (https://github.com/burillomom/sarau)";
+const USER_AGENT: &str = concat!(
+    "Sarau/",
+    env!("CARGO_PKG_VERSION"),
+    " (+https://github.com/burillomom/sarau)"
+);
 const MB_MIN_INTERVAL: Duration = Duration::from_millis(1150);
 const MB_BACKOFF_MS: [u64; 3] = [1500, 2500, 4000];
 

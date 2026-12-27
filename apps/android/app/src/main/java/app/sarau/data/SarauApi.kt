@@ -477,8 +477,8 @@ class SarauApi(
 
     suspend fun startAlexaAuth(
         config: SarauConfig,
-        domain: String = "amazon.com.br",
-        locale: String = "pt-BR",
+        domain: String = "amazon.com",
+        locale: String = "en-US",
         invocation: String = "sarau",
     ): AlexaAuthStartResponse = withContext(Dispatchers.IO) {
         val payload = """{"domain":"$domain","locale":"$locale","invocation":"$invocation"}"""

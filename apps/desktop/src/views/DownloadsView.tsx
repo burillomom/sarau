@@ -94,7 +94,7 @@ export function DownloadsView() {
           </h1>
           <p className="mt-0.5 text-sm text-ink-muted">
             Auto-download via slskd (FLAC 16/44 primeiro, MP3 320 como fallback) + organização
-            automática no Beets/Navidrome.
+            automática na biblioteca / Navidrome.
           </p>
         </div>
 

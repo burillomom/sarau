@@ -141,7 +141,13 @@ Descarga `sarau-android-firetv-*.apk` desde [**Releases**](https://github.com/bu
 > [!TIP]
 > **Samsung One UI:** tras instalar **v0.7.1+**, configura **Ajustes → Aplicaciones → Sarau → Batería → Sin restricciones** para que las rutinas de Bluetooth puedan despertar el servicio cuando la app está cerrada.
 
-## 7. Daemon Headless (`sarau-daemon`)
+## 7. Reproductores portátiles, ListenBrainz y Árbol de Géneros
+
+- **Portátiles (USB DAP Sync):** perfiles copy-only para **iPod Rockbox**, **FiiO Snowsky Echo Mini (EchoPod)** y **Sony Walkman**, con transcodificación (`FLAC 16/44` / `MP3 320` / `MP3 192`), portadas JPEG baseline, limpieza `ID3v2.3` + género único, **etiquetas de dispositivo** en PC y Android, e instalación en 1 clic de los temas **`Gabinete` / `VFD Deck`** (Rockbox) y **`Sarau K7` / `Sarau K7 VFD`** (EchoPod). Guía completa: **[`docs/PORTABLES.md`](./PORTABLES.md)**.
+- **ListenBrainz y Wrapped mensual:** configura tu token en **Configuración → Hub → ListenBrainz** e importa plays offline `.scrobbler.log` desde la pestaña **Portátiles**.
+- **Árbol de Géneros y edición de tags:** define `SARAU_MUSIC_DIR=/music` y monta tu carpeta de música como `/music:rw` en `docker-compose.override.yml` para editar etiquetas FLAC/MP3 directamente en disco (opcional).
+
+## 8. Daemon Headless (`sarau-daemon`)
 
 ```bash
 cargo build --release -p sarau-daemon
@@ -150,12 +156,12 @@ cp infra/systemd/sarau-daemon.service ~/.config/systemd/user/
 systemctl --user daemon-reload && systemctl --user enable --now sarau-daemon
 ```
 
-## 8. Alexa directa
+## 9. Alexa directa
 
 Consulta **[`docs/ALEXA_SETUP.es.md`](./ALEXA_SETUP.es.md)** para configurar Amazon Echo sin Home Assistant.
 
-## 9. Seguridad
+## 10. Seguridad
 
-- Nunca subas `.env` ni `./data/` a Git.
+- Nunca subas `.env`, `docker-compose.override.yml` ni `./data/` a Git.
 - Nunca expongas los puertos `4533` (Navidrome) ni `5030` (`slskd`) a internet.
 - Activa `SARAU_AUTH_TOKEN` fuera de una red privada y usa [Tailscale](https://tailscale.com/) o WireGuard para acceso remoto.

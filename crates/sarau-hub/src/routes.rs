@@ -2897,9 +2897,12 @@ async fn alexa_auth_start(
         return resp;
     }
     let req = body.map(|b| b.0).unwrap_or_default();
+    let status = state.alexa.remote_status();
+    let default_domain = status.domain.as_deref().unwrap_or("amazon.com");
+    let default_locale = status.locale.as_deref().unwrap_or("en-US");
     match state
         .alexa_auth
-        .start_session(req, "amazon.com.br", "pt-BR", "sarau")
+        .start_session(req, default_domain, default_locale, &status.invocation)
     {
         Ok(resp) => Json(resp).into_response(),
         Err(err) => (

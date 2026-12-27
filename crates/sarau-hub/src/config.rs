@@ -89,12 +89,12 @@ impl HubConfig {
             .ok()
             .map(|s| s.trim().to_owned())
             .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| "amazon.com.br".into());
+            .unwrap_or_else(|| "amazon.com".into());
         let alexa_locale = env::var("SARAU_ALEXA_LOCALE")
             .ok()
             .map(|s| s.trim().to_owned())
             .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| "pt-BR".into());
+            .unwrap_or_else(|| "en-US".into());
         let alexa_invocation = env::var("SARAU_ALEXA_INVOCATION")
             .ok()
             .map(|s| s.trim().to_owned())

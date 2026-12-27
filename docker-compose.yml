@@ -6,7 +6,7 @@ services:
     ports:
       - "4545:4545"
     environment:
-      - TZ=America/Sao_Paulo
+      - TZ=${TZ:-UTC}
       - SARAU_BIND=0.0.0.0:4545
       - SARAU_DATA_DIR=/data
       - SARAU_WEB_DIR=/app/web
@@ -18,8 +18,8 @@ services:
       - SARAU_ALEXA_DEVICE_NAME=${SARAU_ALEXA_DEVICE_NAME:-Alexa}
       - SARAU_ALEXA_PUBLIC_URL=${SARAU_ALEXA_PUBLIC_URL:-}
       - SARAU_ALEXA_SECRET=${SARAU_ALEXA_SECRET:-}
-      - SARAU_ALEXA_DOMAIN=${SARAU_ALEXA_DOMAIN:-amazon.com.br}
-      - SARAU_ALEXA_LOCALE=${SARAU_ALEXA_LOCALE:-pt-BR}
+      - SARAU_ALEXA_DOMAIN=${SARAU_ALEXA_DOMAIN:-amazon.com}
+      - SARAU_ALEXA_LOCALE=${SARAU_ALEXA_LOCALE:-en-US}
       - SARAU_ALEXA_INVOCATION=${SARAU_ALEXA_INVOCATION:-sarau}
       - SARAU_SLSKD_URL=${SARAU_SLSKD_URL:-}
       - SARAU_SLSKD_API_KEY=${SARAU_SLSKD_API_KEY:-}

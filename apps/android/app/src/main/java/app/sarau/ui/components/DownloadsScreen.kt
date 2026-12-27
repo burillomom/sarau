@@ -122,7 +122,7 @@ fun DownloadsScreen(
                             fontWeight = FontWeight.Bold,
                         )
                         Text(
-                            text = "slskd · FLAC 16/44 → MP3 320 + Beets",
+                            text = "slskd · FLAC 16/44 → MP3 320 · Navidrome",
                             color = colors.inkMuted,
                             fontSize = 12.sp,
                         )

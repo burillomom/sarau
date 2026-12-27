@@ -84,7 +84,11 @@ impl WeatherService {
     pub fn new() -> Self {
         let http = Client::builder()
             .timeout(Duration::from_secs(8))
-            .user_agent("Sarau/0.3 (+https://github.com/burillomom/sarau)")
+            .user_agent(concat!(
+                "Sarau/",
+                env!("CARGO_PKG_VERSION"),
+                " (+https://github.com/burillomom/sarau)"
+            ))
             .build()
             .unwrap_or_else(|_| Client::new());
         Self {
