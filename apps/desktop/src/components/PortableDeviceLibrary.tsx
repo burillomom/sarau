@@ -633,15 +633,48 @@ export function PortableDeviceLibrary({
               ))}
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 text-[11px]">
-              <button
-                type="button"
-                onClick={() => selectDirs(filteredItems.map((e) => e.scanned.rel_dir))}
-                className="btn-press text-ink-muted hover:text-ink"
-              >
-                Selecionar visíveis ({filteredItems.length})
-              </button>
-              <span className="text-border">·</span>
+            <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+              {(() => {
+                const allSelected =
+                  scan.items.length > 0 &&
+                  scan.items.every((e) => selectedDirs.has(e.scanned.rel_dir));
+                return (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      selectDirs(
+                        allSelected ? [] : scan.items.map((e) => e.scanned.rel_dir),
+                      )
+                    }
+                    className={`btn-press inline-flex items-center gap-1.5 rounded-[5px] border px-2.5 py-1 font-medium ${
+                      allSelected
+                        ? "border-accent-border bg-accent-soft text-accent-strong"
+                        : "border-border bg-bg text-ink hover:bg-surface-hover"
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={allSelected}
+                      readOnly
+                      tabIndex={-1}
+                      aria-hidden="true"
+                      className="pointer-events-none h-3 w-3 accent-[var(--color-accent)]"
+                    />
+                    <span>
+                      {allSelected ? "Desmarcar tudo" : `Selecionar tudo (${scan.items.length})`}
+                    </span>
+                  </button>
+                );
+              })()}
+              {filteredItems.length < scan.items.length && (
+                <button
+                  type="button"
+                  onClick={() => selectDirs(filteredItems.map((e) => e.scanned.rel_dir))}
+                  className="btn-press rounded-[5px] border border-border-subtle bg-bg px-2.5 py-1 font-medium text-ink-muted hover:text-ink"
+                >
+                  Selecionar filtrados ({filteredItems.length})
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() =>
@@ -651,21 +684,18 @@ export function PortableDeviceLibrary({
                       .map((e) => e.scanned.rel_dir),
                   )
                 }
-                className="btn-press text-ink-muted hover:text-ink"
+                className="btn-press rounded-[5px] border border-border-subtle bg-bg px-2.5 py-1 font-medium text-ink-muted hover:text-ink"
               >
                 Só fora da fila
               </button>
-              {selectedDirs.size > 0 && (
-                <>
-                  <span className="text-border">·</span>
-                  <button
-                    type="button"
-                    onClick={() => selectDirs([])}
-                    className="btn-press text-accent-strong hover:underline"
-                  >
-                    Limpar
-                  </button>
-                </>
+              {selectedDirs.size > 0 && selectedDirs.size < scan.items.length && (
+                <button
+                  type="button"
+                  onClick={() => selectDirs([])}
+                  className="btn-press px-1.5 py-1 font-medium text-accent-strong hover:underline"
+                >
+                  Limpar
+                </button>
               )}
             </div>
           </div>
