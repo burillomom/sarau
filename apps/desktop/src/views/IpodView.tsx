@@ -49,9 +49,12 @@ import {
 } from "../lib/api";
 import { isTauriEnvironment } from "../lib/config";
 import {
+  deviceMatchesPortableProfile,
+  fetchAllLibraryAlbums,
   scanAndReconcilePortableDevice,
-  type DeviceScanResult,
 } from "../lib/portableScan";
+import type { Album } from "../types/protocol";
+import { PortableDeviceLibrary } from "../components/PortableDeviceLibrary";
 import {
   ipodArchiveScrobbles,
   ipodCancelSync,
@@ -67,7 +70,6 @@ import {
   ipodPlanSync,
   ipodReadScrobbles,
   ipodScanJunk,
-  portableDeleteAlbumDir,
   portableInstallEchopodThemes,
   tauriListen,
 } from "../lib/tauriBridge";
@@ -82,7 +84,7 @@ import {
   withRockboxStyle,
 } from "../components/RockboxThemePreview";
 
-type TabId = "sync" | "theme" | "scrobbles" | "artwork";
+type TabId = "library" | "sync" | "theme" | "scrobbles" | "artwork";
 
 const BUILT_IN_PROFILE_IDS = new Set(["ipod-rockbox", "echo-mini", "sony-walkman"]);
 
@@ -134,6 +136,8 @@ export function IpodView() {
   const config = useSarauStore((s) => s.config);
   const snapshot = useSarauStore((s) => s.snapshot);
   const portableProfiles = useSarauStore((s) => s.portableProfiles);
+  const portableDeviceScans = useSarauStore((s) => s.portableDeviceScans);
+  const setPortableDeviceScan = useSarauStore((s) => s.setPortableDeviceScan);
   const ipodSelection = useSarauStore((s) => s.ipodSelection);
   const ipodDevices = useSarauStore((s) => s.ipodDevices);
   const ipodCustomPath = useSarauStore((s) => s.ipodCustomPath);
@@ -162,7 +166,7 @@ export function IpodView() {
   const isBuiltInProfile = BUILT_IN_PROFILE_IDS.has(activeProfile.id);
 
   const isTauri = isTauriEnvironment();
-  const [tab, setTab] = useState<TabId>("sync");
+  const [tab, setTab] = useState<TabId>("library");
   const [selectedMount, setSelectedMount] = useState<string>("");
   const [manualPathInput, setManualPathInput] = useState(ipodCustomPath);
   const [notice, setNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
@@ -180,13 +184,10 @@ export function IpodView() {
   const [progress, setProgress] = useState<IpodSyncProgress | null>(null);
   const [syncReport, setSyncReport] = useState<IpodSyncReport | null>(null);
 
-  // Live USB device scan state
-  const [deviceScan, setDeviceScan] = useState<DeviceScanResult | null>(null);
+  // Live USB device scan state (shared in store so tabs & AlbumDetailView stay synced)
+  const deviceScan = portableDeviceScans[activeProfile.id] ?? null;
   const [scanningDevice, setScanningDevice] = useState(false);
-  const [deviceFilter, setDeviceFilter] = useState("");
-  const [deviceFilterMode, setDeviceFilterMode] = useState<"all" | "matched" | "unmatched">("all");
-  const [confirmDeleteDir, setConfirmDeleteDir] = useState<string | null>(null);
-  const [deletingDir, setDeletingDir] = useState<string | null>(null);
+  const [catalogMap, setCatalogMap] = useState<Record<string, Album>>({});
 
   // Theme tab state
   const [activateTheme, setActivateTheme] = useState(true);
@@ -207,21 +208,13 @@ export function IpodView() {
   const [junkReport, setJunkReport] = useState<IpodJunkReport | null>(null);
   const [junkBusy, setJunkBusy] = useState(false);
 
-  const deviceMatchesProfile = (dev: (typeof ipodDevices)[number], profile: typeof activeProfile) => {
-    if (dev.device_kind && dev.device_kind === profile.preset) return true;
-    const hint = profile.mount_hint.trim().toUpperCase();
-    if (hint && dev.label.toUpperCase().includes(hint)) return true;
-    if (profile.preset === "ipod_rockbox" && dev.has_rockbox) return true;
-    return false;
-  };
-
   const activeDevice = useMemo(() => {
     if (ipodDevices.length === 0) return null;
     if (selectedMount) {
       const manual = ipodDevices.find((d) => d.mount_path === selectedMount);
       if (manual) return manual;
     }
-    const matched = ipodDevices.find((d) => deviceMatchesProfile(d, activeProfile));
+    const matched = ipodDevices.find((d) => deviceMatchesPortableProfile(d, activeProfile));
     return matched ?? ipodDevices[0];
   }, [ipodDevices, selectedMount, activeProfile]);
 
@@ -249,7 +242,7 @@ export function IpodView() {
     setInspection(null);
     setOptimizeReport(null);
     setJunkReport(null);
-    const matched = ipodDevices.find((d) => deviceMatchesProfile(d, activeProfile));
+    const matched = ipodDevices.find((d) => deviceMatchesPortableProfile(d, activeProfile));
     if (matched) setSelectedMount(matched.mount_path);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeProfile.id]);
@@ -290,13 +283,13 @@ export function IpodView() {
   const runDeviceScan = async (mountPathOverride?: string) => {
     const mountPath = mountPathOverride ?? activeDevice?.mount_path;
     if (!mountPath || !isTauri) {
-      setDeviceScan(null);
+      setPortableDeviceScan(activeProfile.id, null);
       return;
     }
     setScanningDevice(true);
     try {
       const result = await scanAndReconcilePortableDevice(config, activeProfile, mountPath);
-      setDeviceScan(result);
+      setPortableDeviceScan(activeProfile.id, result);
       void refreshPortableProfiles();
       void refreshPortableAlbumDevices();
     } catch (err) {
@@ -310,22 +303,21 @@ export function IpodView() {
   };
 
   useEffect(() => {
-    if (!isTauri || !activeDevice?.mount_path) {
-      setDeviceScan(null);
+    if (!isTauri || !activeDevice?.mount_path) return;
+    if (portableDeviceScans[activeProfile.id]?.mountPath === activeDevice.mount_path) {
       return;
     }
     let cancelled = false;
     setScanningDevice(true);
-    setConfirmDeleteDir(null);
     scanAndReconcilePortableDevice(config, activeProfile, activeDevice.mount_path)
       .then((result) => {
         if (cancelled) return;
-        setDeviceScan(result);
+        setPortableDeviceScan(activeProfile.id, result);
         void refreshPortableProfiles();
         void refreshPortableAlbumDevices();
       })
       .catch(() => {
-        if (!cancelled) setDeviceScan(null);
+        // leave existing scan cache untouched on transient failure
       })
       .finally(() => {
         if (!cancelled) setScanningDevice(false);
@@ -336,41 +328,38 @@ export function IpodView() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeDevice?.mount_path, activeProfile.id, isTauri]);
 
-  const handleDeleteDeviceAlbum = async (relDir: string, displayName: string) => {
-    if (!activeDevice) return;
-    setDeletingDir(relDir);
-    setNotice(null);
-    try {
-      const freed = await portableDeleteAlbumDir(activeDevice.mount_path, relDir);
-      setConfirmDeleteDir(null);
-      setNotice({
-        kind: "ok",
-        text: `"${displayName}" removido do dispositivo (${fmtBytes(freed)} liberados). Seu servidor permanece intacto.`,
-      });
-      await refreshIpodDevices();
-      await runDeviceScan(activeDevice.mount_path);
-    } catch (err) {
-      setNotice({
-        kind: "err",
-        text: err instanceof Error ? err.message : "Erro ao remover álbum do dispositivo.",
-      });
-    } finally {
-      setDeletingDir(null);
-    }
-  };
+  // Cache catalog albums for displaying manually queued albums in the Sync tab.
+  useEffect(() => {
+    if (ipodSelection.album_ids.length === 0) return;
+    const missing = ipodSelection.album_ids.some((aid) => !catalogMap[aid]);
+    if (!missing) return;
+    let cancelled = false;
+    fetchAllLibraryAlbums(config)
+      .then((list) => {
+        if (cancelled) return;
+        const map: Record<string, Album> = {};
+        for (const a of list) map[a.id] = a;
+        setCatalogMap(map);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ipodSelection.album_ids.length, config.hubUrl]);
 
-  const filteredDeviceItems = useMemo(() => {
-    if (!deviceScan) return [];
-    const q = deviceFilter.trim().toLowerCase();
-    return deviceScan.items.filter((entry) => {
-      if (deviceFilterMode === "matched" && !entry.album) return false;
-      if (deviceFilterMode === "unmatched" && entry.album) return false;
-      if (!q) return true;
-      const title = (entry.album?.name ?? entry.scanned.tag_album ?? entry.scanned.folder_album).toLowerCase();
-      const artist = (entry.album?.artist ?? entry.scanned.tag_album_artist ?? entry.scanned.tag_artist ?? entry.scanned.folder_artist).toLowerCase();
-      return title.includes(q) || artist.includes(q);
-    });
-  }, [deviceScan, deviceFilter, deviceFilterMode]);
+  const syncedAlbumIdSet = useMemo(() => {
+    const s = new Set<string>(activeProfile.synced_album_ids ?? []);
+    if (deviceScan) {
+      for (const aid of deviceScan.matchedAlbumIds) s.add(aid);
+    }
+    return s;
+  }, [activeProfile.synced_album_ids, deviceScan]);
+
+  const pendingQueuedAlbumIds = useMemo(
+    () => ipodSelection.album_ids.filter((aid) => !syncedAlbumIdSet.has(aid)),
+    [ipodSelection.album_ids, syncedAlbumIdSet],
+  );
 
   const selectionTotalCount =
     ipodSelection.album_ids.length +
@@ -765,7 +754,7 @@ export function IpodView() {
         <div className="flex flex-wrap items-center gap-2">
           {portableProfiles.profiles.map((p) => {
             const active = p.id === activeProfile.id;
-            const connected = ipodDevices.some((d) => deviceMatchesProfile(d, p));
+            const connected = ipodDevices.some((d) => deviceMatchesPortableProfile(d, p));
             return (
               <button
                 key={p.id}
@@ -962,6 +951,89 @@ export function IpodView() {
         )}
       </section>
 
+      {/* Top Pending Queue / Active Sync Banner */}
+      {syncing && progress ? (
+        <section className="rounded-[10px] border border-accent-border bg-surface p-4">
+          <div className="mb-2 flex items-center justify-between gap-3 text-xs">
+            <span className="flex min-w-0 items-center gap-2 font-medium text-ink">
+              <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-accent" />
+              <span className="truncate">{progress.current_item}</span>
+            </span>
+            <div className="flex shrink-0 items-center gap-3">
+              <span className="text-ink-muted tabular-nums">
+                {progress.done}/{progress.total}
+              </span>
+              <button
+                type="button"
+                onClick={() => ipodCancelSync()}
+                className="btn-press rounded-[4px] bg-danger px-2.5 py-1 text-[11px] font-semibold text-white"
+              >
+                Cancelar
+              </button>
+            </div>
+          </div>
+          <div className="h-1.5 w-full overflow-hidden rounded-[2px] bg-surface-elevated">
+            <div
+              className="h-full bg-accent transition-all duration-200"
+              style={{
+                width: `${progress.total > 0 ? Math.round((progress.done / progress.total) * 100) : 0}%`,
+              }}
+            />
+          </div>
+        </section>
+      ) : (
+        activeDevice &&
+        isTauri &&
+        (pendingQueuedAlbumIds.length > 0 ||
+          ipodSelection.artist_ids.length > 0 ||
+          ipodSelection.genres.length > 0 ||
+          ipodSelection.playlist_ids.length > 0) && (
+          <section className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-accent-border/60 bg-accent-soft/25 px-4 py-3">
+            <div className="flex items-center gap-2.5 text-xs">
+              <Upload className="h-4 w-4 shrink-0 text-accent-strong" />
+              <span className="text-ink">
+                {pendingQueuedAlbumIds.length > 0 ? (
+                  <>
+                    <strong className="tabular-nums">{pendingQueuedAlbumIds.length}</strong>{" "}
+                    {pendingQueuedAlbumIds.length === 1
+                      ? "álbum na fila aguardando envio para"
+                      : "álbuns na fila aguardando envio para"}{" "}
+                    <strong>{activeDevice.label}</strong>
+                  </>
+                ) : (
+                  <>
+                    Seleção pronta para sincronizar com <strong>{activeDevice.label}</strong>
+                  </>
+                )}
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={resolving || syncing}
+                onClick={() => {
+                  setTab("sync");
+                  void handlePreviewPlan();
+                }}
+                className="btn-press inline-flex items-center gap-1.5 rounded-[6px] border border-border bg-surface px-3 py-1.5 text-xs font-medium text-ink hover:bg-surface-hover disabled:opacity-50"
+              >
+                <Search className="h-3.5 w-3.5 text-accent" />
+                <span>Simular</span>
+              </button>
+              <button
+                type="button"
+                disabled={resolving || syncing}
+                onClick={() => void handleExecuteSync()}
+                className="btn-press inline-flex items-center gap-1.5 rounded-[6px] bg-accent px-3.5 py-1.5 text-xs font-semibold text-accent-ink hover:bg-accent-strong disabled:opacity-50"
+              >
+                <Upload className="h-3.5 w-3.5" />
+                <span>Sincronizar agora</span>
+              </button>
+            </div>
+          </section>
+        )
+      )}
+
       {notice && (
         <div
           className={`flex items-center justify-between gap-3 rounded-[6px] border px-3.5 py-2.5 text-xs font-medium ${
@@ -981,6 +1053,7 @@ export function IpodView() {
       <div className="flex flex-wrap gap-1 border-b border-border-subtle pb-2">
         {(
           [
+            { id: "library", label: "Biblioteca do aparelho", icon: Disc3, show: true },
             { id: "sync", label: "Sincronizar", icon: Upload, show: true },
             { id: "theme", label: "Tema Sarau (Rockbox)", icon: Palette, show: isRockboxProfile },
             { id: "scrobbles", label: "Scrobbles → Wrapped", icon: Activity, show: isRockboxProfile },
@@ -990,6 +1063,7 @@ export function IpodView() {
           .filter((item) => item.show)
           .map(({ id, label, icon: Icon }) => {
           const active = tab === id;
+          const libCount = deviceScan?.items.length ?? activeProfile.synced_album_ids?.length ?? 0;
           return (
             <button
               key={id}
@@ -1003,9 +1077,14 @@ export function IpodView() {
             >
               <Icon className={`h-3.5 w-3.5 ${active ? "text-accent-strong" : ""}`} />
               <span>{label}</span>
-              {id === "sync" && selectionTotalCount > 0 && (
+              {id === "library" && libCount > 0 && (
+                <span className="rounded-[3px] bg-ok-soft px-1.5 py-0.2 text-[10px] text-ok tabular-nums">
+                  {libCount}
+                </span>
+              )}
+              {id === "sync" && pendingQueuedAlbumIds.length > 0 && (
                 <span className="rounded-[3px] bg-accent-soft px-1.5 py-0.2 text-[10px] text-accent-strong tabular-nums">
-                  {selectionTotalCount}
+                  {pendingQueuedAlbumIds.length}
                 </span>
               )}
               {id === "scrobbles" && (activeDevice?.pending_scrobbles ?? 0) > 0 && (
@@ -1018,220 +1097,94 @@ export function IpodView() {
         })}
       </div>
 
+      {/* TAB 0: FULL DEVICE LIBRARY MANAGER */}
+      {tab === "library" && (
+        <PortableDeviceLibrary
+          profile={activeProfile}
+          device={activeDevice}
+          scan={deviceScan}
+          scanning={scanningDevice}
+          isTauri={isTauri}
+          onRescan={runDeviceScan}
+          onNotice={setNotice}
+        />
+      )}
+
       {/* TAB 1: SELECTIVE SYNC */}
       {tab === "sync" && (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
           <div className="flex flex-col gap-5">
-            {/* Live albums currently stored on the connected device */}
-            {activeDevice && isTauri && (
+            {/* Manually queued albums list */}
+            {ipodSelection.album_ids.length > 0 && (
               <div className="rounded-[10px] border border-border-subtle bg-surface p-4">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex flex-col gap-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h2 className="text-sm font-semibold text-ink">
-                        No dispositivo agora ({activeDevice.label})
-                      </h2>
-                      {deviceScan && (
-                        <>
-                          <span className="inline-flex items-center gap-1 rounded-[4px] bg-ok-soft px-2 py-0.5 text-[10px] font-semibold text-ok tabular-nums">
-                            {deviceScan.matchedCount} reconhecidos no Sarau
-                          </span>
-                          {deviceScan.unmatchedCount > 0 && (
-                            <span className="inline-flex items-center rounded-[4px] border border-border px-2 py-0.5 text-[10px] font-medium text-ink-muted tabular-nums">
-                              {deviceScan.unmatchedCount} fora do catálogo
-                            </span>
-                          )}
-                        </>
-                      )}
-                    </div>
-                    <p className="text-xs text-ink-muted tabular-nums">
-                      {scanningDevice && !deviceScan
-                        ? "Lendo álbuns presentes no dispositivo..."
-                        : deviceScan
-                          ? `${deviceScan.items.length} álbuns · ${deviceScan.totalTracks} faixas · ${fmtBytes(deviceScan.totalBytes)}`
-                          : "Aguardando varredura do dispositivo."}
-                    </p>
-                  </div>
-
-                  <button
-                    type="button"
-                    disabled={scanningDevice}
-                    onClick={() => void runDeviceScan()}
-                    className="btn-press inline-flex items-center gap-1.5 rounded-[6px] border border-border bg-bg px-3 py-1.5 text-xs font-medium text-ink hover:bg-surface-hover disabled:opacity-50"
-                  >
-                    {scanningDevice ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin text-accent" />
-                    ) : (
-                      <RefreshCw className="h-3.5 w-3.5 text-accent" />
-                    )}
-                    <span>Reescanear</span>
-                  </button>
+                <div className="mb-3 flex items-center justify-between gap-2">
+                  <h2 className="text-sm font-semibold text-ink">
+                    Álbuns marcados manualmente na fila ({ipodSelection.album_ids.length})
+                  </h2>
+                  {pendingQueuedAlbumIds.length > 0 && (
+                    <span className="rounded-[4px] bg-accent-soft px-2 py-0.5 text-[10px] font-semibold text-accent-strong tabular-nums">
+                      {pendingQueuedAlbumIds.length} pendente(s)
+                    </span>
+                  )}
                 </div>
-
-                {deviceScan && deviceScan.items.length > 0 && (
-                  <>
-                    <div className="mt-3 flex flex-wrap items-center gap-2">
-                      <div className="relative min-w-[200px] flex-1">
-                        <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-ink-subtle" />
-                        <input
-                          type="search"
-                          value={deviceFilter}
-                          onChange={(e) => setDeviceFilter(e.target.value)}
-                          placeholder={`Filtrar álbuns no ${activeDevice.label}...`}
-                          className="w-full rounded-[6px] border border-border bg-bg py-1.5 pr-3 pl-8 text-xs text-ink placeholder:text-ink-subtle"
-                        />
-                      </div>
-                      <div className="inline-flex rounded-[6px] border border-border bg-bg p-0.5 text-[11px] font-medium">
-                        {(
-                          [
-                            ["all", "Todos"],
-                            ["matched", "No Sarau"],
-                            ["unmatched", "Fora do catálogo"],
-                          ] as const
-                        ).map(([mode, label]) => (
-                          <button
-                            key={mode}
-                            type="button"
-                            onClick={() => setDeviceFilterMode(mode)}
-                            className={`btn-press rounded-[4px] px-2.5 py-1 ${
-                              deviceFilterMode === mode
-                                ? "bg-surface-active text-ink font-semibold"
-                                : "text-ink-muted hover:text-ink"
+                <div className="flex max-h-[280px] flex-col gap-1.5 overflow-y-auto pr-1">
+                  {ipodSelection.album_ids.map((aid) => {
+                    const alb = catalogMap[aid];
+                    const onDevice = syncedAlbumIdSet.has(aid);
+                    return (
+                      <div
+                        key={aid}
+                        className="flex items-center justify-between gap-3 rounded-[6px] border border-border-subtle bg-bg/60 px-2.5 py-2"
+                      >
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          {alb?.cover_art_id ? (
+                            <img
+                              src={buildCoverUrl(config, alb.cover_art_id, 72) ?? undefined}
+                              alt={alb.name}
+                              loading="lazy"
+                              className="h-8 w-8 shrink-0 rounded-[4px] object-cover"
+                            />
+                          ) : (
+                            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[4px] bg-surface text-ink-subtle">
+                              <Disc3 className="h-4 w-4" />
+                            </div>
+                          )}
+                          <div className="min-w-0">
+                            <button
+                              type="button"
+                              onClick={() => navigate({ name: "album", id: aid })}
+                              className="block max-w-full truncate text-left text-xs font-semibold text-ink hover:text-accent-strong"
+                            >
+                              {alb?.name ?? aid}
+                            </button>
+                            <div className="truncate text-[11px] text-ink-muted">
+                              {alb ? `${alb.artist}${alb.year ? ` · ${alb.year}` : ""}` : "Carregando detalhes..."}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-2">
+                          <span
+                            className={`rounded-[4px] px-1.5 py-0.5 text-[10px] font-semibold ${
+                              onDevice
+                                ? "bg-ok-soft text-ok"
+                                : "bg-accent-soft text-accent-strong"
                             }`}
                           >
-                            {label}
+                            {onDevice ? "No aparelho" : "Na fila"}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => void toggleIpodAlbum(aid)}
+                            title="Remover da fila"
+                            className="btn-press rounded-[4px] p-1 text-ink-subtle hover:bg-danger-soft hover:text-danger"
+                          >
+                            <X className="h-3.5 w-3.5" />
                           </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div className="mt-3 flex max-h-[420px] flex-col gap-1.5 overflow-y-auto pr-1">
-                      {filteredDeviceItems.length === 0 ? (
-                        <div className="rounded-[6px] border border-border-subtle bg-bg/50 px-3 py-6 text-center text-xs text-ink-subtle">
-                          Nenhum álbum encontrado com esse filtro.
                         </div>
-                      ) : (
-                        filteredDeviceItems.map((entry) => {
-                          const { scanned, album } = entry;
-                          const displayTitle =
-                            album?.name ?? scanned.tag_album ?? scanned.folder_album;
-                          const displayArtist =
-                            album?.artist ??
-                            scanned.tag_album_artist ??
-                            scanned.tag_artist ??
-                            scanned.folder_artist;
-                          const displayYear = album?.year ?? scanned.year ?? null;
-                          const inSelection = album
-                            ? ipodSelection.album_ids.includes(album.id)
-                            : false;
-                          const isConfirming = confirmDeleteDir === scanned.rel_dir;
-                          const isDeleting = deletingDir === scanned.rel_dir;
-
-                          return (
-                            <div
-                              key={scanned.rel_dir}
-                              className="flex items-center justify-between gap-3 rounded-[6px] border border-border-subtle bg-bg/60 px-2.5 py-2 hover:border-border"
-                            >
-                              <div className="flex min-w-0 items-center gap-3">
-                                {album?.cover_art_id ? (
-                                  <img
-                                    src={buildCoverUrl(config, album.cover_art_id, 96) ?? undefined}
-                                    alt={displayTitle}
-                                    loading="lazy"
-                                    className="h-10 w-10 shrink-0 rounded-[4px] border border-border-subtle object-cover"
-                                  />
-                                ) : (
-                                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[4px] border border-border-subtle bg-surface text-ink-subtle">
-                                    <Disc3 className="h-4 w-4" />
-                                  </div>
-                                )}
-                                <div className="min-w-0">
-                                  {album ? (
-                                    <button
-                                      type="button"
-                                      onClick={() => navigate({ name: "album", id: album.id })}
-                                      className="block max-w-full truncate text-left text-xs font-semibold text-ink hover:text-accent-strong"
-                                    >
-                                      {displayTitle}
-                                    </button>
-                                  ) : (
-                                    <div className="truncate text-xs font-semibold text-ink">
-                                      {displayTitle}
-                                    </div>
-                                  )}
-                                  <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-ink-muted tabular-nums">
-                                    <span className="truncate">{displayArtist || "Desconhecido"}</span>
-                                    {displayYear ? <span>· {displayYear}</span> : null}
-                                    <span>· {scanned.track_count} faixas</span>
-                                    <span>· {fmtBytes(scanned.total_size_bytes)}</span>
-                                    <span className="rounded-[3px] border border-border-subtle bg-surface px-1 py-0 text-[9px] font-semibold text-ink-subtle">
-                                      {scanned.audio_format}
-                                    </span>
-                                  </div>
-                                </div>
-                              </div>
-
-                              <div className="flex shrink-0 items-center gap-1.5">
-                                {album && (
-                                  <button
-                                    type="button"
-                                    onClick={() => void toggleIpodAlbum(album.id)}
-                                    className={`btn-press inline-flex items-center gap-1 rounded-[4px] border px-2 py-1 text-[10px] font-semibold ${
-                                      inSelection
-                                        ? "border-accent-border bg-accent-soft text-accent-strong"
-                                        : "border-border text-ink-muted hover:text-ink"
-                                    }`}
-                                  >
-                                    {inSelection && <Check className="h-3 w-3" />}
-                                    <span>{inSelection ? "Na seleção" : "+ Seleção"}</span>
-                                  </button>
-                                )}
-
-                                {isConfirming ? (
-                                  <div className="inline-flex items-center gap-1">
-                                    <button
-                                      type="button"
-                                      disabled={isDeleting}
-                                      onClick={() =>
-                                        void handleDeleteDeviceAlbum(scanned.rel_dir, displayTitle)
-                                      }
-                                      className="btn-press rounded-[4px] bg-danger px-2 py-1 text-[10px] font-semibold text-white disabled:opacity-50"
-                                    >
-                                      {isDeleting ? "Removendo..." : "Confirmar?"}
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => setConfirmDeleteDir(null)}
-                                      className="btn-press rounded-[4px] border border-border px-1.5 py-1 text-[10px] text-ink-muted hover:text-ink"
-                                    >
-                                      Cancelar
-                                    </button>
-                                  </div>
-                                ) : (
-                                  <button
-                                    type="button"
-                                    title="Remover somente do dispositivo (não altera o servidor)"
-                                    onClick={() => setConfirmDeleteDir(scanned.rel_dir)}
-                                    className="btn-press inline-flex items-center gap-1 rounded-[4px] border border-border-subtle px-2 py-1 text-[10px] font-medium text-ink-subtle hover:border-danger/45 hover:text-danger"
-                                  >
-                                    <Trash2 className="h-3 w-3" />
-                                    <span className="hidden sm:inline">Remover</span>
-                                  </button>
-                                )}
-                              </div>
-                            </div>
-                          );
-                        })
-                      )}
-                    </div>
-                  </>
-                )}
-
-                {deviceScan && deviceScan.items.length === 0 && !scanningDevice && (
-                  <p className="mt-2 text-xs text-ink-subtle">
-                    Nenhum álbum encontrado na pasta de músicas deste dispositivo.
-                  </p>
-                )}
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
             )}
 

@@ -649,6 +649,20 @@ export interface PortableScannedAlbum {
   audio_format: string;
 }
 
+export interface PortableBulkDeleteReport {
+  deleted_count: number;
+  freed_bytes: number;
+  errors: string[];
+}
+
+export interface PortableAlbumFile {
+  name: string;
+  rel_path: string;
+  size_bytes: number;
+  kind: "audio" | "cover" | "other";
+  extension: string;
+}
+
 export interface PortableProfilesState {
   active_profile_id: string;
   profiles: PortableProfile[];

@@ -8,6 +8,8 @@ import type {
   IpodSyncPlan,
   IpodSyncReport,
   ParsedScrobbleLog,
+  PortableAlbumFile,
+  PortableBulkDeleteReport,
   PortableScannedAlbum,
   RockboxDevice,
   RockboxTint,
@@ -295,6 +297,26 @@ export function portableScanAlbums(
 
 export function portableDeleteAlbumDir(mountPath: string, relDir: string): Promise<number> {
   return tauriInvokeStrict<number>("portable_delete_album_dir", {
+    mountPath,
+    relDir,
+  });
+}
+
+export function portableDeleteAlbumDirs(
+  mountPath: string,
+  relDirs: string[],
+): Promise<PortableBulkDeleteReport> {
+  return tauriInvokeStrict<PortableBulkDeleteReport>("portable_delete_album_dirs", {
+    mountPath,
+    relDirs,
+  });
+}
+
+export function portableListAlbumFiles(
+  mountPath: string,
+  relDir: string,
+): Promise<PortableAlbumFile[]> {
+  return tauriInvokeStrict<PortableAlbumFile[]>("portable_list_album_files", {
     mountPath,
     relDir,
   });

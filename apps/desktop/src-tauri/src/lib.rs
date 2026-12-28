@@ -73,6 +73,8 @@ pub fn run() {
             ipod::portable_install_echopod_themes,
             ipod::portable_scan_albums,
             ipod::portable_delete_album_dir,
+            ipod::portable_delete_album_dirs,
+            ipod::portable_list_album_files,
             ipod::ipod_export_theme_zip,
             ipod::ipod_configure_rockbox,
             ipod::ipod_read_scrobbles,

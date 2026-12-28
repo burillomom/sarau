@@ -1,7 +1,21 @@
 import type { SarauConfig } from "./config";
-import { getAlbums, reportPortableSyncedAlbums } from "./api";
-import { portableScanAlbums } from "./tauriBridge";
-import type { Album, PortableProfile, PortableScannedAlbum } from "../types/protocol";
+import { getAlbums, reportPortableSyncedAlbums, resolvePortableProfile } from "./api";
+import { ipodExecuteSync, portableScanAlbums } from "./tauriBridge";
+import type {
+  Album,
+  IpodSyncReport,
+  PortableProfile,
+  PortableScannedAlbum,
+  RockboxDevice,
+} from "../types/protocol";
+
+export function deviceMatchesPortableProfile(dev: RockboxDevice, profile: PortableProfile): boolean {
+  if (dev.device_kind && dev.device_kind === profile.preset) return true;
+  const hint = profile.mount_hint.trim().toUpperCase();
+  if (hint && dev.label.toUpperCase().includes(hint)) return true;
+  if (profile.preset === "ipod_rockbox" && dev.has_rockbox) return true;
+  return false;
+}
 
 export interface MatchedDeviceAlbum {
   scanned: PortableScannedAlbum;
@@ -220,4 +234,55 @@ export async function scanAndReconcilePortableDevice(
     matchedCount,
     unmatchedCount,
   };
+}
+
+export async function syncSingleAlbumToPortableDevice(
+  config: SarauConfig,
+  profile: PortableProfile,
+  mountPath: string,
+  albumId: string,
+): Promise<{ report: IpodSyncReport; scan: DeviceScanResult }> {
+  const singleProfile: PortableProfile = {
+    ...profile,
+    selection: {
+      ...profile.selection,
+      album_ids: [albumId],
+      artist_ids: [],
+      genres: [],
+      playlist_ids: [],
+      top_artists_count: 0,
+      auto_playlists: false,
+      smart_fill_enabled: false,
+      delete_unselected: false,
+    },
+  };
+  const resolved = await resolvePortableProfile(config, { profile: singleProfile });
+  const report = await ipodExecuteSync({
+    mountPath,
+    hubUrl: config.hubUrl,
+    token: config.authToken,
+    tracks: resolved.tracks,
+    playlists: [],
+    deleteUnselected: false,
+    artworkMaxPx: profile.selection.artwork_max_px,
+    stripHeavyEmbeddedArt: profile.selection.strip_heavy_embedded_art,
+    audioMode: profile.audio_mode,
+    artworkMode: profile.artwork_mode,
+    sanitizeTags: profile.sanitize_tags,
+    collapseGenres: profile.collapse_genres,
+  });
+  const scan = await scanAndReconcilePortableDevice(config, profile, mountPath);
+  return { report, scan };
+}
+
+export async function fetchOfflineSyncedAlbums(
+  config: SarauConfig,
+  profile: PortableProfile,
+): Promise<Album[]> {
+  const ids = new Set(profile.synced_album_ids ?? []);
+  if (ids.size === 0) return [];
+  const catalog = await fetchAllLibraryAlbums(config);
+  return catalog
+    .filter((a) => ids.has(a.id))
+    .sort((a, b) => a.artist.localeCompare(b.artist) || a.name.localeCompare(b.name));
 }

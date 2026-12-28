@@ -53,17 +53,13 @@ import {
   updateOsPlaybackState,
   type MediaControlEventPayload,
 } from "../lib/tauriBridge";
-import { scanAndReconcilePortableDevice } from "../lib/portableScan";
+import {
+  deviceMatchesPortableProfile,
+  scanAndReconcilePortableDevice,
+  type DeviceScanResult,
+} from "../lib/portableScan";
 
 const autoScannedKeys = new Set<string>();
-
-function deviceMatchesPortableProfile(dev: RockboxDevice, profile: PortableProfile): boolean {
-  if (dev.device_kind && dev.device_kind === profile.preset) return true;
-  const hint = profile.mount_hint.trim().toUpperCase();
-  if (hint && dev.label.toUpperCase().includes(hint)) return true;
-  if (profile.preset === "ipod_rockbox" && dev.has_rockbox) return true;
-  return false;
-}
 
 const EMPTY_IPOD_SELECTION: IpodSyncSelection = {
   album_ids: [],
@@ -180,6 +176,7 @@ interface SarauState {
   downloadJobs: DownloadJob[];
   portableProfiles: PortableProfilesState;
   portableAlbumDevices: Record<string, PortableAlbumBadge[]>;
+  portableDeviceScans: Record<string, DeviceScanResult>;
   ipodSelection: IpodSyncSelection;
   ipodDevices: RockboxDevice[];
   ipodCustomPath: string;
@@ -203,6 +200,7 @@ interface SarauState {
   refreshDownloads: () => Promise<void>;
   refreshPortableProfiles: () => Promise<void>;
   refreshPortableAlbumDevices: () => Promise<void>;
+  setPortableDeviceScan: (profileId: string, scan: DeviceScanResult | null) => void;
   refreshIpodSelection: () => Promise<void>;
   refreshIpodDevices: () => Promise<void>;
   setIpodCustomPath: (path: string) => void;
@@ -328,6 +326,7 @@ export const useSarauStore = create<SarauState>((set, get) => ({
   downloadJobs: [],
   portableProfiles: defaultPortableProfiles(),
   portableAlbumDevices: {},
+  portableDeviceScans: {},
   ipodSelection: EMPTY_IPOD_SELECTION,
   ipodDevices: [],
   ipodCustomPath: "",
@@ -704,6 +703,15 @@ export const useSarauStore = create<SarauState>((set, get) => ({
     await get().refreshPortableProfiles();
   },
 
+  setPortableDeviceScan: (profileId, scan) => {
+    set((s) => {
+      const next = { ...s.portableDeviceScans };
+      if (scan) next[profileId] = scan;
+      else delete next[profileId];
+      return { portableDeviceScans: next };
+    });
+  },
+
   refreshIpodDevices: async () => {
     if (!isTauriEnvironment()) return;
     try {
@@ -722,7 +730,8 @@ export const useSarauStore = create<SarauState>((set, get) => ({
         if (autoScannedKeys.has(key)) continue;
         autoScannedKeys.add(key);
         void scanAndReconcilePortableDevice(config, matchedProfile, dev.mount_path)
-          .then(() => {
+          .then((result) => {
+            get().setPortableDeviceScan(matchedProfile.id, result);
             void get().refreshPortableProfiles();
             void get().refreshPortableAlbumDevices();
           })

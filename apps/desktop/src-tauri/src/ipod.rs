@@ -448,6 +448,22 @@ pub struct PortableScannedAlbum {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PortableBulkDeleteReport {
+    pub deleted_count: usize,
+    pub freed_bytes: u64,
+    pub errors: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PortableAlbumFile {
+    pub name: String,
+    pub rel_path: String,
+    pub size_bytes: u64,
+    pub kind: String,
+    pub extension: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct IpodSyncReport {
     pub copied_tracks: usize,
     pub skipped_tracks: usize,
@@ -768,7 +784,7 @@ fn scan_device_albums_at(root: &Path, music_subdir: Option<&str>) -> Vec<Portabl
     out
 }
 
-fn delete_album_dir_at(root: &Path, rel_dir: &str) -> Result<u64, String> {
+fn delete_album_dir_nosync(root: &Path, rel_dir: &str) -> Result<u64, String> {
     let rel = validate_safe_rel_path(rel_dir)?;
     let target = root.join(&rel);
     if !target.is_dir() {
@@ -794,12 +810,117 @@ fn delete_album_dir_at(root: &Path, rel_dir: &str) -> Result<u64, String> {
             let _ = fs::remove_dir(parent);
         }
     }
+    Ok(freed)
+}
 
+fn delete_album_dir_at(root: &Path, rel_dir: &str) -> Result<u64, String> {
+    let freed = delete_album_dir_nosync(root, rel_dir)?;
     #[cfg(unix)]
     {
         let _ = std::process::Command::new("sync").status();
     }
     Ok(freed)
+}
+
+fn delete_album_dirs_at(root: &Path, rel_dirs: &[String]) -> PortableBulkDeleteReport {
+    let mut seen = HashSet::new();
+    let mut deleted_count = 0usize;
+    let mut freed_bytes = 0u64;
+    let mut errors = Vec::new();
+    for rel_dir in rel_dirs {
+        let key = rel_dir.trim().to_owned();
+        if key.is_empty() || !seen.insert(key.clone()) {
+            continue;
+        }
+        match delete_album_dir_nosync(root, &key) {
+            Ok(freed) => {
+                deleted_count += 1;
+                freed_bytes = freed_bytes.saturating_add(freed);
+            }
+            Err(err) => errors.push(format!("{key}: {err}")),
+        }
+    }
+    if deleted_count > 0 {
+        #[cfg(unix)]
+        {
+            let _ = std::process::Command::new("sync").status();
+        }
+    }
+    PortableBulkDeleteReport {
+        deleted_count,
+        freed_bytes,
+        errors,
+    }
+}
+
+fn collect_album_files_recursive(dir: &Path, root: &Path, out: &mut Vec<PortableAlbumFile>) {
+    let Ok(rd) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in rd.flatten() {
+        let p = entry.path();
+        if p.is_dir() {
+            collect_album_files_recursive(&p, root, out);
+        } else if p.is_file() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let rel_path = p
+                .strip_prefix(root)
+                .map(|r| r.to_string_lossy().replace('\\', "/"))
+                .unwrap_or_else(|_| name.clone());
+            let size_bytes = fs::metadata(&p).map(|m| m.len()).unwrap_or(0);
+            let extension = p
+                .extension()
+                .and_then(|e| e.to_str())
+                .map(|e| e.to_ascii_lowercase())
+                .unwrap_or_default();
+            let lower_name = name.to_ascii_lowercase();
+            let kind = if is_audio_file(&p) {
+                "audio"
+            } else if COVER_NAMES.contains(&lower_name.as_str())
+                || matches!(extension.as_str(), "jpg" | "jpeg" | "png" | "webp" | "bmp")
+            {
+                "cover"
+            } else {
+                "other"
+            }
+            .to_owned();
+            out.push(PortableAlbumFile {
+                name,
+                rel_path,
+                size_bytes,
+                kind,
+                extension,
+            });
+        }
+    }
+}
+
+fn list_album_files_at(root: &Path, rel_dir: &str) -> Result<Vec<PortableAlbumFile>, String> {
+    let rel = validate_safe_rel_path(rel_dir)?;
+    let target = root.join(&rel);
+    if !target.is_dir() {
+        return Err("Pasta do álbum não encontrada no dispositivo.".into());
+    }
+    let mroots = portable_music_roots(root, None);
+    let inside_music = mroots
+        .iter()
+        .any(|m| target.starts_with(m) && &target != m);
+    if !inside_music {
+        return Err("Listagem bloqueada: pasta fora da área de músicas do dispositivo.".into());
+    }
+    let mut files = Vec::new();
+    collect_album_files_recursive(&target, root, &mut files);
+    files.sort_by(|a, b| {
+        let rank = |k: &str| match k {
+            "audio" => 0,
+            "cover" => 1,
+            _ => 2,
+        };
+        rank(&a.kind)
+            .cmp(&rank(&b.kind))
+            .then_with(|| a.rel_path.to_ascii_lowercase().cmp(&b.rel_path.to_ascii_lowercase()))
+    });
+    Ok(files)
 }
 
 #[tauri::command]
@@ -823,6 +944,32 @@ pub async fn portable_delete_album_dir(
     tokio::task::spawn_blocking(move || {
         let root = validate_portable_root(&mount_path)?;
         delete_album_dir_at(&root, &rel_dir)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn portable_delete_album_dirs(
+    mount_path: String,
+    rel_dirs: Vec<String>,
+) -> Result<PortableBulkDeleteReport, String> {
+    tokio::task::spawn_blocking(move || {
+        let root = validate_portable_root(&mount_path)?;
+        Ok(delete_album_dirs_at(&root, &rel_dirs))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn portable_list_album_files(
+    mount_path: String,
+    rel_dir: String,
+) -> Result<Vec<PortableAlbumFile>, String> {
+    tokio::task::spawn_blocking(move || {
+        let root = validate_portable_root(&mount_path)?;
+        list_album_files_at(&root, &rel_dir)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -2971,5 +3118,42 @@ Incubus\tMorning View\tWish You Were Here\t3\t212\tL\t1700001000\n";
         assert_eq!(scanned.len(), 1);
         assert_eq!(scanned[0].folder_artist, "Kyuss");
         assert_eq!(scanned[0].track_count, 1);
+    }
+
+    #[test]
+    fn bulk_delete_and_list_album_files_enforce_boundaries() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        fs::create_dir_all(root.join(".rockbox")).unwrap();
+        let a1 = root.join("Music/ArtistA/Album1");
+        let a2 = root.join("Music/ArtistB/Album2");
+        fs::create_dir_all(&a1).unwrap();
+        fs::create_dir_all(&a2).unwrap();
+        fs::write(a1.join("01 - Track.flac"), vec![1u8; 50]).unwrap();
+        fs::write(a1.join("cover.jpg"), vec![2u8; 20]).unwrap();
+        fs::write(a1.join("notes.txt"), vec![3u8; 10]).unwrap();
+        fs::write(a2.join("01 - Song.mp3"), vec![4u8; 30]).unwrap();
+
+        let files = list_album_files_at(root, "Music/ArtistA/Album1").unwrap();
+        assert_eq!(files.len(), 3);
+        assert_eq!(files[0].kind, "audio");
+        assert_eq!(files[1].kind, "cover");
+        assert_eq!(files[2].kind, "other");
+        assert!(list_album_files_at(root, ".rockbox").is_err());
+
+        let rep = delete_album_dirs_at(
+            root,
+            &[
+                "Music/ArtistA/Album1".into(),
+                ".rockbox".into(),
+                "Music/ArtistB/Album2".into(),
+            ],
+        );
+        assert_eq!(rep.deleted_count, 2);
+        assert_eq!(rep.freed_bytes, 110);
+        assert_eq!(rep.errors.len(), 1);
+        assert!(!root.join("Music/ArtistA").exists());
+        assert!(!root.join("Music/ArtistB").exists());
+        assert!(root.join(".rockbox").is_dir());
     }
 }

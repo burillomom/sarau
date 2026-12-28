@@ -6,14 +6,24 @@ import {
   HardDrive,
   Heart,
   ListPlus,
+  Loader2,
   Play,
   Share2,
   Shuffle,
   Tag,
+  Trash2,
+  Upload,
 } from "lucide-react";
 import type { AlbumDetail, AlbumLinerNotes, Track } from "../types/protocol";
 import { getAlbumDetail, getAlbumNotes } from "../lib/api";
+import { isTauriEnvironment } from "../lib/config";
 import { formatTotalDuration } from "../lib/format";
+import {
+  deviceMatchesPortableProfile,
+  scanAndReconcilePortableDevice,
+  syncSingleAlbumToPortableDevice,
+} from "../lib/portableScan";
+import { portableDeleteAlbumDir } from "../lib/tauriBridge";
 import { useSarauStore } from "../store/useSarauStore";
 import { AlbumShareModal } from "../components/AlbumShareModal";
 import { Artwork } from "../components/Artwork";
@@ -29,16 +39,36 @@ export function AlbumDetailView({ id }: { id: string }) {
   const ipodSelected = useSarauStore((s) => s.ipodSelection.album_ids.includes(id));
   const toggleIpodAlbum = useSarauStore((s) => s.toggleIpodAlbum);
   const deviceBadges = useSarauStore((s) => s.portableAlbumDevices[id]);
-  const activeProfileShort = useSarauStore((s) => {
-    const p =
+  const activeProfile = useSarauStore(
+    (s) =>
       s.portableProfiles.profiles.find((x) => x.id === s.portableProfiles.active_profile_id) ??
-      s.portableProfiles.profiles[0];
+      s.portableProfiles.profiles[0],
+  );
+  const ipodDevices = useSarauStore((s) => s.ipodDevices);
+  const activeScan = useSarauStore((s) =>
+    activeProfile ? (s.portableDeviceScans[activeProfile.id] ?? null) : null,
+  );
+  const setPortableDeviceScan = useSarauStore((s) => s.setPortableDeviceScan);
+  const refreshIpodDevices = useSarauStore((s) => s.refreshIpodDevices);
+  const refreshPortableProfiles = useSarauStore((s) => s.refreshPortableProfiles);
+  const refreshPortableAlbumDevices = useSarauStore((s) => s.refreshPortableAlbumDevices);
+  const activeProfileShort = (() => {
+    const p = activeProfile;
     if (!p) return "Portátil";
     if (p.preset === "ipod_rockbox") return "iPod";
     if (p.preset === "echo_mini") return "Echo Mini";
     if (p.preset === "sony_walkman") return "Sony";
     return p.name.slice(0, 12);
-  });
+  })();
+  const isTauri = isTauriEnvironment();
+  const connectedDevice =
+    isTauri && activeProfile
+      ? (ipodDevices.find((d) => deviceMatchesPortableProfile(d, activeProfile)) ?? null)
+      : null;
+  const activeMatchedEntry = activeScan?.items.find((e) => e.album?.id === id) ?? null;
+  const isOnActiveDevice =
+    Boolean(activeMatchedEntry) ||
+    Boolean(deviceBadges?.some((b) => b.profile_id === activeProfile?.id && b.synced));
   const navigate = useSarauStore((s) => s.navigate);
   const goBack = useSarauStore((s) => s.goBack);
   const currentPlayingTrackId = useSarauStore((s) =>
@@ -53,6 +83,9 @@ export function AlbumDetailView({ id }: { id: string }) {
   const [shareOpen, setShareOpen] = useState(false);
   const [genreTarget, setGenreTarget] = useState<GenreEditorTarget | null>(null);
   const [genreNotice, setGenreNotice] = useState<string | null>(null);
+  const [portableBusy, setPortableBusy] = useState(false);
+  const [confirmRemovePortable, setConfirmRemovePortable] = useState(false);
+  const [portableNotice, setPortableNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
   const [starred, setStarred] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -234,6 +267,20 @@ export function AlbumDetailView({ id }: { id: string }) {
             </button>
           )}
 
+          {portableNotice && (
+            <button
+              type="button"
+              onClick={() => setPortableNotice(null)}
+              className={`w-fit rounded-[4px] px-3 py-1 text-xs font-medium ${
+                portableNotice.kind === "ok"
+                  ? "bg-ok-soft text-ok"
+                  : "bg-danger-soft text-danger"
+              }`}
+            >
+              {portableNotice.text}
+            </button>
+          )}
+
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <button
               type="button"
@@ -294,8 +341,8 @@ export function AlbumDetailView({ id }: { id: string }) {
               onClick={() => void toggleIpodAlbum(album.id)}
               title={
                 ipodSelected
-                  ? `Remover da seleção de ${activeProfileShort}`
-                  : `Enviar álbum para ${activeProfileShort}`
+                  ? `Remover da fila de ${activeProfileShort}`
+                  : `Adicionar à fila de ${activeProfileShort}`
               }
               className={`btn-press inline-flex h-10 items-center gap-1.5 rounded-[6px] border px-3 text-xs font-medium whitespace-nowrap ${
                 ipodSelected
@@ -304,8 +351,128 @@ export function AlbumDetailView({ id }: { id: string }) {
               }`}
             >
               <HardDrive className="h-3.5 w-3.5" />
-              <span>{ipodSelected ? `No ${activeProfileShort}` : activeProfileShort}</span>
+              <span>{ipodSelected ? `Na fila · ${activeProfileShort}` : `+ Fila · ${activeProfileShort}`}</span>
             </button>
+
+            {connectedDevice && activeProfile && !isOnActiveDevice && (
+              <button
+                type="button"
+                disabled={portableBusy}
+                onClick={() => {
+                  setPortableBusy(true);
+                  setPortableNotice(null);
+                  syncSingleAlbumToPortableDevice(
+                    config,
+                    activeProfile,
+                    connectedDevice.mount_path,
+                    album.id,
+                  )
+                    .then(({ report, scan }) => {
+                      setPortableDeviceScan(activeProfile.id, scan);
+                      void refreshIpodDevices();
+                      void refreshPortableProfiles();
+                      void refreshPortableAlbumDevices();
+                      setPortableNotice({
+                        kind: report.errors.length > 0 && report.copied_tracks === 0 ? "err" : "ok",
+                        text: `Enviado para ${activeProfileShort}: ${report.copied_tracks} faixa(s) copiada(s).`,
+                      });
+                    })
+                    .catch((err) => {
+                      setPortableNotice({
+                        kind: "err",
+                        text: err instanceof Error ? err.message : "Erro ao enviar álbum.",
+                      });
+                    })
+                    .finally(() => setPortableBusy(false));
+                }}
+                className="btn-press inline-flex h-10 items-center gap-1.5 rounded-[6px] bg-accent px-3.5 text-xs font-semibold whitespace-nowrap text-accent-ink hover:bg-accent-strong disabled:opacity-50"
+              >
+                {portableBusy ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Upload className="h-3.5 w-3.5" />
+                )}
+                <span>Enviar p/ {activeProfileShort}</span>
+              </button>
+            )}
+
+            {connectedDevice && activeProfile && isOnActiveDevice && (
+              confirmRemovePortable ? (
+                <div className="inline-flex h-10 items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={portableBusy}
+                    onClick={() => {
+                      setPortableBusy(true);
+                      setPortableNotice(null);
+                      const resolveAndDelete = async () => {
+                        let relDir = activeMatchedEntry?.scanned.rel_dir ?? null;
+                        if (!relDir) {
+                          const fresh = await scanAndReconcilePortableDevice(
+                            config,
+                            activeProfile,
+                            connectedDevice.mount_path,
+                          );
+                          setPortableDeviceScan(activeProfile.id, fresh);
+                          relDir =
+                            fresh.items.find((e) => e.album?.id === album.id)?.scanned.rel_dir ??
+                            null;
+                        }
+                        if (!relDir) {
+                          throw new Error("Pasta deste álbum não encontrada no dispositivo.");
+                        }
+                        await portableDeleteAlbumDir(connectedDevice.mount_path, relDir);
+                        const after = await scanAndReconcilePortableDevice(
+                          config,
+                          activeProfile,
+                          connectedDevice.mount_path,
+                        );
+                        setPortableDeviceScan(activeProfile.id, after);
+                        void refreshIpodDevices();
+                        void refreshPortableProfiles();
+                        void refreshPortableAlbumDevices();
+                      };
+                      resolveAndDelete()
+                        .then(() => {
+                          setConfirmRemovePortable(false);
+                          setPortableNotice({
+                            kind: "ok",
+                            text: `Removido de ${activeProfileShort}. Servidor intacto.`,
+                          });
+                        })
+                        .catch((err) => {
+                          setPortableNotice({
+                            kind: "err",
+                            text: err instanceof Error ? err.message : "Erro ao remover.",
+                          });
+                        })
+                        .finally(() => setPortableBusy(false));
+                    }}
+                    className="btn-press inline-flex h-10 items-center gap-1.5 rounded-[6px] bg-danger px-3 text-xs font-semibold whitespace-nowrap text-white disabled:opacity-50"
+                  >
+                    {portableBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
+                    <span>Confirmar remoção?</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmRemovePortable(false)}
+                    className="btn-press h-10 rounded-[6px] border border-border bg-surface px-2.5 text-xs text-ink-muted hover:text-ink"
+                  >
+                    Cancelar
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setConfirmRemovePortable(true)}
+                  title={`Remover somente de ${activeProfileShort} (servidor intacto)`}
+                  className="btn-press inline-flex h-10 items-center gap-1.5 rounded-[6px] border border-danger/35 bg-danger-soft px-3 text-xs font-medium whitespace-nowrap text-danger hover:bg-danger hover:text-white"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>Remover do {activeProfileShort}</span>
+                </button>
+              )
+            )}
           </div>
         </div>
       </header>
