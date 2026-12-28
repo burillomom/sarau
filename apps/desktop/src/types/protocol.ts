@@ -636,6 +636,19 @@ export interface PortableAlbumDevicesResponse {
   albums: Record<string, PortableAlbumBadge[]>;
 }
 
+export interface PortableScannedAlbum {
+  rel_dir: string;
+  folder_artist: string;
+  folder_album: string;
+  tag_album_artist?: string | null;
+  tag_artist?: string | null;
+  tag_album?: string | null;
+  year?: number | null;
+  track_count: number;
+  total_size_bytes: number;
+  audio_format: string;
+}
+
 export interface PortableProfilesState {
   active_profile_id: string;
   profiles: PortableProfile[];

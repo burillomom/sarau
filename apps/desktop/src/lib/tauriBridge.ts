@@ -8,6 +8,7 @@ import type {
   IpodSyncPlan,
   IpodSyncReport,
   ParsedScrobbleLog,
+  PortableScannedAlbum,
   RockboxDevice,
   RockboxTint,
   ThemeInstallResult,
@@ -280,4 +281,21 @@ export function ipodExecuteSync(params: {
 
 export function ipodCancelSync(): void {
   void tauriInvoke("ipod_cancel_sync");
+}
+
+export function portableScanAlbums(
+  mountPath: string,
+  musicSubdir?: string,
+): Promise<PortableScannedAlbum[]> {
+  return tauriInvokeStrict<PortableScannedAlbum[]>("portable_scan_albums", {
+    mountPath,
+    musicSubdir: musicSubdir ?? null,
+  });
+}
+
+export function portableDeleteAlbumDir(mountPath: string, relDir: string): Promise<number> {
+  return tauriInvokeStrict<number>("portable_delete_album_dir", {
+    mountPath,
+    relDir,
+  });
 }

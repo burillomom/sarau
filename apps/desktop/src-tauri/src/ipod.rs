@@ -10,7 +10,7 @@ use futures_util::StreamExt;
 use image::codecs::jpeg::JpegEncoder;
 use image::imageops::FilterType;
 use image::ImageReader;
-use lofty::config::WriteOptions;
+use lofty::config::{ParseOptions, WriteOptions};
 use lofty::file::TaggedFileExt;
 use lofty::picture::{MimeType, Picture, PictureType};
 use lofty::prelude::Accessor;
@@ -434,6 +434,20 @@ pub struct IpodJunkReport {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PortableScannedAlbum {
+    pub rel_dir: String,
+    pub folder_artist: String,
+    pub folder_album: String,
+    pub tag_album_artist: Option<String>,
+    pub tag_artist: Option<String>,
+    pub tag_album: Option<String>,
+    pub year: Option<u32>,
+    pub track_count: usize,
+    pub total_size_bytes: u64,
+    pub audio_format: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct IpodSyncReport {
     pub copied_tracks: usize,
     pub skipped_tracks: usize,
@@ -488,13 +502,294 @@ fn validate_rockbox_root(mount_path: &str) -> Result<PathBuf, String> {
 
 fn music_roots(root: &Path) -> Vec<PathBuf> {
     let mut dirs = Vec::new();
-    for cand in ["Music", "MUSIC"] {
+    for cand in ["Music", "MUSIC", "SD/Music", "SD/MUSIC"] {
         let p = root.join(cand);
         if p.is_dir() && !dirs.iter().any(|existing: &PathBuf| existing == &p) {
             dirs.push(p);
         }
     }
     dirs
+}
+
+fn portable_music_roots(root: &Path, preferred_subdir: Option<&str>) -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    if let Some(sub) = preferred_subdir.map(str::trim).filter(|s| !s.is_empty()) {
+        if let Ok(rel) = validate_safe_rel_path(sub) {
+            let p = root.join(rel);
+            if p.is_dir() {
+                dirs.push(p);
+            }
+        }
+    }
+    for p in music_roots(root) {
+        if !dirs.iter().any(|existing: &PathBuf| existing == &p) {
+            dirs.push(p);
+        }
+    }
+    dirs
+}
+
+fn is_disc_subdir(name: &str) -> bool {
+    let lower = name.trim().to_ascii_lowercase();
+    for prefix in ["disc", "disk", "cd"] {
+        if let Some(rest) = lower.strip_prefix(prefix) {
+            let rest = rest.trim_start_matches([' ', '-', '_', '.']);
+            if !rest.is_empty() && rest.len() <= 2 && rest.chars().all(|c| c.is_ascii_digit()) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn is_system_dir_name(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    lower == ".rockbox"
+        || lower == ".echo"
+        || lower == "ipod_control"
+        || lower.starts_with(".trash")
+        || lower == "system volume information"
+        || lower == "calendars"
+        || lower == "contacts"
+        || lower == "notes"
+}
+
+fn collect_audio_files_filtered(dir: &Path, root: &Path, out: &mut Vec<(PathBuf, String)>) {
+    let Ok(rd) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in rd.flatten() {
+        let p = entry.path();
+        if p.is_dir() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if is_system_dir_name(&name) {
+                continue;
+            }
+            collect_audio_files_filtered(&p, root, out);
+        } else if p.is_file() && is_audio_file(&p) {
+            if let Ok(rel) = p.strip_prefix(root) {
+                out.push((p.clone(), rel.to_string_lossy().replace('\\', "/")));
+            }
+        }
+    }
+}
+
+fn scan_device_albums_at(root: &Path, music_subdir: Option<&str>) -> Vec<PortableScannedAlbum> {
+    let mroots = portable_music_roots(root, music_subdir);
+    let mut files: Vec<(PathBuf, String)> = Vec::new();
+    let scan_bases: Vec<PathBuf> = if mroots.is_empty() {
+        vec![root.to_path_buf()]
+    } else {
+        mroots.clone()
+    };
+
+    let mut seen_abs: HashSet<PathBuf> = HashSet::new();
+    for base in &scan_bases {
+        let mut batch = Vec::new();
+        collect_audio_files_filtered(base, root, &mut batch);
+        for (abs, rel) in batch {
+            if seen_abs.insert(abs.clone()) {
+                files.push((abs, rel));
+            }
+        }
+    }
+
+    let mut by_dir: HashMap<PathBuf, Vec<(PathBuf, String)>> = HashMap::new();
+    for (abs, rel) in files {
+        let Some(parent) = abs.parent() else {
+            continue;
+        };
+        let mut album_dir = parent.to_path_buf();
+        if let Some(dir_name) = album_dir.file_name().and_then(|n| n.to_str()) {
+            if is_disc_subdir(dir_name) {
+                if let Some(grand) = album_dir.parent() {
+                    if grand != root && !mroots.iter().any(|m| m == grand) {
+                        album_dir = grand.to_path_buf();
+                    }
+                }
+            }
+        }
+        by_dir.entry(album_dir).or_default().push((abs, rel));
+    }
+
+    let mut out = Vec::with_capacity(by_dir.len());
+    for (dir, mut tracks) in by_dir {
+        tracks.sort_by(|a, b| a.1.cmp(&b.1));
+        let total_size_bytes: u64 = tracks
+            .iter()
+            .filter_map(|(p, _)| fs::metadata(p).ok().map(|m| m.len()))
+            .sum();
+
+        let mut ext_set: HashSet<String> = HashSet::new();
+        for (p, _) in &tracks {
+            if let Some(ext) = p.extension().and_then(|e| e.to_str()) {
+                ext_set.insert(ext.to_ascii_uppercase());
+            }
+        }
+        let audio_format = if ext_set.len() == 1 {
+            ext_set.into_iter().next().unwrap_or_default()
+        } else if ext_set.is_empty() {
+            "AUDIO".into()
+        } else {
+            "MISTO".into()
+        };
+
+        let rel_dir = dir
+            .strip_prefix(root)
+            .map(|r| r.to_string_lossy().replace('\\', "/"))
+            .unwrap_or_default();
+
+        // Derive folder_artist & folder_album relative to the matching music root.
+        let inner_rel = mroots
+            .iter()
+            .find_map(|m| dir.strip_prefix(m).ok())
+            .or_else(|| dir.strip_prefix(root).ok());
+        let segs: Vec<String> = inner_rel
+            .map(|r| {
+                r.components()
+                    .filter_map(|c| match c {
+                        Component::Normal(s) => Some(s.to_string_lossy().into_owned()),
+                        _ => None,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let (folder_artist, folder_album) = if segs.len() >= 2 {
+            (segs[segs.len() - 2].clone(), segs[segs.len() - 1].clone())
+        } else if segs.len() == 1 {
+            (String::new(), segs[0].clone())
+        } else {
+            (String::new(), String::new())
+        };
+
+        // Fast tag read: skip audio property decoding & cover parsing.
+        let first = &tracks[0].0;
+        let parse_opts = ParseOptions::new().read_properties(false);
+        let (tag_album_artist, tag_artist, tag_album, year) = Probe::open(first)
+            .ok()
+            .map(|p| p.options(parse_opts))
+            .and_then(|p| p.read().ok())
+            .and_then(|tf| {
+                tf.primary_tag().or_else(|| tf.first_tag()).map(|t| {
+                    let aa = t
+                        .get_string(&ItemKey::AlbumArtist)
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_owned);
+                    let a = t
+                        .artist()
+                        .map(|s| s.trim().to_owned())
+                        .filter(|s| !s.is_empty());
+                    let b = t
+                        .album()
+                        .map(|s| s.trim().to_owned())
+                        .filter(|s| !s.is_empty());
+                    let y = t.year().filter(|&yr| yr > 0);
+                    (aa, a, b, y)
+                })
+            })
+            .unwrap_or((None, None, None, None));
+
+        out.push(PortableScannedAlbum {
+            rel_dir,
+            folder_artist,
+            folder_album,
+            tag_album_artist,
+            tag_artist,
+            tag_album,
+            year,
+            track_count: tracks.len(),
+            total_size_bytes,
+            audio_format,
+        });
+    }
+
+    out.sort_by(|a, b| {
+        let aa = a
+            .tag_album_artist
+            .as_deref()
+            .or(a.tag_artist.as_deref())
+            .unwrap_or(&a.folder_artist)
+            .to_ascii_lowercase();
+        let ba = b
+            .tag_album_artist
+            .as_deref()
+            .or(b.tag_artist.as_deref())
+            .unwrap_or(&b.folder_artist)
+            .to_ascii_lowercase();
+        let ab = a
+            .tag_album
+            .as_deref()
+            .unwrap_or(&a.folder_album)
+            .to_ascii_lowercase();
+        let bb = b
+            .tag_album
+            .as_deref()
+            .unwrap_or(&b.folder_album)
+            .to_ascii_lowercase();
+        aa.cmp(&ba).then_with(|| ab.cmp(&bb))
+    });
+    out
+}
+
+fn delete_album_dir_at(root: &Path, rel_dir: &str) -> Result<u64, String> {
+    let rel = validate_safe_rel_path(rel_dir)?;
+    let target = root.join(&rel);
+    if !target.is_dir() {
+        return Err("Pasta do álbum não encontrada no dispositivo.".into());
+    }
+    let mroots = portable_music_roots(root, None);
+    let matching_music_root = mroots
+        .iter()
+        .find(|m| target.starts_with(m) && &target != *m)
+        .ok_or_else(|| "Remoção bloqueada: pasta fora da área de músicas do dispositivo.".to_owned())?;
+
+    let freed = dir_size_recursive(&target);
+    fs::remove_dir_all(&target).map_err(|e| format!("Falha ao remover pasta: {e}"))?;
+
+    // Clean up empty parent artist directory if strictly below the music root.
+    if let Some(parent) = target.parent() {
+        if parent != matching_music_root
+            && parent.starts_with(matching_music_root)
+            && fs::read_dir(parent)
+                .ok()
+                .is_some_and(|mut rd| rd.next().is_none())
+        {
+            let _ = fs::remove_dir(parent);
+        }
+    }
+
+    #[cfg(unix)]
+    {
+        let _ = std::process::Command::new("sync").status();
+    }
+    Ok(freed)
+}
+
+#[tauri::command]
+pub async fn portable_scan_albums(
+    mount_path: String,
+    music_subdir: Option<String>,
+) -> Result<Vec<PortableScannedAlbum>, String> {
+    tokio::task::spawn_blocking(move || {
+        let root = validate_portable_root(&mount_path)?;
+        Ok(scan_device_albums_at(&root, music_subdir.as_deref()))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn portable_delete_album_dir(
+    mount_path: String,
+    rel_dir: String,
+) -> Result<u64, String> {
+    tokio::task::spawn_blocking(move || {
+        let root = validate_portable_root(&mount_path)?;
+        delete_album_dir_at(&root, &rel_dir)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 fn detect_portable_kind(root: &Path, label: &str) -> String {
@@ -2568,5 +2863,54 @@ Incubus\tMorning View\tWish You Were Here\t3\t212\tL\t1700001000\n";
 
         fs::create_dir_all(tmp.path().join(".rockbox")).unwrap();
         assert_eq!(detect_portable_kind(tmp.path(), "ANY"), "ipod_rockbox");
+    }
+
+    #[test]
+    fn scans_device_albums_collapsing_discs_and_deletes_safely() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        fs::create_dir_all(root.join(".rockbox")).unwrap();
+
+        let multi_d1 = root.join("Music/The Beatles/1968 - White Album/Disc 1");
+        let multi_d2 = root.join("Music/The Beatles/1968 - White Album/CD 2");
+        let single = root.join("Music/Radiohead/1997 - OK Computer");
+        fs::create_dir_all(&multi_d1).unwrap();
+        fs::create_dir_all(&multi_d2).unwrap();
+        fs::create_dir_all(&single).unwrap();
+
+        fs::write(multi_d1.join("01 - Back in the USSR.flac"), vec![1u8; 40]).unwrap();
+        fs::write(multi_d2.join("01 - Birthday.flac"), vec![1u8; 60]).unwrap();
+        fs::write(single.join("01 - Airbag.mp3"), vec![1u8; 25]).unwrap();
+
+        let scanned = scan_device_albums_at(root, Some("Music"));
+        assert_eq!(scanned.len(), 2);
+
+        let rh = scanned.iter().find(|a| a.folder_artist == "Radiohead").unwrap();
+        assert_eq!(rh.folder_album, "1997 - OK Computer");
+        assert_eq!(rh.rel_dir, "Music/Radiohead/1997 - OK Computer");
+        assert_eq!(rh.track_count, 1);
+        assert_eq!(rh.total_size_bytes, 25);
+        assert_eq!(rh.audio_format, "MP3");
+
+        let beatles = scanned
+            .iter()
+            .find(|a| a.folder_artist == "The Beatles")
+            .unwrap();
+        assert_eq!(beatles.folder_album, "1968 - White Album");
+        assert_eq!(beatles.track_count, 2);
+        assert_eq!(beatles.total_size_bytes, 100);
+        assert_eq!(beatles.audio_format, "FLAC");
+
+        // Safety checks
+        assert!(delete_album_dir_at(root, ".rockbox").is_err());
+        assert!(delete_album_dir_at(root, "Music").is_err());
+        assert!(delete_album_dir_at(root, "../outside").is_err());
+
+        // Safe delete removes album dir and empty parent artist dir
+        let freed = delete_album_dir_at(root, "Music/Radiohead/1997 - OK Computer").unwrap();
+        assert_eq!(freed, 25);
+        assert!(!root.join("Music/Radiohead/1997 - OK Computer").exists());
+        assert!(!root.join("Music/Radiohead").exists());
+        assert!(root.join("Music/The Beatles/1968 - White Album").is_dir());
     }
 }

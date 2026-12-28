@@ -53,6 +53,17 @@ import {
   updateOsPlaybackState,
   type MediaControlEventPayload,
 } from "../lib/tauriBridge";
+import { scanAndReconcilePortableDevice } from "../lib/portableScan";
+
+const autoScannedKeys = new Set<string>();
+
+function deviceMatchesPortableProfile(dev: RockboxDevice, profile: PortableProfile): boolean {
+  if (dev.device_kind && dev.device_kind === profile.preset) return true;
+  const hint = profile.mount_hint.trim().toUpperCase();
+  if (hint && dev.label.toUpperCase().includes(hint)) return true;
+  if (profile.preset === "ipod_rockbox" && dev.has_rockbox) return true;
+  return false;
+}
 
 const EMPTY_IPOD_SELECTION: IpodSyncSelection = {
   album_ids: [],
@@ -699,6 +710,26 @@ export const useSarauStore = create<SarauState>((set, get) => ({
       const cp = get().ipodCustomPath.trim() || null;
       const list = await ipodListDevices(cp);
       set({ ipodDevices: list });
+
+      // Automatically reconcile newly plugged-in portable devices so badges light up everywhere.
+      const { portableProfiles, config } = get();
+      for (const dev of list) {
+        const matchedProfile = portableProfiles.profiles.find((p) =>
+          deviceMatchesPortableProfile(dev, p),
+        );
+        if (!matchedProfile) continue;
+        const key = `${matchedProfile.id}::${dev.mount_path}`;
+        if (autoScannedKeys.has(key)) continue;
+        autoScannedKeys.add(key);
+        void scanAndReconcilePortableDevice(config, matchedProfile, dev.mount_path)
+          .then(() => {
+            void get().refreshPortableProfiles();
+            void get().refreshPortableAlbumDevices();
+          })
+          .catch(() => {
+            autoScannedKeys.delete(key);
+          });
+      }
     } catch {
       // non-fatal
     }
