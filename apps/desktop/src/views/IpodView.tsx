@@ -51,6 +51,7 @@ import { isTauriEnvironment } from "../lib/config";
 import {
   deviceMatchesPortableProfile,
   fetchAllLibraryAlbums,
+  findBestDeviceForProfile,
   scanAndReconcilePortableDevice,
 } from "../lib/portableScan";
 import type { Album } from "../types/protocol";
@@ -214,7 +215,7 @@ export function IpodView() {
       const manual = ipodDevices.find((d) => d.mount_path === selectedMount);
       if (manual) return manual;
     }
-    const matched = ipodDevices.find((d) => deviceMatchesPortableProfile(d, activeProfile));
+    const matched = findBestDeviceForProfile(ipodDevices, activeProfile);
     return matched ?? ipodDevices[0];
   }, [ipodDevices, selectedMount, activeProfile]);
 
@@ -242,7 +243,7 @@ export function IpodView() {
     setInspection(null);
     setOptimizeReport(null);
     setJunkReport(null);
-    const matched = ipodDevices.find((d) => deviceMatchesPortableProfile(d, activeProfile));
+    const matched = findBestDeviceForProfile(ipodDevices, activeProfile);
     if (matched) setSelectedMount(matched.mount_path);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeProfile.id]);

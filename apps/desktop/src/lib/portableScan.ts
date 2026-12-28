@@ -17,6 +17,34 @@ export function deviceMatchesPortableProfile(dev: RockboxDevice, profile: Portab
   return false;
 }
 
+/**
+ * Picks the best matching mounted volume for a profile.
+ * For Echo Mini, ALWAYS prefers the EchoPod microSD (`.echo/` / larger capacity)
+ * over the 7 GB internal `ECHO MINI` flash partition.
+ */
+export function findBestDeviceForProfile(
+  devices: RockboxDevice[],
+  profile: PortableProfile,
+): RockboxDevice | null {
+  const candidates = devices.filter((d) => deviceMatchesPortableProfile(d, profile));
+  if (candidates.length === 0) return null;
+  const hint = profile.mount_hint.trim().toUpperCase();
+  const score = (d: RockboxDevice): number => {
+    let s = 0;
+    if (profile.preset === "echo_mini") {
+      if (d.has_echopod) s += 1000;
+      if (d.label.toUpperCase().includes("SD")) s += 200;
+    } else if (profile.preset === "ipod_rockbox") {
+      if (d.has_rockbox) s += 1000;
+    } else {
+      if (d.device_kind && d.device_kind === profile.preset) s += 500;
+      if (hint && d.label.toUpperCase().includes(hint)) s += 200;
+    }
+    return s;
+  };
+  return candidates.sort((a, b) => score(b) - score(a) || b.total_bytes - a.total_bytes)[0] ?? null;
+}
+
 export interface MatchedDeviceAlbum {
   scanned: PortableScannedAlbum;
   album: Album | null;

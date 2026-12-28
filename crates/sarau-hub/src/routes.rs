@@ -3156,17 +3156,31 @@ mod tests {
         t.duration_ms = 240_000;
         t.genre = Some("Rock / MPB".into());
 
-        let ipod = track_to_ipod_planned(&t);
+        let ipod = track_to_portable_planned(&t, Some("Los Hermanos"), "Music", PortableAudioMode::Raw);
         assert_eq!(ipod.suffix, "flac");
         assert!(ipod.rel_path.starts_with("Music/Los Hermanos/2003 - Ventura/01 - "));
         assert!(ipod.rel_path.ends_with(".flac"));
         assert_eq!(ipod.genre.as_deref(), Some("Rock / MPB"));
 
-        let sony = track_to_portable_planned(&t, "MUSIC", PortableAudioMode::Mp3320);
+        let sony = track_to_portable_planned(&t, Some("Los Hermanos"), "MUSIC", PortableAudioMode::Mp3320);
         assert_eq!(sony.suffix, "mp3");
         assert!(sony.rel_path.starts_with("MUSIC/Los Hermanos/2003 - Ventura/01 - "));
         assert!(sony.rel_path.ends_with(".mp3"));
         assert_eq!(sony.estimated_bytes, 320 * 1000 / 8 * 240);
+
+        // Featured track must stay inside the album artist's folder, never creating a separate feat. folder.
+        let mut feat = t.clone();
+        feat.artist = "Knocked Loose feat. Poppy".into();
+        feat.album = "You Won't Go Before You're Supposed To".into();
+        let planned_feat = track_to_portable_planned(
+            &feat,
+            Some("Knocked Loose"),
+            "Music",
+            PortableAudioMode::Raw,
+        );
+        assert!(planned_feat
+            .album_dir
+            .starts_with("Music/Knocked Loose/2003 - "));
     }
 
     #[test]
@@ -3380,6 +3394,7 @@ fn estimate_portable_track_bytes(track: &Track, audio_mode: PortableAudioMode) -
 
 fn track_to_portable_planned(
     track: &Track,
+    album_artist: Option<&str>,
     music_subdir: &str,
     audio_mode: PortableAudioMode,
 ) -> IpodPlannedTrack {
@@ -3394,7 +3409,11 @@ fn track_to_portable_planned(
         PortableAudioMode::Raw => raw_ext,
     };
     let subdir = sanitize_music_subdir(music_subdir);
-    let artist_dir = sanitize_ipod_segment(&track.artist);
+    let artist_src = album_artist
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(&track.artist);
+    let artist_dir = sanitize_ipod_segment(artist_src);
     let album_clean = sanitize_ipod_segment(&track.album);
     let album_folder = match track.year.filter(|&y| y > 0) {
         Some(y) => format!("{y} - {album_clean}"),
@@ -3437,11 +3456,6 @@ fn track_to_portable_planned(
         rel_path,
         album_dir,
     }
-}
-
-#[cfg(test)]
-fn track_to_ipod_planned(track: &Track) -> IpodPlannedTrack {
-    track_to_portable_planned(track, "Music", PortableAudioMode::Raw)
 }
 
 fn norm_match_key(raw: &str) -> String {
@@ -4060,9 +4074,11 @@ async fn resolve_for_profile(
     )
     .await;
     for detail in album_details.into_iter().flatten() {
+        let album_artist = detail.album.artist.trim().to_owned();
+        let aa_opt = (!album_artist.is_empty()).then_some(album_artist.as_str());
         for track in detail.tracks {
             if seen_track_ids.insert(track.id.clone()) {
-                let planned = track_to_portable_planned(&track, music_subdir, audio_mode);
+                let planned = track_to_portable_planned(&track, aa_opt, music_subdir, audio_mode);
                 total_bytes = total_bytes.saturating_add(planned.estimated_bytes);
                 planned_tracks.push(planned);
             }
@@ -4074,7 +4090,7 @@ async fn resolve_for_profile(
         if let Ok(detail) = state.subsonic.get_playlist(pl_id).await {
             let mut rel_paths = Vec::new();
             for track in detail.tracks {
-                let planned = track_to_portable_planned(&track, music_subdir, audio_mode);
+                let planned = track_to_portable_planned(&track, None, music_subdir, audio_mode);
                 if seen_track_ids.insert(track.id.clone()) {
                     total_bytes = total_bytes.saturating_add(planned.estimated_bytes);
                     planned_tracks.push(planned.clone());
@@ -4122,11 +4138,15 @@ async fn resolve_for_profile(
                 let Ok(detail) = state.subsonic.get_album(&alb.id).await else {
                     continue;
                 };
+                let aa_opt = {
+                    let trimmed = detail.album.artist.trim();
+                    (!trimmed.is_empty()).then_some(trimmed)
+                };
                 let new_tracks: Vec<IpodPlannedTrack> = detail
                     .tracks
                     .into_iter()
                     .filter(|t| !seen_track_ids.contains(&t.id))
-                    .map(|t| track_to_portable_planned(&t, music_subdir, audio_mode))
+                    .map(|t| track_to_portable_planned(&t, aa_opt, music_subdir, audio_mode))
                     .collect();
                 if new_tracks.is_empty() {
                     continue;

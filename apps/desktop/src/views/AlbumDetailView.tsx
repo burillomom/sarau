@@ -19,7 +19,7 @@ import { getAlbumDetail, getAlbumNotes } from "../lib/api";
 import { isTauriEnvironment } from "../lib/config";
 import { formatTotalDuration } from "../lib/format";
 import {
-  deviceMatchesPortableProfile,
+  findBestDeviceForProfile,
   scanAndReconcilePortableDevice,
   syncSingleAlbumToPortableDevice,
 } from "../lib/portableScan";
@@ -63,7 +63,7 @@ export function AlbumDetailView({ id }: { id: string }) {
   const isTauri = isTauriEnvironment();
   const connectedDevice =
     isTauri && activeProfile
-      ? (ipodDevices.find((d) => deviceMatchesPortableProfile(d, activeProfile)) ?? null)
+      ? findBestDeviceForProfile(ipodDevices, activeProfile)
       : null;
   const activeMatchedEntry = activeScan?.items.find((e) => e.album?.id === id) ?? null;
   const isOnActiveDevice =

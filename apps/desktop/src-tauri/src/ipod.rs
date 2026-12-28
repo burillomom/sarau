@@ -294,6 +294,8 @@ pub struct RockboxDevice {
     pub device_kind: String,
     #[serde(default)]
     pub has_rockbox: bool,
+    #[serde(default)]
+    pub has_echopod: bool,
     pub target: Option<String>,
     pub version: Option<String>,
     pub memory_mb: Option<u32>,
@@ -1136,6 +1138,7 @@ fn inspect_device_at(root: &Path, is_custom_path: bool) -> Option<RockboxDevice>
     }
     let rb_dir = root.join(".rockbox");
     let has_rockbox = rb_dir.is_dir();
+    let has_echopod = root.join(".echo").is_dir() || root.join("Themes").is_dir();
     let (total_bytes, free_bytes) = fs_space(root);
     let used_bytes = total_bytes.saturating_sub(free_bytes);
     let label = root
@@ -1155,6 +1158,7 @@ fn inspect_device_at(root: &Path, is_custom_path: bool) -> Option<RockboxDevice>
             label,
             device_kind,
             has_rockbox: false,
+            has_echopod,
             target: None,
             version: None,
             memory_mb: None,
@@ -1205,6 +1209,7 @@ fn inspect_device_at(root: &Path, is_custom_path: bool) -> Option<RockboxDevice>
         label,
         device_kind,
         has_rockbox: true,
+        has_echopod,
         target: info.get("target").cloned(),
         version: info.get("version").cloned(),
         memory_mb: info.get("memory").and_then(|s| s.parse::<u32>().ok()),
@@ -1492,6 +1497,28 @@ pub async fn ipod_list_devices(custom_path: Option<String>) -> Result<Vec<Rockbo
                 }
             }
         }
+
+        // Sort higher-confidence / EchoPod SD / larger capacity mounts first so SD beats small internal flash.
+        out.sort_by(|a, b| {
+            let score = |d: &RockboxDevice| {
+                let mut s: u64 = 0;
+                if d.has_rockbox {
+                    s += 1000;
+                }
+                if d.has_echopod {
+                    s += 1000;
+                }
+                if d.label.eq_ignore_ascii_case("SD")
+                    || d.label.to_ascii_uppercase().contains("SD")
+                {
+                    s += 200;
+                }
+                s
+            };
+            score(b)
+                .cmp(&score(a))
+                .then_with(|| b.total_bytes.cmp(&a.total_bytes))
+        });
 
         out
     })
@@ -2367,15 +2394,95 @@ fn compute_sync_plan(
     })
 }
 
+fn is_feat_artist(artist: &str) -> bool {
+    let lower = artist.to_ascii_lowercase();
+    lower.contains(" feat.")
+        || lower.contains(" feat ")
+        || lower.contains(" ft.")
+        || lower.contains(" ft ")
+        || lower.contains(" featuring ")
+}
+
+fn artist_segment_from_album_dir(album_dir: &str) -> Option<String> {
+    let parts: Vec<&str> = album_dir
+        .split('/')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .collect();
+    if parts.len() >= 2 {
+        Some(parts[parts.len() - 2].to_owned())
+    } else {
+        None
+    }
+}
+
+/// Collapse tracks sharing the same `album_id` into one canonical `album_dir`
+/// (handles older Hubs that placed `feat.` / per-track artists in separate folders).
+/// Returns a map of `album_id -> canonical album_artist` for consistent tagging.
+fn unify_planned_album_dirs(tracks: &mut [IpodPlannedTrack]) -> HashMap<String, String> {
+    let mut counts: HashMap<String, HashMap<String, usize>> = HashMap::new();
+    for t in tracks.iter() {
+        let Some(aid) = t.album_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) else {
+            continue;
+        };
+        *counts
+            .entry(aid.to_owned())
+            .or_default()
+            .entry(t.album_dir.clone())
+            .or_insert(0) += 1;
+    }
+
+    let mut canonical_dir_by_album: HashMap<String, String> = HashMap::new();
+    let mut canonical_artist_by_album: HashMap<String, String> = HashMap::new();
+    for (aid, dir_counts) in counts {
+        if let Some((best_dir, _)) = dir_counts.into_iter().max_by(|(da, ca), (db, cb)| {
+            let aa = artist_segment_from_album_dir(da).unwrap_or_default();
+            let ab = artist_segment_from_album_dir(db).unwrap_or_default();
+            let feat_a = is_feat_artist(&aa);
+            let feat_b = is_feat_artist(&ab);
+            feat_b
+                .cmp(&feat_a)
+                .then_with(|| ca.cmp(cb))
+                .then_with(|| ab.len().cmp(&aa.len()))
+        }) {
+            if let Some(artist) = artist_segment_from_album_dir(&best_dir) {
+                canonical_artist_by_album.insert(aid.clone(), artist);
+            }
+            canonical_dir_by_album.insert(aid, best_dir);
+        }
+    }
+
+    for t in tracks.iter_mut() {
+        let Some(aid) = t.album_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) else {
+            continue;
+        };
+        if let Some(canon_dir) = canonical_dir_by_album.get(aid) {
+            if &t.album_dir != canon_dir {
+                let filename = t
+                    .rel_path
+                    .rsplit('/')
+                    .next()
+                    .unwrap_or(&t.rel_path)
+                    .to_owned();
+                t.album_dir = canon_dir.clone();
+                t.rel_path = format!("{canon_dir}/{filename}");
+            }
+        }
+    }
+
+    canonical_artist_by_album
+}
+
 #[tauri::command]
 pub async fn ipod_plan_sync(
     mount_path: String,
-    tracks: Vec<IpodPlannedTrack>,
+    mut tracks: Vec<IpodPlannedTrack>,
     playlists: Vec<IpodPlannedPlaylist>,
     delete_unselected: bool,
 ) -> Result<IpodSyncPlan, String> {
     tokio::task::spawn_blocking(move || {
         let root = validate_portable_root(&mount_path)?;
+        let _ = unify_planned_album_dirs(&mut tracks);
         compute_sync_plan(&root, &tracks, &playlists, delete_unselected)
     })
     .await
@@ -2397,6 +2504,7 @@ fn collapse_primary_genre(raw: &str) -> Option<String> {
 fn sanitize_track_tags(
     path: &Path,
     track: &IpodPlannedTrack,
+    canonical_album_artist: Option<&str>,
     sanitize_tags: bool,
     collapse_genres: bool,
     artwork_mode: &str,
@@ -2441,6 +2549,10 @@ fn sanitize_track_tags(
         }
         if let Some(yr) = track.year.filter(|&y| y > 0) {
             tag.set_year(yr);
+            changed = true;
+        }
+        if let Some(aa) = canonical_album_artist.map(str::trim).filter(|s| !s.is_empty()) {
+            tag.insert_text(ItemKey::AlbumArtist, aa.to_owned());
             changed = true;
         }
     }
@@ -2501,7 +2613,7 @@ pub async fn ipod_execute_sync(
     mount_path: String,
     hub_url: String,
     token: String,
-    tracks: Vec<IpodPlannedTrack>,
+    mut tracks: Vec<IpodPlannedTrack>,
     playlists: Vec<IpodPlannedPlaylist>,
     delete_unselected: bool,
     artwork_max_px: u32,
@@ -2520,6 +2632,7 @@ pub async fn ipod_execute_sync(
     let eff_sanitize_tags = sanitize_tags.unwrap_or(false);
     let eff_collapse_genres = collapse_genres.unwrap_or(false);
 
+    let canonical_album_artists = unify_planned_album_dirs(&mut tracks);
     let client = build_http_client()?;
     let max_px = artwork_max_px.clamp(200, 600);
     let plan = compute_sync_plan(&root, &tracks, &playlists, delete_unselected)?;
@@ -2676,12 +2789,18 @@ pub async fn ipod_execute_sync(
                     if needs_tag_pass {
                         let tp = target.clone();
                         let tclone = t.clone();
+                        let canon_aa = t
+                            .album_id
+                            .as_deref()
+                            .and_then(|aid| canonical_album_artists.get(aid))
+                            .cloned();
                         let am = eff_artwork_mode.clone();
                         let jpg_opt = cached_jpg.clone();
                         let ok = tokio::task::spawn_blocking(move || {
                             sanitize_track_tags(
                                 &tp,
                                 &tclone,
+                                canon_aa.as_deref(),
                                 eff_sanitize_tags,
                                 eff_collapse_genres,
                                 &am,
@@ -3155,5 +3274,57 @@ Incubus\tMorning View\tWish You Were Here\t3\t212\tL\t1700001000\n";
         assert!(!root.join("Music/ArtistA").exists());
         assert!(!root.join("Music/ArtistB").exists());
         assert!(root.join(".rockbox").is_dir());
+    }
+
+    #[test]
+    fn unifies_split_feat_album_dirs_and_extracts_album_artist() {
+        let mk = |id: &str, artist: &str, dir: &str, file: &str| IpodPlannedTrack {
+            track_id: id.into(),
+            title: id.into(),
+            artist: artist.into(),
+            album: "You Won't Go Before You're Supposed To".into(),
+            album_id: Some("alb-kl".into()),
+            year: Some(2024),
+            disc_number: Some(1),
+            track_number: Some(1),
+            cover_art_id: None,
+            genre: None,
+            suffix: "flac".into(),
+            duration_ms: 180_000,
+            bit_rate: None,
+            estimated_bytes: 100,
+            rel_path: format!("{dir}/{file}"),
+            album_dir: dir.into(),
+        };
+        let mut tracks = vec![
+            mk(
+                "t1",
+                "Knocked Loose",
+                "Music/Knocked Loose/2024 - You Won't Go",
+                "01 - Thirst.flac",
+            ),
+            mk(
+                "t2",
+                "Knocked Loose",
+                "Music/Knocked Loose/2024 - You Won't Go",
+                "02 - Piece by Piece.flac",
+            ),
+            mk(
+                "t3",
+                "Knocked Loose feat. Poppy",
+                "Music/Knocked Loose feat. Poppy/2024 - You Won't Go",
+                "03 - Suffocate.flac",
+            ),
+        ];
+
+        let artists = unify_planned_album_dirs(&mut tracks);
+        assert_eq!(artists.get("alb-kl").map(String::as_str), Some("Knocked Loose"));
+        assert!(tracks
+            .iter()
+            .all(|t| t.album_dir == "Music/Knocked Loose/2024 - You Won't Go"));
+        assert_eq!(
+            tracks[2].rel_path,
+            "Music/Knocked Loose/2024 - You Won't Go/03 - Suffocate.flac"
+        );
     }
 }

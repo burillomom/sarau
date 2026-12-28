@@ -54,7 +54,7 @@ import {
   type MediaControlEventPayload,
 } from "../lib/tauriBridge";
 import {
-  deviceMatchesPortableProfile,
+  findBestDeviceForProfile,
   scanAndReconcilePortableDevice,
   type DeviceScanResult,
 } from "../lib/portableScan";
@@ -719,19 +719,17 @@ export const useSarauStore = create<SarauState>((set, get) => ({
       const list = await ipodListDevices(cp);
       set({ ipodDevices: list });
 
-      // Automatically reconcile newly plugged-in portable devices so badges light up everywhere.
+      // Automatically reconcile the best matching volume per profile (e.g. EchoPod SD over internal flash).
       const { portableProfiles, config } = get();
-      for (const dev of list) {
-        const matchedProfile = portableProfiles.profiles.find((p) =>
-          deviceMatchesPortableProfile(dev, p),
-        );
-        if (!matchedProfile) continue;
-        const key = `${matchedProfile.id}::${dev.mount_path}`;
+      for (const profile of portableProfiles.profiles) {
+        const dev = findBestDeviceForProfile(list, profile);
+        if (!dev) continue;
+        const key = `${profile.id}::${dev.mount_path}`;
         if (autoScannedKeys.has(key)) continue;
         autoScannedKeys.add(key);
-        void scanAndReconcilePortableDevice(config, matchedProfile, dev.mount_path)
+        void scanAndReconcilePortableDevice(config, profile, dev.mount_path)
           .then((result) => {
-            get().setPortableDeviceScan(matchedProfile.id, result);
+            get().setPortableDeviceScan(profile.id, result);
             void get().refreshPortableProfiles();
             void get().refreshPortableAlbumDevices();
           })

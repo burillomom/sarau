@@ -5,6 +5,7 @@ import { getAlbums, savePortableProfiles } from "../lib/api";
 import { isTauriEnvironment } from "../lib/config";
 import {
   deviceMatchesPortableProfile,
+  findBestDeviceForProfile,
   syncSelectedAlbumsToPortableDevice,
 } from "../lib/portableScan";
 import { ipodCancelSync, tauriListen } from "../lib/tauriBridge";
@@ -106,7 +107,7 @@ export function AlbumsView() {
 
   const connectedDevice = useMemo(() => {
     if (!isTauri || !targetProfile) return null;
-    return ipodDevices.find((d) => deviceMatchesPortableProfile(d, targetProfile)) ?? null;
+    return findBestDeviceForProfile(ipodDevices, targetProfile);
   }, [isTauri, ipodDevices, targetProfile]);
 
   const targetSyncedSet = useMemo(() => {

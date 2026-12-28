@@ -673,6 +673,7 @@ export interface RockboxDevice {
   label: string;
   device_kind?: string;
   has_rockbox?: boolean;
+  has_echopod?: boolean;
   target?: string | null;
   version?: string | null;
   memory_mb?: number | null;
