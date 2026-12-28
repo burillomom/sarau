@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Album } from "../types/protocol";
 import { getAlbums } from "../lib/api";
 import { useSarauStore } from "../store/useSarauStore";
@@ -15,37 +15,129 @@ const SORT_OPTIONS: Array<{ id: SortKind; label: string }> = [
   { id: "random", label: "Aleatório" },
 ];
 
+const SORT_STORAGE_KEY = "sarau.albums.sortKind";
+const VALID_SORT_KINDS = new Set<SortKind>(SORT_OPTIONS.map((o) => o.id));
+
+function readStoredSortKind(): SortKind {
+  try {
+    const raw = window.localStorage.getItem(SORT_STORAGE_KEY) as SortKind | null;
+    if (raw && VALID_SORT_KINDS.has(raw)) return raw;
+  } catch {
+    // ignore storage errors
+  }
+  return "newest";
+}
+
+function writeStoredSortKind(kind: SortKind): void {
+  try {
+    window.localStorage.setItem(SORT_STORAGE_KEY, kind);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+let lastKind: SortKind = typeof window !== "undefined" ? readStoredSortKind() : "newest";
+let cachedList: { hubUrl: string; kind: SortKind; albums: Album[] } | null = null;
+let savedScrollTop = 0;
+
 export function AlbumsView() {
   const config = useSarauStore((s) => s.config);
-  const [kind, setKind] = useState<SortKind>("newest");
-  const [albums, setAlbums] = useState<Album[]>([]);
-  const [loading, setLoading] = useState(true);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const restoredScrollRef = useRef(false);
+
+  const hasMatchingCache =
+    cachedList !== null && cachedList.hubUrl === config.hubUrl && cachedList.kind === lastKind;
+
+  const [kind, setKind] = useState<SortKind>(lastKind);
+  const [reloadNonce, setReloadNonce] = useState(0);
+  const [albums, setAlbums] = useState<Album[]>(hasMatchingCache && cachedList ? cachedList.albums : []);
+  const [loading, setLoading] = useState(!hasMatchingCache);
   const [error, setError] = useState<string | null>(null);
 
+  const handleSelectKind = (next: SortKind) => {
+    const main = containerRef.current?.closest("main");
+    savedScrollTop = 0;
+    if (main) main.scrollTop = 0;
+    if (next === kind) {
+      if (next === "random") {
+        cachedList = null;
+        setReloadNonce((n) => n + 1);
+      }
+      return;
+    }
+    lastKind = next;
+    writeStoredSortKind(next);
+    setKind(next);
+  };
+
   useEffect(() => {
+    const hasCache =
+      cachedList !== null && cachedList.hubUrl === config.hubUrl && cachedList.kind === kind;
+
+    // On remount with "random", preserve the previous shuffle instead of re-randomizing.
+    if (kind === "random" && hasCache && reloadNonce === 0 && cachedList) {
+      setAlbums(cachedList.albums);
+      setLoading(false);
+      setError(null);
+      return;
+    }
+
     let cancelled = false;
-    setLoading(true);
+    if (hasCache && cachedList) {
+      setAlbums(cachedList.albums);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     setError(null);
+
     getAlbums(config, kind, 60, 0)
       .then((list) => {
         if (!cancelled) {
+          cachedList = { hubUrl: config.hubUrl, kind, albums: list };
           setAlbums(list);
           setLoading(false);
         }
       })
       .catch((err) => {
         if (!cancelled) {
-          setError(err instanceof Error ? err.message : "Erro ao carregar álbuns.");
+          if (!hasCache) {
+            setError(err instanceof Error ? err.message : "Erro ao carregar álbuns.");
+          }
           setLoading(false);
         }
       });
     return () => {
       cancelled = true;
     };
-  }, [config, kind]);
+  }, [config, kind, reloadNonce]);
+
+  useEffect(() => {
+    const main = containerRef.current?.closest("main");
+    if (!main) return;
+    const onScroll = () => {
+      savedScrollTop = main.scrollTop;
+    };
+    main.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      main.removeEventListener("scroll", onScroll);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (loading || restoredScrollRef.current) return;
+    restoredScrollRef.current = true;
+    const main = containerRef.current?.closest("main");
+    if (!main || savedScrollTop <= 0) return;
+    const target = savedScrollTop;
+    const raf = window.requestAnimationFrame(() => {
+      main.scrollTop = target;
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [loading, albums.length]);
 
   return (
-    <div className="flex flex-col gap-6 pb-8">
+    <div ref={containerRef} className="flex flex-col gap-6 pb-8">
       <header className="flex flex-col justify-between gap-4 border-b border-border pb-4 sm:flex-row sm:items-end">
         <div>
           <div className="flex items-center gap-2.5">
@@ -68,7 +160,7 @@ export function AlbumsView() {
               type="button"
               role="tab"
               aria-selected={kind === opt.id}
-              onClick={() => setKind(opt.id)}
+              onClick={() => handleSelectKind(opt.id)}
               className={`btn-press rounded-[5px] px-3 py-1.5 text-xs font-medium whitespace-nowrap ${
                 kind === opt.id
                   ? "bg-accent text-accent-ink"
