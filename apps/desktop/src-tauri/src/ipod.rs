@@ -500,31 +500,62 @@ fn validate_rockbox_root(mount_path: &str) -> Result<PathBuf, String> {
     Ok(root)
 }
 
+#[cfg(unix)]
+type FsIdentity = (u64, u64);
+
+#[cfg(unix)]
+fn fs_identity(path: &Path) -> Option<FsIdentity> {
+    use std::os::unix::fs::MetadataExt;
+    fs::metadata(path).ok().map(|m| (m.dev(), m.ino()))
+}
+
+#[cfg(not(unix))]
+type FsIdentity = String;
+
+#[cfg(not(unix))]
+fn fs_identity(path: &Path) -> Option<FsIdentity> {
+    fs::canonicalize(path)
+        .ok()
+        .map(|p| p.to_string_lossy().to_ascii_lowercase())
+}
+
+fn push_unique_dir(dirs: &mut Vec<PathBuf>, seen: &mut HashSet<FsIdentity>, path: PathBuf) {
+    if !path.is_dir() {
+        return;
+    }
+    if let Some(id) = fs_identity(&path) {
+        if !seen.insert(id) {
+            return;
+        }
+    } else if dirs.iter().any(|existing| {
+        existing
+            .to_string_lossy()
+            .eq_ignore_ascii_case(&path.to_string_lossy())
+    }) {
+        return;
+    }
+    dirs.push(path);
+}
+
 fn music_roots(root: &Path) -> Vec<PathBuf> {
     let mut dirs = Vec::new();
+    let mut seen = HashSet::new();
     for cand in ["Music", "MUSIC", "SD/Music", "SD/MUSIC"] {
-        let p = root.join(cand);
-        if p.is_dir() && !dirs.iter().any(|existing: &PathBuf| existing == &p) {
-            dirs.push(p);
-        }
+        push_unique_dir(&mut dirs, &mut seen, root.join(cand));
     }
     dirs
 }
 
 fn portable_music_roots(root: &Path, preferred_subdir: Option<&str>) -> Vec<PathBuf> {
     let mut dirs = Vec::new();
+    let mut seen = HashSet::new();
     if let Some(sub) = preferred_subdir.map(str::trim).filter(|s| !s.is_empty()) {
         if let Ok(rel) = validate_safe_rel_path(sub) {
-            let p = root.join(rel);
-            if p.is_dir() {
-                dirs.push(p);
-            }
+            push_unique_dir(&mut dirs, &mut seen, root.join(rel));
         }
     }
     for p in music_roots(root) {
-        if !dirs.iter().any(|existing: &PathBuf| existing == &p) {
-            dirs.push(p);
-        }
+        push_unique_dir(&mut dirs, &mut seen, p);
     }
     dirs
 }
@@ -583,12 +614,17 @@ fn scan_device_albums_at(root: &Path, music_subdir: Option<&str>) -> Vec<Portabl
         mroots.clone()
     };
 
-    let mut seen_abs: HashSet<PathBuf> = HashSet::new();
+    let mut seen_ids: HashSet<FsIdentity> = HashSet::new();
+    let mut seen_rels: HashSet<String> = HashSet::new();
     for base in &scan_bases {
         let mut batch = Vec::new();
         collect_audio_files_filtered(base, root, &mut batch);
         for (abs, rel) in batch {
-            if seen_abs.insert(abs.clone()) {
+            let norm_rel = rel.to_ascii_lowercase();
+            let unique_id = fs_identity(&abs)
+                .map(|id| seen_ids.insert(id))
+                .unwrap_or(true);
+            if unique_id && seen_rels.insert(norm_rel) {
                 files.push((abs, rel));
             }
         }
@@ -2912,5 +2948,28 @@ Incubus\tMorning View\tWish You Were Here\t3\t212\tL\t1700001000\n";
         assert!(!root.join("Music/Radiohead/1997 - OK Computer").exists());
         assert!(!root.join("Music/Radiohead").exists());
         assert!(root.join("Music/The Beatles/1968 - White Album").is_dir());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn deduplicates_case_insensitive_music_root_aliases() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let real_music = root.join("Music");
+        let alb = real_music.join("Kyuss/1994 - Welcome to Sky Valley");
+        fs::create_dir_all(&alb).unwrap();
+        fs::write(alb.join("01 - Gardenia.flac"), vec![7u8; 32]).unwrap();
+
+        // Simulate FAT32/exFAT case-insensitive aliasing where Music/ and MUSIC/ share the same inode.
+        std::os::unix::fs::symlink(&real_music, root.join("MUSIC")).unwrap();
+
+        assert_eq!(music_roots(root).len(), 1);
+        assert_eq!(portable_music_roots(root, Some("Music")).len(), 1);
+        assert_eq!(portable_music_roots(root, Some("MUSIC")).len(), 1);
+
+        let scanned = scan_device_albums_at(root, Some("Music"));
+        assert_eq!(scanned.len(), 1);
+        assert_eq!(scanned[0].folder_artist, "Kyuss");
+        assert_eq!(scanned[0].track_count, 1);
     }
 }
