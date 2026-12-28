@@ -222,7 +222,7 @@ interface SarauState {
   nextTrack: () => void;
   previousTrack: () => void;
   seekTo: (positionMs: number) => void;
-  setVolume: (volume: number) => void;
+  setVolume: (volume: number, opts?: { localOnly?: boolean }) => void;
   cycleRepeat: () => void;
   toggleShuffle: () => void;
   toggleRadio: () => void;
@@ -962,8 +962,16 @@ export const useSarauStore = create<SarauState>((set, get) => ({
     get().sendCommand({ action: "seek", position_ms: Math.max(0, Math.floor(positionMs)) });
   },
 
-  setVolume: (volume) => {
-    get().sendCommand({ action: "set_volume", volume: Math.max(0, Math.min(100, Math.round(volume))) });
+  setVolume: (volume, opts) => {
+    const v = Math.max(0, Math.min(100, Math.round(volume)));
+    audioEngine?.setVolume(v);
+    const snap = get().snapshot;
+    if (snap && snap.volume !== v) {
+      set({ snapshot: { ...snap, volume: v } });
+    }
+    if (!opts?.localOnly) {
+      get().sendCommand({ action: "set_volume", volume: v });
+    }
   },
 
   cycleRepeat: () => {

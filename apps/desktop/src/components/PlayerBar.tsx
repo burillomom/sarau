@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
   Cpu,
@@ -86,8 +86,15 @@ export function PlayerBar() {
 
   const [dragPosMs, setDragPosMs] = useState<number | null>(null);
   const [dragVolume, setDragVolume] = useState<number | null>(null);
+  const lastNonZeroVolumeRef = useRef(100);
   const [starred, setStarred] = useState(track?.starred ?? false);
   const [heartPopKey, setHeartPopKey] = useState(0);
+
+  useEffect(() => {
+    if (volume > 0) {
+      lastNonZeroVolumeRef.current = volume;
+    }
+  }, [volume]);
 
   useEffect(() => {
     setStarred(track?.starred ?? false);
@@ -392,14 +399,24 @@ export function PlayerBar() {
             </span>
           </button>
 
-          <div className="ml-1 flex w-24 items-center gap-1.5">
+          <div
+            className="ml-1 flex w-24 items-center gap-1.5"
+            title={`Volume: ${Math.round(displayedVolume)}%`}
+            onWheel={(e) => {
+              e.preventDefault();
+              const step = e.deltaY < 0 ? 5 : -5;
+              const next = Math.max(0, Math.min(100, Math.round(displayedVolume + step)));
+              setDragVolume(null);
+              setVolume(next);
+            }}
+          >
             <button
               type="button"
-              onClick={() => setVolume(volume > 0 ? 0 : 80)}
+              onClick={() => setVolume(volume > 0 ? 0 : lastNonZeroVolumeRef.current || 100)}
               aria-label={volume > 0 ? "Silenciar" : "Restaurar volume"}
               className="btn-press rounded-md p-1 text-ink-muted hover:text-ink"
             >
-              {volume === 0 ? (
+              {displayedVolume <= 0 ? (
                 <VolumeX className="h-4 w-4" />
               ) : (
                 <Volume2 className="h-4 w-4" />
@@ -409,7 +426,10 @@ export function PlayerBar() {
               value={displayedVolume}
               max={100}
               ariaLabel="Volume"
-              onChange={(val) => setDragVolume(val)}
+              onChange={(val) => {
+                setDragVolume(val);
+                setVolume(val, { localOnly: true });
+              }}
               onCommit={(val) => {
                 setDragVolume(null);
                 setVolume(val);

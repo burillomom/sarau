@@ -32,6 +32,8 @@ export class AudioEngine {
   private nowPlayingSentId: string | null = null;
   private heartbeatTimer: number | null = null;
   private audioCtx: AudioContext | null = null;
+  private gainNode: GainNode | null = null;
+  private currentVolume = 1.0;
   private analyser: AnalyserNode | null = null;
   private freqBuf: Uint8Array<ArrayBuffer> | null = null;
   private analyserDisabled = false;
@@ -61,6 +63,28 @@ export class AudioEngine {
     return el;
   }
 
+  private applyVolumeGain(scalar: number): void {
+    const v = Math.max(0, Math.min(1, Number.isFinite(scalar) ? scalar : 1));
+    this.currentVolume = v;
+    if (this.gainNode && this.audioCtx) {
+      // Keep element volume at unity so WebKitGTK/GStreamer never double-scales or ignores changes.
+      this.audioA.volume = 1;
+      this.audioB.volume = 1;
+      if (this.audioCtx.state === "running") {
+        this.gainNode.gain.setTargetAtTime(v, this.audioCtx.currentTime, 0.012);
+      } else {
+        this.gainNode.gain.value = v;
+      }
+    } else {
+      this.audioA.volume = v;
+      this.audioB.volume = v;
+    }
+  }
+
+  setVolume(volumePercent: number): void {
+    this.applyVolumeGain(volumePercent / 100);
+  }
+
   private ensureAnalyser(): void {
     if (this.analyser || this.analyserDisabled || typeof window === "undefined") return;
     try {
@@ -72,15 +96,21 @@ export class AudioEngine {
         return;
       }
       const ctx = new Ctor();
+      const gain = ctx.createGain();
       const analyser = ctx.createAnalyser();
       analyser.fftSize = 256;
       analyser.smoothingTimeConstant = 0.82;
       const srcA = ctx.createMediaElementSource(this.audioA);
       const srcB = ctx.createMediaElementSource(this.audioB);
-      srcA.connect(analyser);
-      srcB.connect(analyser);
+      srcA.connect(gain);
+      srcB.connect(gain);
+      gain.connect(analyser);
       analyser.connect(ctx.destination);
+      this.audioA.volume = 1;
+      this.audioB.volume = 1;
+      gain.gain.value = this.currentVolume;
       this.audioCtx = ctx;
+      this.gainNode = gain;
       this.analyser = analyser;
       this.freqBuf = new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount));
     } catch {
@@ -150,7 +180,7 @@ export class AudioEngine {
     this.preloadedTrackId = next.id;
     const el = this.standby;
     el.pause();
-    el.volume = this.audio.volume;
+    el.volume = this.gainNode ? 1 : this.currentVolume;
     el.src = buildStreamUrl(this.config, next.id);
     el.load();
   }
@@ -159,9 +189,7 @@ export class AudioEngine {
     switch (directive.action) {
       case "activate": {
         this.isActiveDevice = true;
-        const vol = Math.max(0, Math.min(1, directive.volume / 100));
-        this.audioA.volume = vol;
-        this.audioB.volume = vol;
+        this.applyVolumeGain(directive.volume / 100);
 
         const sameTrack = this.activeTrack?.id === directive.track.id;
         this.activeTrack = directive.track;
@@ -251,9 +279,7 @@ export class AudioEngine {
       }
 
       case "set_volume": {
-        const vol = Math.max(0, Math.min(1, directive.volume / 100));
-        this.audioA.volume = vol;
-        this.audioB.volume = vol;
+        this.applyVolumeGain(directive.volume / 100);
         break;
       }
     }
@@ -283,6 +309,7 @@ export class AudioEngine {
     if (this.audioCtx) {
       void this.audioCtx.close().catch(() => undefined);
       this.audioCtx = null;
+      this.gainNode = null;
       this.analyser = null;
       this.freqBuf = null;
     }
@@ -353,13 +380,12 @@ export class AudioEngine {
         this.standby.readyState >= 2
       ) {
         const nextTrack = this.upcomingTrack;
-        const oldVol = el.volume;
         this.activeSlot = slot === "a" ? "b" : "a";
         this.activeTrack = nextTrack;
         this.preloadedTrackId = null;
         this.scrobbledTrackId = null;
         this.nowPlayingSentId = nextTrack.id;
-        this.audio.volume = oldVol;
+        this.applyVolumeGain(this.currentVolume);
         this.audio.currentTime = 0;
         void this.audio.play().catch(() => undefined);
         this.updateMediaMetadata(nextTrack);
