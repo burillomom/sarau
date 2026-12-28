@@ -236,17 +236,21 @@ export async function scanAndReconcilePortableDevice(
   };
 }
 
-export async function syncSingleAlbumToPortableDevice(
+export async function syncSelectedAlbumsToPortableDevice(
   config: SarauConfig,
   profile: PortableProfile,
   mountPath: string,
-  albumId: string,
+  albumIds: string[],
 ): Promise<{ report: IpodSyncReport; scan: DeviceScanResult }> {
-  const singleProfile: PortableProfile = {
+  const uniqueIds = Array.from(new Set(albumIds.map((id) => id.trim()).filter(Boolean)));
+  if (uniqueIds.length === 0) {
+    throw new Error("Selecione pelo menos um álbum.");
+  }
+  const batchProfile: PortableProfile = {
     ...profile,
     selection: {
       ...profile.selection,
-      album_ids: [albumId],
+      album_ids: uniqueIds,
       artist_ids: [],
       genres: [],
       playlist_ids: [],
@@ -256,7 +260,7 @@ export async function syncSingleAlbumToPortableDevice(
       delete_unselected: false,
     },
   };
-  const resolved = await resolvePortableProfile(config, { profile: singleProfile });
+  const resolved = await resolvePortableProfile(config, { profile: batchProfile });
   const report = await ipodExecuteSync({
     mountPath,
     hubUrl: config.hubUrl,
@@ -273,6 +277,15 @@ export async function syncSingleAlbumToPortableDevice(
   });
   const scan = await scanAndReconcilePortableDevice(config, profile, mountPath);
   return { report, scan };
+}
+
+export function syncSingleAlbumToPortableDevice(
+  config: SarauConfig,
+  profile: PortableProfile,
+  mountPath: string,
+  albumId: string,
+): Promise<{ report: IpodSyncReport; scan: DeviceScanResult }> {
+  return syncSelectedAlbumsToPortableDevice(config, profile, mountPath, [albumId]);
 }
 
 export async function fetchOfflineSyncedAlbums(

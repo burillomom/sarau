@@ -1,4 +1,4 @@
-import { Play } from "lucide-react";
+import { Check, Play } from "lucide-react";
 import type { Album } from "../types/protocol";
 import { getAlbumDetail } from "../lib/api";
 import { useSarauStore } from "../store/useSarauStore";
@@ -8,6 +8,9 @@ interface AlbumCardProps {
   album: Album;
   hideArtist?: boolean;
   priority?: boolean;
+  selectable?: boolean;
+  selected?: boolean;
+  onToggleSelect?: (albumId: string) => void;
 }
 
 export function isLosslessFormat(label: string | null | undefined): boolean {
@@ -23,11 +26,26 @@ export function isLosslessFormat(label: string | null | undefined): boolean {
   );
 }
 
-export function AlbumCard({ album, hideArtist = false, priority = false }: AlbumCardProps) {
+export function AlbumCard({
+  album,
+  hideArtist = false,
+  priority = false,
+  selectable = false,
+  selected = false,
+  onToggleSelect,
+}: AlbumCardProps) {
   const navigate = useSarauStore((s) => s.navigate);
   const config = useSarauStore((s) => s.config);
   const playTracks = useSarauStore((s) => s.playTracks);
   const deviceBadges = useSarauStore((s) => s.portableAlbumDevices[album.id]);
+
+  const handlePrimaryClick = () => {
+    if (selectable) {
+      onToggleSelect?.(album.id);
+      return;
+    }
+    navigate({ name: "album", id: album.id });
+  };
 
   const handleQuickPlay = async (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -48,21 +66,28 @@ export function AlbumCard({ album, hideArtist = false, priority = false }: Album
       <div
         role="button"
         tabIndex={0}
-        onClick={() => navigate({ name: "album", id: album.id })}
+        aria-pressed={selectable ? selected : undefined}
+        onClick={handlePrimaryClick}
         onKeyDown={(e) => {
           if (e.key === "Enter" || e.key === " ") {
             e.preventDefault();
-            navigate({ name: "album", id: album.id });
+            handlePrimaryClick();
           }
         }}
-        className="relative aspect-square w-full overflow-hidden rounded-[6px] bg-surface-elevated ring-1 ring-ink/10 transition-[box-shadow] duration-200 group-hover:ring-accent-border"
+        className={`relative aspect-square w-full overflow-hidden rounded-[6px] bg-surface-elevated transition-[box-shadow] duration-200 ${
+          selectable && selected
+            ? "ring-2 ring-accent"
+            : "ring-1 ring-ink/10 group-hover:ring-accent-border"
+        }`}
       >
         <Artwork
           coverId={album.cover_art_id}
           alt={album.name}
           size={420}
           priority={priority}
-          className="h-full w-full"
+          className={`h-full w-full transition-opacity ${
+            selectable && !selected ? "opacity-80 group-hover:opacity-100" : ""
+          }`}
         />
         {album.audio_format && (
           <span
@@ -76,19 +101,32 @@ export function AlbumCard({ album, hideArtist = false, priority = false }: Album
             <span>{album.audio_format}</span>
           </span>
         )}
-        <button
-          type="button"
-          onClick={handleQuickPlay}
-          aria-label={`Tocar ${album.name}`}
-          className="quick-play-btn btn-press absolute right-2 bottom-2 flex h-9 w-9 translate-y-1.5 items-center justify-center rounded-[6px] bg-accent text-accent-ink opacity-0 group-hover:translate-y-0 group-hover:opacity-100 hover:bg-accent-strong focus-visible:translate-y-0 focus-visible:opacity-100"
-        >
-          <Play className="h-4 w-4 translate-x-0.5 fill-current" />
-        </button>
+        {selectable ? (
+          <span
+            aria-hidden="true"
+            className={`pointer-events-none absolute top-2 right-2 flex h-6 w-6 items-center justify-center rounded-[5px] border transition-colors ${
+              selected
+                ? "border-accent bg-accent text-accent-ink shadow-sm"
+                : "border-ink/40 bg-bg/80 text-transparent backdrop-blur-xs group-hover:border-accent"
+            }`}
+          >
+            <Check className="h-4 w-4 stroke-[2.5]" />
+          </span>
+        ) : (
+          <button
+            type="button"
+            onClick={handleQuickPlay}
+            aria-label={`Tocar ${album.name}`}
+            className="quick-play-btn btn-press absolute right-2 bottom-2 flex h-9 w-9 translate-y-1.5 items-center justify-center rounded-[6px] bg-accent text-accent-ink opacity-0 group-hover:translate-y-0 group-hover:opacity-100 hover:bg-accent-strong focus-visible:translate-y-0 focus-visible:opacity-100"
+          >
+            <Play className="h-4 w-4 translate-x-0.5 fill-current" />
+          </button>
+        )}
       </div>
 
       <button
         type="button"
-        onClick={() => navigate({ name: "album", id: album.id })}
+        onClick={handlePrimaryClick}
         className="flex min-w-0 flex-col items-start gap-0.5 text-left"
       >
         <span className="w-full truncate text-sm font-semibold text-ink group-hover:text-accent-strong">
